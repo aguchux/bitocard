@@ -2,6 +2,7 @@ import { useInfiniteQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { Pressable, View } from 'react-native';
 
+import { SkeletonList } from '@/components/skeleton';
 import { Button, Card, Notice, Page, T, useTheme } from '@/components/ui';
 import { api, ApiError } from '@/lib/api';
 import { disputeStatus } from '@/lib/disputes';
@@ -21,7 +22,7 @@ export default function DisputesScreen() {
     <Page>
       <T muted>Something wrong with an order? Open it and choose Report a problem. We answer here, and refund you when it was not your fault.</T>
       {disputes.isError ? <Notice tone="bad">{disputes.error instanceof ApiError ? disputes.error.message : 'Your reports could not be read.'}</Notice> : null}
-      {disputes.isPending ? <T muted>Loading…</T> : null}
+      {disputes.isPending ? <SkeletonList rows={3} label="Loading your reports" /> : null}
       {disputes.data && rows.length === 0 ? <T muted>You have not reported any problems.</T> : null}
       {rows.map(dispute => {
         const status = disputeStatus(dispute);

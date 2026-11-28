@@ -3,6 +3,7 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 
+import { SkeletonList } from '@/components/skeleton';
 import { Button, Card, Chip, Notice, Page, T, useTheme } from '@/components/ui';
 import { api, ApiError } from '@/lib/api';
 import { depositFilters, depositsPath, depositStatusWords, type DepositFilter } from '@/lib/deposits';
@@ -28,7 +29,7 @@ export default function AllDeposits() {
         ))}
       </ScrollView>
       {deposits.isError ? <Notice tone="bad">{deposits.error instanceof ApiError ? deposits.error.message : 'Your deposits could not be read.'}</Notice> : null}
-      {deposits.isPending ? <T muted>Loading…</T> : null}
+      {deposits.isPending ? <SkeletonList rows={4} label="Loading your deposits" /> : null}
       {deposits.data && rows.length === 0 ? <T muted>No deposits here.</T> : null}
       {rows.map(deposit => (
         <Pressable key={deposit.id} accessibilityRole="button" onPress={() => router.push({ pathname: '/bank-deposit/[id]', params: { id: deposit.id } })}>

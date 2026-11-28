@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { useState } from 'react';
 
+import { SkeletonDetail } from '@/components/skeleton';
 import { NetworkChips, NumberChips } from '@/components/airtime';
 import { Button, Card, Field, Line, Notice, Page, T } from '@/components/ui';
 import { useAccount } from '@/lib/account';
@@ -65,7 +66,7 @@ export default function SellAirtime() {
     },
   });
 
-  if (pool.isPending) return <Page><T muted>Loading…</T></Page>;
+  if (pool.isPending) return <Page><SkeletonDetail label="Loading the airtime pool" /></Page>;
   if (pool.isError) return <Page><Notice tone="bad">{pool.error instanceof ApiError ? pool.error.message : 'The exchange could not be read.'}</Notice></Page>;
 
   return (

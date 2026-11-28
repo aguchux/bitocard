@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { Pressable, View } from 'react-native';
 
+import { SkeletonList } from '@/components/skeleton';
 import { Button, Card, inter, Notice, Page, T, useTheme } from '@/components/ui';
 import { api, ApiError } from '@/lib/api';
 import { saleStatusOf } from '@/lib/gift-cards';
@@ -15,7 +16,7 @@ export default function SoldScreen() {
   return (
     <Page>
       {sales.isError ? <Notice tone="bad">{sales.error instanceof ApiError ? sales.error.message : 'Your sales could not be read.'}</Notice> : null}
-      {sales.isPending ? <T muted>Loading…</T> : null}
+      {sales.isPending ? <SkeletonList rows={3} label="Loading your sales" /> : null}
       {sales.data && sales.data.data.length === 0 ? (
         <>
           <T muted>You have not sold a gift card yet.</T>

@@ -3,6 +3,7 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Image, Pressable, StyleSheet, View } from 'react-native';
 
+import { SkeletonChips } from '@/components/skeleton';
 import { Button, Card, Chip, Field, Line, Notice, Page, Segmented, T, useTheme } from '@/components/ui';
 import { useAccount } from '@/lib/account';
 import { api, ApiError, apiUpload } from '@/lib/api';
@@ -89,7 +90,7 @@ export default function SellCard() {
   return (
     <Page>
       <Stack.Screen options={{ title: 'Sell a gift card' }} />
-      {options.isPending ? <T muted>Loading…</T> : null}
+      {options.isPending ? <SkeletonChips count={3} label="Loading what you can sell" /> : null}
       {options.isError ? <Notice tone="bad">What we pay could not be loaded. Check your connection.</Notice> : null}
       {options.data && !options.data.available ? <Notice>BitoCard does not buy this card right now.</Notice> : null}
       {offer ? (

@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { SkeletonList } from '@/components/skeleton';
 import { PoolBoard } from '@/components/airtime';
 import { Button, Card, Notice, Page, T, useTheme } from '@/components/ui';
 import { useAccount } from '@/lib/account';
@@ -78,7 +79,7 @@ export default function AirtimeExchange() {
       <T kind="heading" accessibilityRole="header">
         The pool
       </T>
-      {pool.isPending ? <T muted>Loading…</T> : null}
+      {pool.isPending ? <SkeletonList rows={4} label="Loading the airtime pool" /> : null}
       {pool.isError ? <Notice tone="bad">{pool.error instanceof ApiError ? pool.error.message : 'The pool could not be read.'}</Notice> : null}
       {pool.data ? <PoolBoard pool={pool.data} /> : null}
     </Page>

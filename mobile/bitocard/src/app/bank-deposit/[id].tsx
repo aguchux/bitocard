@@ -4,6 +4,7 @@ import { Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
 
+import { SkeletonDetail } from '@/components/skeleton';
 import { Button, Card, Chip, Field, Line, Notice, Page, T } from '@/components/ui';
 import { api, ApiError } from '@/lib/api';
 import { formatMoney } from '@/lib/money';
@@ -36,7 +37,7 @@ export default function BankDepositScreen() {
   if (!data) {
     return (
       <Page>
-        {deposit.isError ? <Notice tone="bad">{deposit.error instanceof ApiError ? deposit.error.message : 'This deposit could not be read.'}</Notice> : <T muted>Loading…</T>}
+        {deposit.isError ? <Notice tone="bad">{deposit.error instanceof ApiError ? deposit.error.message : 'This deposit could not be read.'}</Notice> : <SkeletonDetail label="Loading this deposit" />}
       </Page>
     );
   }

@@ -3,6 +3,7 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { SkeletonDetail } from '@/components/skeleton';
 import { CardArt } from '@/components/brand-tile';
 import { Button, Card, Chip, Field, inter, Line, Notice, Page, T, useTheme } from '@/components/ui';
 import { useAccount } from '@/lib/account';
@@ -42,7 +43,7 @@ export default function GiftCardScreen() {
   };
 
   if (!product) {
-    return <Page>{detail.isError ? <Notice tone="bad">This gift card could not be loaded.</Notice> : <T muted>Loading…</T>}</Page>;
+    return <Page>{detail.isError ? <Notice tone="bad">This gift card could not be loaded.</Notice> : <SkeletonDetail label="Loading this gift card" />}</Page>;
   }
 
   return (

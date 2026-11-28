@@ -3,6 +3,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
 
+import { SkeletonDetail } from '@/components/skeleton';
 import { Button, Card, Chip, Line, Notice, Page, T } from '@/components/ui';
 import { api, ApiError } from '@/lib/api';
 import { confirmOnPhone, useMoneyKey } from '@/lib/biometrics';
@@ -62,7 +63,7 @@ export default function Pay() {
       <T kind="title" accessibilityRole="header">
         Confirm payment
       </T>
-      {preview.isPending ? <T muted>Getting the price…</T> : null}
+      {preview.isPending ? <SkeletonDetail lines={3} label="Getting the price" /> : null}
       {preview.isError ? (
         <>
           <Notice tone="bad">{preview.error instanceof ApiError ? preview.error.message : 'The price could not be worked out. Check your connection.'}</Notice>

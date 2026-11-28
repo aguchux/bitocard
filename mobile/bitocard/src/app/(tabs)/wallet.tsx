@@ -2,8 +2,10 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import * as Clipboard from 'expo-clipboard';
 import { router } from 'expo-router';
 import { useState } from 'react';
+import { ArrowLeftRight, Landmark, Plus, type LucideIcon } from 'lucide-react-native';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { SkeletonBalance, SkeletonList } from '@/components/skeleton';
 import { Button, Card, inter, Notice, Page, Segmented, T, useTheme } from '@/components/ui';
 import { api } from '@/lib/api';
 import { formatMoney } from '@/lib/money';
@@ -57,9 +59,9 @@ export default function WalletTab() {
             </T>
           </View>
           <View style={styles.actions}>
-            <Action label="Add funds" onPress={() => router.push({ pathname: '/add-funds', params: { currency: data.currency } })} />
-            {data.wallets.length > 1 ? <Action label="Move money" onPress={() => router.push({ pathname: '/move-money', params: { from: data.currency } })} /> : null}
-            <Action label="Bank deposit" onPress={() => router.push({ pathname: '/bank-deposit', params: { currency: data.currency } })} />
+            <Action label="Add funds" icon={Plus} onPress={() => router.push({ pathname: '/add-funds', params: { currency: data.currency } })} />
+            {data.wallets.length > 1 ? <Action label="Move money" icon={ArrowLeftRight} onPress={() => router.push({ pathname: '/move-money', params: { from: data.currency } })} /> : null}
+            <Action label="Bank deposit" icon={Landmark} onPress={() => router.push({ pathname: '/bank-deposit', params: { currency: data.currency } })} />
           </View>
           {data.enabled && (addable.data?.data.length || data.wallets.some(item => item.removable)) ? (
             <Button kind="secondary" label={addable.data?.data.length ? 'Add or remove wallets' : 'Remove a wallet'} onPress={() => router.push('/wallets')} />
@@ -86,13 +88,14 @@ export default function WalletTab() {
           ) : null}
         </>
       ) : wallet.isPending ? (
-        <T muted>Loading…</T>
+        <SkeletonBalance label="Loading your wallet" />
       ) : null}
 
       <T kind="heading" accessibilityRole="header">
         Transactions
       </T>
       {moved.isError ? <Notice tone="bad">Your transactions could not be read.</Notice> : null}
+      {moved.isPending ? <SkeletonList rows={3} icon={false} label="Loading your transactions" /> : null}
       {moved.data && rows.length === 0 ? <T muted>Nothing has moved in this wallet yet.</T> : null}
       {rows.length ? (
         <Card style={{ gap: 0, paddingVertical: 4 }}>
@@ -122,10 +125,14 @@ export default function WalletTab() {
   );
 }
 
-function Action({ label, onPress }: { label: string; onPress: () => void }) {
+/** One of the wallet's actions: its icon on a soft tile above its name. */
+function Action({ label, icon: Icon, onPress }: { label: string; icon: LucideIcon; onPress: () => void }) {
   const theme = useTheme();
   return (
-    <Pressable accessibilityRole="button" onPress={onPress} style={[styles.action, { backgroundColor: theme.card, borderColor: theme.line }]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={({ pressed }) => [styles.action, { backgroundColor: theme.card, borderColor: theme.line, opacity: pressed ? 0.85 : 1 }]}>
+      <View style={[styles.actionIcon, { backgroundColor: theme.pinkSoft }]}>
+        <Icon color={theme.pink} size={20} strokeWidth={2.2} />
+      </View>
       <T kind="label" style={{ textAlign: 'center' }}>
         {label}
       </T>
@@ -136,6 +143,7 @@ function Action({ label, onPress }: { label: string; onPress: () => void }) {
 const styles = StyleSheet.create({
   balance: { borderRadius: 22, padding: 20, gap: 6 },
   actions: { flexDirection: 'row', gap: 10 },
-  action: { flex: 1, minHeight: 64, borderRadius: 16, borderWidth: 1, alignItems: 'center', justifyContent: 'center', padding: 8 },
+  action: { flex: 1, minHeight: 84, borderRadius: 16, borderWidth: 1, alignItems: 'center', justifyContent: 'center', padding: 10, gap: 8 },
+  actionIcon: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth },
 });

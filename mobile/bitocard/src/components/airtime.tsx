@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
 import { BrandTile, networkBrand } from '@/components/brand-tile';
+import { SkeletonList } from '@/components/skeleton';
 import { Button, Card, Chip, Line, Notice, T } from '@/components/ui';
 import { localNumber, rateText } from '@/lib/airtime';
 import { formatMoney } from '@/lib/money';
@@ -23,7 +24,7 @@ export function NetworkChips({ networks, value, onChange }: { networks: AirtimeN
 
 /** The customer's confirmed numbers to choose from, with a way to add one; none confirmed yet says so. */
 export function NumberChips({ label, phones, value, onChange }: { label: string; phones: CustomerPhones | undefined; value: string | null; onChange: (phone: string) => void }) {
-  if (!phones) return <T muted>Loading your numbers…</T>;
+  if (!phones) return <SkeletonList rows={2} label="Loading your numbers" />;
   if (phones.data.length === 0) {
     return (
       <Card>

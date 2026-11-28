@@ -3,6 +3,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import { SkeletonChips } from '@/components/skeleton';
 import { BrandTile } from '@/components/brand-tile';
 import { Button, Chip, Field, Notice, Page, Segmented, T, useTheme } from '@/components/ui';
 import { useAccount } from '@/lib/account';
@@ -142,7 +143,7 @@ export default function MobileTab() {
 
       <View style={{ gap: 8 }} accessibilityRole="radiogroup" accessibilityLabel="Network">
         <T kind="label">Network</T>
-        {products.isPending ? <T muted>Loading…</T> : null}
+        {products.isPending ? <SkeletonChips count={4} label="Loading the networks" /> : null}
         {products.isError ? <Notice tone="bad">The networks could not be loaded. Check your connection.</Notice> : null}
         {products.data && brands.length === 0 ? <Notice>Nothing to buy here yet in your country.</Notice> : null}
         <View style={styles.wrap}>

@@ -3,6 +3,7 @@ import { Redirect, router, Stack, useLocalSearchParams, type Href } from 'expo-r
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { SkeletonList } from '@/components/skeleton';
 import { BrandTile } from '@/components/brand-tile';
 import { Card, Field, Notice, Page, Segmented, T } from '@/components/ui';
 import { useAccount } from '@/lib/account';
@@ -44,7 +45,7 @@ export default function BrowseScreen() {
       <Stack.Screen options={{ title: choices.length > 1 ? 'Pay bills' : (categoryLabels[category] ?? 'Products') }} />
       {choices.length > 1 ? <Segmented label="What to pay" value={category} onChange={setChosen} options={choices.map(key => ({ key, label: key === 'bills' ? 'Electricity and bills' : (categoryLabels[key] ?? key) }))} /> : null}
       <Field label="Find" value={filter} onChangeText={setFilter} placeholder={category === 'pay_tv' ? 'DStv, GOtv…' : category === 'bills' ? 'Your electricity company…' : 'Search'} autoCorrect={false} />
-      {products.isPending ? <T muted>Loading…</T> : null}
+      {products.isPending ? <SkeletonList rows={5} label="Loading products" /> : null}
       {products.isError ? <Notice tone="bad">{products.error instanceof ApiError ? products.error.message : 'These could not be loaded. Check your connection.'}</Notice> : null}
       {products.data && shown.length === 0 ? <Notice>{words ? 'Nothing matches.' : 'Nothing on sale here in your country yet.'}</Notice> : null}
       {shown.map(product => (

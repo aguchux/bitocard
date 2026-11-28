@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 
+import { SkeletonDetail } from '@/components/skeleton';
 import { Thread } from '@/components/thread';
 import { Button, Field, Notice, Page, T } from '@/components/ui';
 import { api, ApiError } from '@/lib/api';
@@ -23,7 +24,7 @@ export default function DisputeScreen() {
     },
   });
   const data = dispute.data;
-  if (!data) return <Page>{dispute.isError ? <Notice tone="bad">{dispute.error instanceof ApiError ? dispute.error.message : 'This report could not be read.'}</Notice> : <T muted>Loading…</T>}</Page>;
+  if (!data) return <Page>{dispute.isError ? <Notice tone="bad">{dispute.error instanceof ApiError ? dispute.error.message : 'This report could not be read.'}</Notice> : <SkeletonDetail label="Loading this report" />}</Page>;
   const status = disputeStatus(data);
   const open = disputeOpen(data);
   // The customer sees who answered by role, never staff names.

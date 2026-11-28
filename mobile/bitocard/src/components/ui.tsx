@@ -1,8 +1,9 @@
-import { Eye, EyeOff } from 'lucide-react-native';
-import { createContext, type ReactNode, useCallback, useContext, useRef, useState } from 'react';
+import { Eye, EyeOff, type LucideIcon } from 'lucide-react-native';
+import { createContext, createElement, type ReactNode, useCallback, useContext, useRef, useState } from 'react';
 import { ActivityIndicator, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useColorScheme, View, type HostInstance, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollViewInstance, type TextInputProps, type TextProps, type ViewStyle } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { iconForLabel } from '@/components/button-icons';
 import { darkPalette, lightPalette, type Palette } from '@/lib/palette';
 
 /** Inter, as bitocard.com: the families the root layout loads. */
@@ -105,9 +106,14 @@ export function Card({ children, style }: { children: ReactNode; style?: ViewSty
   return <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.line }, style]}>{children}</View>;
 }
 
-/** A button: `primary` navy, `accent` pink, `secondary` outlined, `onNavy` outlined in white on a navy page. Busy shows a spinner and ignores taps. */
-export function Button({ label, onPress, kind = 'primary', busy, disabled }: { label: string; onPress: () => void; kind?: 'primary' | 'accent' | 'secondary' | 'onNavy'; busy?: boolean; disabled?: boolean }) {
+/**
+ * A button: `primary` navy, `accent` pink, `secondary` outlined, `onNavy` outlined in white on a navy page. Its action's
+ * icon leads the label (`iconForLabel`, or `icon`; `null` for none). Busy shows a spinner beside the label and ignores
+ * taps, so the button keeps its size and words while it works.
+ */
+export function Button({ label, onPress, kind = 'primary', busy, disabled, icon }: { label: string; onPress: () => void; kind?: 'primary' | 'accent' | 'secondary' | 'onNavy'; busy?: boolean; disabled?: boolean; icon?: LucideIcon | null }) {
   const theme = useTheme();
+  const Icon = icon === undefined ? iconForLabel(label) : icon;
   const background = kind === 'primary' ? theme.navy : kind === 'accent' ? theme.pink : 'transparent';
   const color = kind === 'secondary' ? theme.text : '#ffffff';
   const border = kind === 'secondary' ? theme.field : kind === 'onNavy' ? 'rgba(255,255,255,0.35)' : background;
@@ -120,7 +126,12 @@ export function Button({ label, onPress, kind = 'primary', busy, disabled }: { l
       disabled={off}
       onPress={onPress}
       style={({ pressed }) => [styles.button, { backgroundColor: background, borderColor: border, opacity: disabled ? 0.5 : pressed ? 0.85 : 1 }]}>
-      {busy ? <ActivityIndicator color={color} /> : <Text style={[styles.buttonText, { color }]}>{label}</Text>}
+      <View style={styles.buttonInner}>
+        {busy ? <ActivityIndicator color={color} size="small" /> : Icon ? createElement(Icon, { color, size: 20, strokeWidth: 2.2, accessibilityElementsHidden: true, importantForAccessibility: 'no' }) : null}
+        <Text style={[styles.buttonText, { color }]} numberOfLines={2}>
+          {label}
+        </Text>
+      </View>
     </Pressable>
   );
 }
@@ -242,7 +253,8 @@ export const styles = StyleSheet.create({
   page: { padding: 20, gap: 18, paddingBottom: 40 },
   card: { borderRadius: 18, borderWidth: 1, padding: 16, gap: 10 },
   button: { minHeight: 54, borderRadius: 16, borderWidth: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 18 },
-  buttonText: { fontFamily: inter.bold, fontSize: 16 },
+  buttonInner: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
+  buttonText: { fontFamily: inter.bold, fontSize: 16, textAlign: 'center', flexShrink: 1 },
   input: { minHeight: 52, borderRadius: 14, borderWidth: 1, paddingHorizontal: 14, fontFamily: inter.regular, fontSize: 16 },
   inputShell: { position: 'relative' },
   passwordInput: { paddingRight: 52 },

@@ -2,6 +2,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { useState } from 'react';
 
+import { SkeletonText } from '@/components/skeleton';
 import { Button, Card, Field, Notice, Page, T } from '@/components/ui';
 import { useAccount } from '@/lib/account';
 import { api, ApiError } from '@/lib/api';
@@ -27,7 +28,7 @@ export default function DeleteAccountScreen() {
       router.replace('/welcome');
     },
   });
-  if (check.isPending) return <Page><T muted>Loading…</T></Page>;
+  if (check.isPending) return <Page><SkeletonText lines={4} /></Page>;
   if (!check.data) return <Page><Notice tone="bad">{check.error instanceof ApiError ? check.error.message : 'This could not be checked. Try again.'}</Notice></Page>;
   const data = check.data;
   return (

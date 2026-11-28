@@ -3,6 +3,7 @@ import { router, type Href } from 'expo-router';
 import { ArrowUpRight, Bell, Gift, KeyRound, RefreshCw, Search, ShieldCheck, Smartphone, Sparkles, Wallet as WalletIcon, Wifi, Zap } from 'lucide-react-native';
 import { Image, Pressable, StyleSheet, useColorScheme, View } from 'react-native';
 
+import { SkeletonText } from '@/components/skeleton';
 import { Card, inter, Notice, Page, T, useTheme } from '@/components/ui';
 import { useAccount } from '@/lib/account';
 import { api } from '@/lib/api';
@@ -162,7 +163,7 @@ export default function Home() {
             <T muted>{summary.data.delivered_this_month} delivered this month</T>
           </>
         ) : (
-          <T muted>{summary.isError ? 'Could not be read just now.' : 'Loading…'}</T>
+          summary.isError ? <T muted>Could not be read just now.</T> : <SkeletonText lines={2} label="Loading your orders" />
         )}
       </Card>
     </Page>

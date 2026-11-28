@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { SkeletonList } from '@/components/skeleton';
 import { Button, Notice, Segmented, T, useTheme } from '@/components/ui';
 import { api } from '@/lib/api';
 import { formatMoney } from '@/lib/money';
@@ -58,7 +59,7 @@ export default function OrdersTab() {
         }
         ListEmptyComponent={
           orders.isPending ? (
-            <T muted>Loading…</T>
+            <SkeletonList rows={5} label="Loading your orders" />
           ) : orders.isError ? undefined : (
             <View style={{ gap: 12, paddingTop: 24, alignItems: 'center' }}>
               <T kind="heading">No orders yet</T>
@@ -94,7 +95,7 @@ export default function OrdersTab() {
             </Pressable>
           );
         }}
-        ListFooterComponent={orders.isFetchingNextPage ? <T muted>Loading more…</T> : undefined}
+        ListFooterComponent={orders.isFetchingNextPage ? <SkeletonList rows={1} label="Loading more orders" /> : undefined}
       />
     </SafeAreaView>
   );

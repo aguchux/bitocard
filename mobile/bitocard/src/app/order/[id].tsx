@@ -3,6 +3,7 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { StyleSheet, View } from 'react-native';
 
+import { SkeletonDetail } from '@/components/skeleton';
 import { Codes } from '@/components/codes';
 import { VpnAccess } from '@/components/vpn';
 import { canDispute } from '@/lib/disputes';
@@ -29,7 +30,7 @@ export default function OrderScreen() {
   if (order.isPending) {
     return (
       <Page>
-        <T muted>Loading…</T>
+        <SkeletonDetail label="Loading this order" />
       </Page>
     );
   }

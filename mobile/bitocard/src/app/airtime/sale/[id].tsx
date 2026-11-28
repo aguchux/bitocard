@@ -4,6 +4,7 @@ import { Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect } from 'react';
 import { Alert, Linking, View } from 'react-native';
 
+import { SkeletonDetail } from '@/components/skeleton';
 import { Button, Card, Line, Notice, Page, T, useTheme } from '@/components/ui';
 import { dialUrl, isDialCode, localNumber, saleMoving, saleStatusOf, timeLeft } from '@/lib/airtime';
 import { api, ApiError } from '@/lib/api';
@@ -41,7 +42,7 @@ export default function AirtimeSaleScreen() {
   }, [credited, queries]);
 
   const data = sale.data;
-  if (!data) return <Page>{sale.isError ? <Notice tone="bad">{sale.error instanceof ApiError ? sale.error.message : 'This sale could not be read.'}</Notice> : <T muted>Loading…</T>}</Page>;
+  if (!data) return <Page>{sale.isError ? <Notice tone="bad">{sale.error instanceof ApiError ? sale.error.message : 'This sale could not be read.'}</Notice> : <SkeletonDetail label="Loading this sale" />}</Page>;
   const status = saleStatusOf(data.status);
   const waiting = data.status === 'awaiting_transfer';
   const left = timeLeft(data.expires_at);

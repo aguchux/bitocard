@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 
+import { SkeletonDetail } from '@/components/skeleton';
 import { Thread } from '@/components/thread';
 import { Button, Field, Notice, Page, T } from '@/components/ui';
 import { api, ApiError } from '@/lib/api';
@@ -27,7 +28,7 @@ export default function TicketScreen() {
   const close = useMutation({ mutationFn: () => api<SupportTicket>(`/v1/store/support/tickets/${id}/close`, { body: {} }), onSuccess: saved });
 
   const data = ticket.data;
-  if (!data) return <Page>{ticket.isError ? <Notice tone="bad">{ticket.error instanceof ApiError ? ticket.error.message : 'This question could not be read.'}</Notice> : <T muted>Loading…</T>}</Page>;
+  if (!data) return <Page>{ticket.isError ? <Notice tone="bad">{ticket.error instanceof ApiError ? ticket.error.message : 'This question could not be read.'}</Notice> : <SkeletonDetail label="Loading this question" />}</Page>;
   return (
     <Page>
       <Stack.Screen options={{ title: data.reference }} />

@@ -3,6 +3,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { SkeletonTiles } from '@/components/skeleton';
 import { CardArt } from '@/components/brand-tile';
 import { Card, Field, inter, Notice, Page, Segmented, T, useTheme } from '@/components/ui';
 import { useAccount } from '@/lib/account';
@@ -86,7 +87,7 @@ export default function GiftCardsTab() {
         </View>
       ) : null}
 
-      {products.isPending ? <T muted>Loading…</T> : null}
+      {products.isPending ? <SkeletonTiles count={6} label="Loading gift cards" /> : null}
       {products.isError ? <Notice tone="bad">The gift cards could not be loaded. Check your connection.</Notice> : null}
       {products.data && shown.length === 0 ? <T muted>No gift card matches.</T> : null}
       <View style={styles.grid}>

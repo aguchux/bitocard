@@ -3,6 +3,7 @@ import { Redirect, router, Stack, useLocalSearchParams, type Href } from 'expo-r
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import { SkeletonDetail } from '@/components/skeleton';
 import { BrandTile } from '@/components/brand-tile';
 import { Button, Card, Chip, Field, Notice, Page, Segmented, T } from '@/components/ui';
 import { useAccount } from '@/lib/account';
@@ -37,7 +38,7 @@ export default function ProductScreen() {
   if (product.isPending) {
     return (
       <Page>
-        <T muted>Loading…</T>
+        <SkeletonDetail label="Loading this product" />
       </Page>
     );
   }

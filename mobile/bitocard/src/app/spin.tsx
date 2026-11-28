@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Easing, StyleSheet, View } from 'react-native';
 import Svg, { G, Path, Text as SvgText } from 'react-native-svg';
 
+import { SkeletonDetail } from '@/components/skeleton';
 import { Button, Card, Chip, Line, Notice, Page, T, inter, useTheme } from '@/components/ui';
 import { api, ApiError } from '@/lib/api';
 import { formatMoney } from '@/lib/money';
@@ -69,7 +70,7 @@ export default function SpinScreen() {
   });
 
   const data = state.data;
-  if (!data) return <Page>{state.isError ? <Notice tone="bad">{state.error instanceof ApiError ? state.error.message : 'Spin and win could not be read.'}</Notice> : <T muted>Loading…</T>}</Page>;
+  if (!data) return <Page>{state.isError ? <Notice tone="bad">{state.error instanceof ApiError ? state.error.message : 'Spin and win could not be read.'}</Notice> : <SkeletonDetail label="Loading Spin and win" />}</Page>;
   const allowance = data.allowance;
   const canSpin = data.enabled && !allowance?.finished && (allowance ? allowance.today_left > 0 : true);
   const rotate = turn.interpolate({ inputRange: [0, 360], outputRange: ['0deg', '360deg'] });

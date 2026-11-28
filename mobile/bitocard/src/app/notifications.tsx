@@ -3,6 +3,7 @@ import { router, type Href } from 'expo-router';
 import { useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 
+import { SkeletonList } from '@/components/skeleton';
 import { Button, Card, Notice as Banner, T, useTheme } from '@/components/ui';
 import { api, ApiError } from '@/lib/api';
 import { appLink } from '@/lib/links';
@@ -70,7 +71,7 @@ export default function NotificationsScreen() {
           {list.isError ? <Banner tone="bad">{list.error instanceof ApiError ? list.error.message : 'Your notifications could not be read.'}</Banner> : null}
         </View>
       }
-      ListEmptyComponent={list.isPending ? <T muted>Loading…</T> : list.isError ? undefined : <T muted>Nothing yet. We will tell you here when something happens.</T>}
+      ListEmptyComponent={list.isPending ? <SkeletonList rows={5} label="Loading your notifications" /> : list.isError ? undefined : <T muted>Nothing yet. We will tell you here when something happens.</T>}
       renderItem={({ item }) => (
         <Pressable accessibilityRole="button" accessibilityLabel={`${item.read ? '' : 'Unread. '}${item.title}`} onPress={() => open(item)}>
           <Card style={item.read ? undefined : { borderColor: theme.pink }}>

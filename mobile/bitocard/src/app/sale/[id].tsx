@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect } from 'react';
 
+import { SkeletonDetail } from '@/components/skeleton';
 import { Button, Card, Line, Notice, Page, T, useTheme } from '@/components/ui';
 import { api, ApiError } from '@/lib/api';
 import { saleStatusOf } from '@/lib/gift-cards';
@@ -28,7 +29,7 @@ export default function SaleScreen() {
   }, [done, queries]);
 
   const data = sale.data;
-  if (!data) return <Page>{sale.isError ? <Notice tone="bad">{sale.error instanceof ApiError ? sale.error.message : 'This sale could not be read.'}</Notice> : <T muted>Loading…</T>}</Page>;
+  if (!data) return <Page>{sale.isError ? <Notice tone="bad">{sale.error instanceof ApiError ? sale.error.message : 'This sale could not be read.'}</Notice> : <SkeletonDetail label="Loading this sale" />}</Page>;
   const status = saleStatusOf(data.status);
   return (
     <Page>

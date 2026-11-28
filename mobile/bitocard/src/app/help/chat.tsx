@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
+import { SkeletonList } from '@/components/skeleton';
 import { Thread } from '@/components/thread';
 import { Button, Field, Notice, Page, T } from '@/components/ui';
 import { api, ApiError } from '@/lib/api';
@@ -50,7 +51,7 @@ export default function ChatScreen() {
   });
   const step = useMutation({ mutationFn: (what: 'human' | 'close') => api<SupportChat>(`/v1/store/support/chat/${chat!.id}/${what}`, { body: {} }), onSuccess: keep });
 
-  if (current.isPending) return <Page><T muted>Loading…</T></Page>;
+  if (current.isPending) return <Page><SkeletonList rows={3} icon={false} label="Loading the chat" /></Page>;
   const assistant = current.data?.assistant;
   return (
     <Page>

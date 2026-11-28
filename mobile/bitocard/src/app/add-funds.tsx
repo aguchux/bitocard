@@ -4,6 +4,7 @@ import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 
+import { SkeletonList } from '@/components/skeleton';
 import { PaymentMethodOption } from '@/components/payment-method';
 import { Button, Card, Field, Notice, Page, T } from '@/components/ui';
 import { api, ApiError } from '@/lib/api';
@@ -108,7 +109,7 @@ export default function AddFunds() {
       ) : wallet.isError ? (
         <Notice tone="bad">The ways to pay could not be loaded. Check your connection.</Notice>
       ) : (
-        <T muted>Loading…</T>
+        <SkeletonList rows={3} label="Loading the ways to pay" />
       )}
       {start.isError ? <Notice tone="bad">{start.error instanceof ApiError || start.error instanceof Error ? start.error.message : 'Something went wrong.'}</Notice> : null}
       <Button kind="accent" label="Continue to pay" onPress={() => start.mutate()} busy={start.isPending} disabled={!chosen} />

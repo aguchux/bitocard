@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect } from 'react';
 
+import { SkeletonDetail } from '@/components/skeleton';
 import { Button, Card, Line, Notice, Page, T, useTheme } from '@/components/ui';
 import { localNumber, purchaseMoving, purchaseStatusOf } from '@/lib/airtime';
 import { api, ApiError } from '@/lib/api';
@@ -31,7 +32,7 @@ export default function AirtimePurchaseScreen() {
   }, [settled, queries]);
 
   const data = purchase.data;
-  if (!data) return <Page>{purchase.isError ? <Notice tone="bad">{purchase.error instanceof ApiError ? purchase.error.message : 'This purchase could not be read.'}</Notice> : <T muted>Loading…</T>}</Page>;
+  if (!data) return <Page>{purchase.isError ? <Notice tone="bad">{purchase.error instanceof ApiError ? purchase.error.message : 'This purchase could not be read.'}</Notice> : <SkeletonDetail label="Loading this purchase" />}</Page>;
   const status = purchaseStatusOf(data.status);
   return (
     <Page>

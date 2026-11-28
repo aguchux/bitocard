@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Alert, View } from 'react-native';
 
+import { SkeletonList } from '@/components/skeleton';
 import { Button, Card, Field, Notice, Page, T } from '@/components/ui';
 import { api, ApiError } from '@/lib/api';
 import { localNumber } from '@/lib/airtime';
@@ -51,7 +52,7 @@ export default function PhonesScreen() {
   return (
     <Page>
       <T muted>Airtime is sold only from, and sent only to, your confirmed numbers.</T>
-      {phones.isPending ? <T muted>Loading…</T> : null}
+      {phones.isPending ? <SkeletonList rows={2} label="Loading your numbers" /> : null}
       {phones.isError ? <Notice tone="bad">{message(phones.error)}</Notice> : null}
       {list && list.data.length === 0 ? <Notice>You have no confirmed number yet. Add one below.</Notice> : null}
       {list?.data.map(item => (
