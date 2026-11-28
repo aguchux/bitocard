@@ -96,15 +96,19 @@ describe('the public catalogue', () => {
     await prisma.product.update({ where: { key }, data: { active: true } });
   });
 
-  test('network-detect finds a number’s network by Africa’s Talking’s prefixes, else Reloadly’s lookup, and matches it to a product on sale', async () => {
-    // Africa's Talking's networks first: 0803 is MTN Nigeria, whatever Reloadly would say.
-    reloadly.state.autoDetect = { 'NG:+2348031234567': { operatorId: 342, name: 'Airtel Nigeria', country: { isoName: 'NG', name: 'Nigeria' } } };
+  test('network-detect asks every source, the suppliers’ lookups outranking the prefix table, and matches it to a product on sale', async () => {
+    // Reloadly and the prefix agree.
+    reloadly.state.autoDetect = { 'NG:+2348031234567': { operatorId: 341, name: 'MTN Nigeria', country: { isoName: 'NG', name: 'Nigeria' } } };
     const detected = await visitor.get('/v1/store/network-detect?phone=%2B2348031234567&country=NG');
     assert.equal(detected.status, 200, JSON.stringify(detected.json));
     assert.equal(detected.json.detected, true);
     assert.equal(detected.json.brand, 'mtn');
     assert.ok(detected.json.product && detected.json.product.category === 'airtime' && detected.json.product.brand.slug === 'mtn');
     noSuppliers(detected.json);
+
+    // A number moved to Airtel keeps MTN's prefix: the supplier's lookup wins.
+    reloadly.state.autoDetect = { 'NG:+2348061234567': { operatorId: 342, name: 'Airtel Nigeria', country: { isoName: 'NG', name: 'Nigeria' } } };
+    assert.equal((await visitor.get('/v1/store/network-detect?phone=08061234567&country=NG')).json.brand, 'airtel');
 
     // A prefix the table does not know (0704): Reloadly's lookup, in Africa's Talking's network names.
     reloadly.state.autoDetect = { 'NG:+2347041234567': { operatorId: 340, name: '9Mobile (Etisalat) Nigeria', country: { isoName: 'NG', name: 'Nigeria' } } };

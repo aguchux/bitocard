@@ -1,6 +1,7 @@
 import { router } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
+import { BrandTile, networkBrand } from '@/components/brand-tile';
 import { Button, Card, Chip, Line, Notice, T } from '@/components/ui';
 import { localNumber, rateText } from '@/lib/airtime';
 import { formatMoney } from '@/lib/money';
@@ -13,7 +14,7 @@ export function NetworkChips({ networks, value, onChange }: { networks: AirtimeN
       <T kind="label">Network</T>
       <View style={styles.wrap}>
         {networks.map(network => (
-          <Chip key={network.network} ring label={network.name} selected={network.network === value} onPress={() => onChange(network.network)} />
+          <Chip key={network.network} ring label={network.name} icon={<BrandTile brand={networkBrand(network.network, network.name)} size={28} />} selected={network.network === value} onPress={() => onChange(network.network)} />
         ))}
       </View>
     </View>

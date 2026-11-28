@@ -47,6 +47,17 @@ export function payoutId(reference: string) {
 }
 
 /** pawaPay payout statuses to BitoCard outcomes: only COMPLETED and FAILED are final. */
+/** pawaPay's mobile money providers (`MTN_MOMO_NGA`, `MPESA_KEN`) as the mobile network they belong to; null for none. */
+const providerNetworks: Record<string, string | null> = { MPESA: 'safaricom', VODAFONE: 'telecel', VODACOM: 'vodacom', AIRTELTIGO: 'airteltigo', WAVE: null, FREE: null };
+
+export function pawapayNetwork(provider: string, country: string): string | null {
+  const head = provider.split('_')[0]?.toUpperCase() ?? '';
+  // Tanzania's M-Pesa is Vodacom's; Kenya's Safaricom's.
+  if (head === 'MPESA' && country === 'TZ') return 'vodacom';
+  if (head in providerNetworks) return providerNetworks[head]!;
+  return head ? slug(head) : null;
+}
+
 export function pawapayOutcome(status: string | undefined): FulfilmentResult['status'] {
   if (status === 'COMPLETED') return 'completed';
   if (status === 'FAILED') return 'failed';
@@ -108,6 +119,16 @@ export class PawapayAdapter implements SupplierAdapter {
   }
 
   /** Every country pawaPay pays out to on this account, whichever market asked: money can be sent across borders. */
+  /** The mobile network a number belongs to, as pawaPay predicts it (its mobile money provider). Null when it cannot tell. */
+  async detectOperator(phone: string, country: string): Promise<{ brand: string; name: string } | null> {
+    const three = pawapayCountry(country);
+    if (!this.configured() || !three) return null;
+    const predicted = await this.request<{ country?: string; provider?: string }>('/v2/predict-provider', { method: 'POST', body: { phoneNumber: phone.replace(/^\+/, '') } });
+    if (!predicted?.provider || predicted.country !== three) return null;
+    const brand = pawapayNetwork(predicted.provider, country.toUpperCase());
+    return brand ? { brand, name: predicted.provider } : null;
+  }
+
   async catalogue(): Promise<CatalogueItem[]> {
     if (this.fetched && Date.now() - this.fetched.at < 60_000) return this.fetched.items;
     this.report = [];

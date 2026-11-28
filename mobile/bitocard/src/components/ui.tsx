@@ -185,8 +185,8 @@ export function Notice({ tone = 'warn', children }: { tone?: 'warn' | 'bad' | 'g
   );
 }
 
-/** A choice among a few (a network, an amount): selected is navy, or pink-ringed with `ring`. */
-export function Chip({ label, selected, onPress, ring }: { label: string; selected: boolean; onPress: () => void; ring?: boolean }) {
+/** A choice among a few (a network, an amount): selected is navy, or pink-ringed with `ring`; `icon` before the label (a network's logo). */
+export function Chip({ label, selected, onPress, ring, icon }: { label: string; selected: boolean; onPress: () => void; ring?: boolean; icon?: ReactNode }) {
   const theme = useTheme();
   const filled = selected && !ring;
   return (
@@ -196,6 +196,7 @@ export function Chip({ label, selected, onPress, ring }: { label: string; select
       accessibilityLabel={label}
       onPress={onPress}
       style={[styles.chip, { backgroundColor: filled ? theme.navy : theme.card, borderColor: selected ? (ring ? theme.pink : theme.navy) : theme.line, borderWidth: selected && ring ? 2 : 1 }]}>
+      {icon}
       <Text style={[styles.chipText, { color: filled ? '#ffffff' : theme.text }]}>{label}</Text>
     </Pressable>
   );
@@ -234,7 +235,7 @@ export function Line({ label, value, strong }: { label: string; value: string; s
 
 export const styles = StyleSheet.create({
   keyboardView: { flex: 1 },
-  chip: { minHeight: 48, paddingHorizontal: 14, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  chip: { minHeight: 48, paddingHorizontal: 14, borderRadius: 14, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center' },
   chipText: { fontFamily: inter.bold, fontSize: 15 },
   segmented: { flexDirection: 'row', padding: 4, borderRadius: 14, gap: 4 },
   segment: { flex: 1, minHeight: 40, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },

@@ -158,13 +158,7 @@ export function TopUpForm({ country, currency, wallet, signedIn, back, initial =
         </p>
       ) : network ? (
         <div className="flex items-center gap-2.5 rounded-xl bg-slate-50 px-3.5 py-2.5" role="status">
-          <span className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-lg bg-white" style={{ backgroundColor: network.color ?? undefined }}>
-            {network.logo_url ? (
-              <BrandImage src={network.logo_url} className="size-6 object-contain" fallback={<span className="text-[10px] font-extrabold text-navy-900">{network.initials}</span>} />
-            ) : (
-              <span className="text-[10px] font-extrabold text-navy-900">{network.initials}</span>
-            )}
-          </span>
+          <NetworkIcon brand={network} />
           <span className="flex-1 text-sm font-semibold text-navy-900">{network.name}</span>
           {detected ? (
             <button
@@ -194,32 +188,37 @@ export function TopUpForm({ country, currency, wallet, signedIn, back, initial =
         </div>
       ) : phone.trim().length >= 6 ? (
         <div className="space-y-1.5">
-          <label htmlFor={`${id}-network`} className={fieldLabel}>
-            Network
-          </label>
+          <p className={fieldLabel}>Network</p>
           {loadingNetworks ? (
             <p className="text-sm text-slate-500">Finding networks…</p>
           ) : brands.length ? (
-            <select
-              id={`${id}-network`}
-              value={chosenBrand}
-              onChange={event => {
-                setChosenBrand(event.target.value);
-                setDataBundles(null);
-                setChosenBundle("");
-              }}
-              className="min-h-12 w-full rounded-xl border border-slate-200 bg-white px-3 text-[15px] text-navy-900"
-              required
-            >
-              <option value="" disabled>
-                Choose a network
-              </option>
-              {brands.map(item => (
-                <option key={item.brand.slug} value={item.brand.slug}>
-                  {item.brand.name}
-                </option>
-              ))}
-            </select>
+            <div id={`${id}-network`} role="radiogroup" aria-label="Network" className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              {brands.map(item => {
+                const on = item.brand.slug === chosenBrand;
+                return (
+                  <label
+                    key={item.brand.slug}
+                    className={`flex min-h-12 cursor-pointer items-center gap-2.5 rounded-xl border bg-white px-3 py-2 text-sm font-semibold text-navy-900 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500 ${on ? "border-brand-500 ring-1 ring-brand-500" : "border-slate-200"}`}
+                  >
+                    <input
+                      type="radio"
+                      name="network"
+                      value={item.brand.slug}
+                      checked={on}
+                      required
+                      onChange={() => {
+                        setChosenBrand(item.brand.slug);
+                        setDataBundles(null);
+                        setChosenBundle("");
+                      }}
+                      className="sr-only"
+                    />
+                    <NetworkIcon brand={item.brand} />
+                    <span className="min-w-0 truncate">{item.brand.name}</span>
+                  </label>
+                );
+              })}
+            </div>
           ) : (
             <p className="text-sm text-slate-500">No {category === "data" ? "data bundles" : "airtime"} on sale here yet.</p>
           )}
@@ -282,5 +281,21 @@ export function TopUpForm({ country, currency, wallet, signedIn, back, initial =
       )}
       <p className="text-xs text-slate-500">You see the price before it is taken from your wallet. If we cannot deliver it, it goes back to your wallet in full.</p>
     </form>
+  );
+}
+
+/** A network's logo on its colour (every network has an icon, bundled or uploaded); its initials only if it fails to load. */
+function NetworkIcon({ brand }: { brand: StoreProduct["brand"] }) {
+  const initials = <span className="text-[10px] font-extrabold text-white">{brand.initials}</span>;
+  return (
+    <span className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-lg" style={{ backgroundColor: brand.color ?? "#070f4c" }} aria-hidden="true">
+      {brand.logo_url ? (
+        <span className="grid size-[30px] place-items-center rounded-md bg-white">
+          <BrandImage src={brand.logo_url} className="size-6 object-contain" fallback={<span className="text-[10px] font-extrabold text-navy-900">{brand.initials}</span>} />
+        </span>
+      ) : (
+        initials
+      )}
+    </span>
   );
 }

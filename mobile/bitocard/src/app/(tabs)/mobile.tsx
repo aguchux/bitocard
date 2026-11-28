@@ -3,12 +3,13 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import { BrandTile } from '@/components/brand-tile';
 import { Button, Chip, Field, Notice, Page, Segmented, T, useTheme } from '@/components/ui';
 import { useAccount } from '@/lib/account';
 import { api } from '@/lib/api';
 import { formatMoney, toMinor } from '@/lib/money';
 import { cataloguePath } from '@/lib/products';
-import type { NetworkDetection, Page as List, StoreProduct, StoreProductDetail } from '@/lib/types';
+import type { NetworkDetection, Page as List, StoreBrand, StoreProduct, StoreProductDetail } from '@/lib/types';
 
 type Kind = 'airtime' | 'data';
 
@@ -40,10 +41,11 @@ export default function MobileTab() {
     queryKey: ['products', kind, country, currency],
     queryFn: () => api<List<StoreProduct>>(cataloguePath(kind, country, currency)),
   });
+  // Each network on sale, with its logo (an icon for every network, never its initials).
   const brands = useMemo(() => {
-    const seen = new Map<string, string>();
-    for (const product of products.data?.data ?? []) if (product.country === country && !seen.has(product.brand.slug)) seen.set(product.brand.slug, product.brand.name);
-    return [...seen].map(([slug, name]) => ({ slug, name }));
+    const seen = new Map<string, StoreBrand>();
+    for (const product of products.data?.data ?? []) if (product.country === country && !seen.has(product.brand.slug)) seen.set(product.brand.slug, product.brand);
+    return [...seen.values()];
   }, [products.data, country]);
 
   // The network from the number, once it looks complete (the API's lookup, else a prefix guess; never forced).
@@ -57,6 +59,7 @@ export default function MobileTab() {
   const detected = detect.data?.detected && detect.data.brand && brands.some(item => item.slug === detect.data!.brand) ? detect.data.brand : null;
   // The customer's own choice wins; else the network the number belongs to.
   const brand = chosenBrand ?? detected;
+  const detectedBrand = brands.find(item => item.slug === brand);
 
   const forBrand = (products.data?.data ?? []).filter(product => product.brand.slug === brand && product.country === country);
   const airtime = kind === 'airtime' ? forBrand[0] : undefined;
@@ -128,7 +131,14 @@ export default function MobileTab() {
         textContentType="telephoneNumber"
         placeholder="0806 000 0000"
       />
-      {detected && brand === detected ? <T kind="small" color={theme.good}>Looks like a {brands.find(item => item.slug === brand)?.name} number</T> : null}
+      {detected && brand === detected && detectedBrand ? (
+        <View style={styles.detected}>
+          <BrandTile brand={detectedBrand} size={28} />
+          <T kind="small" color={theme.good}>
+            Looks like a {detectedBrand.name} number
+          </T>
+        </View>
+      ) : null}
 
       <View style={{ gap: 8 }} accessibilityRole="radiogroup" accessibilityLabel="Network">
         <T kind="label">Network</T>
@@ -140,6 +150,7 @@ export default function MobileTab() {
             <Chip
               key={item.slug}
               label={item.name}
+              icon={<BrandTile brand={item} size={28} />}
               ring
               selected={item.slug === brand}
               onPress={() => {
@@ -187,4 +198,5 @@ export default function MobileTab() {
 
 const styles = StyleSheet.create({
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  detected: { flexDirection: 'row', alignItems: 'center', gap: 8 },
 });

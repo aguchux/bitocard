@@ -111,6 +111,11 @@ export class SupplierAdapters {
     return inSandbox(this.integrations.config, code);
   }
 
+  /** Every adapter BitoCard's own accounts have set up (live credentials). */
+  all(): SupplierAdapter[] {
+    return [...this.configured().values()].filter(adapter => adapter.configured());
+  }
+
   get(code: string): SupplierAdapter {
     return this.configured().get(code) ?? new StubAdapter(code);
   }

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { inter, T } from '@/components/ui';
+import { siteUrl } from '@/lib/config';
 import type { StoreBrand } from '@/lib/types';
 
 /**
@@ -46,6 +47,15 @@ export function CardArt({ brand, logo, radius = 14 }: { brand: StoreBrand; logo?
       )}
     </View>
   );
+}
+
+/** The registry's file names for networks whose product slug differs (bitocard.com's /brand-icons/<entry>.svg). */
+const iconFiles: Record<string, string> = { airteltigo: 'airtel-tigo', telecel: 'telecel-vodafone', etisalat: '9mobile' };
+const networkColours: Record<string, string> = { mtn: '#FFCC00', airtel: '#E40000', glo: '#50B651', '9mobile': '#006F3A', safaricom: '#4CAF50', telkom: '#0062A1', telecel: '#E60000', airteltigo: '#EE3124' };
+
+/** A mobile network as a brand to draw (the airtime exchange's networks carry only their slug and name). */
+export function networkBrand(slug: string, name: string): StoreBrand {
+  return { slug, name, logo_url: `${siteUrl.replace(/\/+$/, '')}/brand-icons/${iconFiles[slug] ?? slug}.svg`, color: networkColours[slug] ?? null, initials: name.slice(0, 2).toUpperCase() };
 }
 
 const styles = StyleSheet.create({
