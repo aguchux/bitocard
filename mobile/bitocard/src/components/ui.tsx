@@ -209,8 +209,8 @@ export function Segmented<K extends string>({ options, value, onChange, label }:
       {options.map(option => {
         const on = option.key === value;
         return (
-          <Pressable key={option.key} accessibilityRole="tab" accessibilityState={{ selected: on }} onPress={() => onChange(option.key)} style={[styles.segment, on && { backgroundColor: theme.card }]}>
-            <Text style={[styles.chipText, { color: on ? theme.text : theme.textSecondary }]}>{option.label}</Text>
+          <Pressable key={option.key} accessibilityRole="tab" accessibilityState={{ selected: on }} onPress={() => onChange(option.key)} style={[styles.segment, on && { backgroundColor: theme.navy }]}>
+            <Text style={[styles.chipText, { color: on ? '#ffffff' : theme.textSecondary }]}>{option.label}</Text>
           </Pressable>
         );
       })}

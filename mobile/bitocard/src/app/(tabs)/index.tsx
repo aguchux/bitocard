@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { router, type Href } from 'expo-router';
 import { ArrowUpRight, Bell, Gift, KeyRound, RefreshCw, Search, ShieldCheck, Smartphone, Sparkles, Wallet as WalletIcon, Wifi, Zap } from 'lucide-react-native';
-import { Image, Pressable, StyleSheet, View } from 'react-native';
+import { Image, Pressable, StyleSheet, useColorScheme, View } from 'react-native';
 
 import { Card, inter, Notice, Page, T, useTheme } from '@/components/ui';
 import { useAccount } from '@/lib/account';
@@ -22,7 +22,16 @@ const actions: { label: string; href: Href; Icon: typeof Gift; tint: 'pink' | 'b
   { label: 'VPN', href: { pathname: '/browse', params: { category: 'vpn' } }, Icon: ShieldCheck, tint: 'blue', categories: ['vpn'] },
 ];
 
+/** Each action's icon tile, light and dark (the light tints glare on the dark page). */
 const tints = { pink: ['#ffe4ef', '#d10f5f'], blue: ['#e5ecff', '#1d4ed8'], amber: ['#fff1dc', '#b45309'], violet: ['#ede7ff', '#6d28d9'], green: ['#dcf5e8', '#047857'], sky: ['#e0f2fe', '#0369a1'] } as const;
+const darkTints: Record<keyof typeof tints, readonly [string, string]> = {
+  pink: ['#3a1530', '#ff6fab'],
+  blue: ['#16245e', '#8fb0ff'],
+  amber: ['#3a2a08', '#fbbf24'],
+  violet: ['#2a1b5c', '#c4b5fd'],
+  green: ['#0b3326', '#34d399'],
+  sky: ['#0b2a45', '#7dd3fc'],
+};
 
 const initials = (name: string) =>
   name
@@ -35,6 +44,7 @@ const initials = (name: string) =>
 /** Home: the wallet (the real balance), what the customer can do, and how their orders stand. */
 export default function Home() {
   const theme = useTheme();
+  const tileTints = useColorScheme() === 'dark' ? darkTints : tints;
   const { customer } = useAccount();
   const wallet = useQuery({ queryKey: ['wallet'], queryFn: () => api<Wallet>('/v1/store/wallet') });
   const summary = useQuery({ queryKey: ['account-summary'], queryFn: () => api<AccountSummary>('/v1/store/account/summary') });
@@ -115,8 +125,8 @@ export default function Home() {
         <View style={styles.grid}>
           {shownActions.map(({ label, href, Icon, tint }) => (
             <Pressable key={label} accessibilityRole="button" accessibilityLabel={label} onPress={() => router.push(href)} style={[styles.tile, { backgroundColor: theme.card, borderColor: theme.line }]}>
-              <View style={[styles.tileIcon, { backgroundColor: tints[tint][0] }]}>
-                <Icon color={tints[tint][1]} size={22} />
+              <View style={[styles.tileIcon, { backgroundColor: tileTints[tint][0] }]}>
+                <Icon color={tileTints[tint][1]} size={22} />
               </View>
               <T kind="small" style={{ fontFamily: inter.semibold, textAlign: 'center' }}>
                 {label}
