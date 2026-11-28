@@ -1,7 +1,9 @@
-import { Body, Controller, Get, Headers, HttpCode, HttpStatus, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Headers, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
-import { IsBoolean, IsIn, IsInt, IsOptional, IsUUID, Matches, Min } from 'class-validator';
-import { AdminRoles, Public, RealmOnly } from '../auth/caller.js';
+import { Transform } from 'class-transformer';
+import { IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Min } from 'class-validator';
+import { AdminRoles, type Caller, CurrentCaller, Public, RealmOnly, StepUp } from '../auth/caller.js';
+import { adminId } from '../countries/countries.controller.js';
 import { CurrentCustomer, type CustomerCaller, CustomerGuard } from '../customers/customer-session.js';
 import { TransactionPinGuard } from '../customers/transaction-pin.js';
 import type { LedgerMode } from '../generated/prisma/client.js';
@@ -27,6 +29,22 @@ class AdminSpinsQueryDto {
 
   @IsOptional() @IsUUID()
   customer_id?: string;
+}
+
+class AdminAllowancesQueryDto extends AdminSpinsQueryDto {
+  /** true: those who have won their $1; false: those still spinning. */
+  @IsOptional() @Transform(({ value }) => (value === 'true' ? true : value === 'false' ? false : value)) @IsBoolean()
+  finished?: boolean;
+}
+
+class SpinResetDto {
+  @IsString() @Length(3, 500)
+  reason: string;
+}
+
+class SpinResetAllDto extends SpinResetDto {
+  @IsIn(['live', 'test'])
+  mode: LedgerMode;
 }
 
 class SpinExchangeDto {
@@ -115,5 +133,29 @@ export class AdminSpinsController {
   @Get()
   list(@Query() query: AdminSpinsQueryDto) {
     return this.spins.adminList(query);
+  }
+
+  /** Customers' Spin and win: who is still spinning and who has won their $1. */
+  @Get('allowances')
+  allowances(@Query() query: AdminAllowancesQueryDto) {
+    return this.spins.adminAllowances(query);
+  }
+
+  /** Opens a customer's spins again once they have won their $1: they can win another $1. */
+  @StepUp()
+  @AdminRoles('operations')
+  @Post('allowances/:id/reset')
+  @HttpCode(HttpStatus.OK)
+  reset(@CurrentCaller() caller: Caller, @Param('id', ParseUUIDPipe) id: string, @Body() body: SpinResetDto) {
+    return this.spins.adminReset(adminId(caller), id, body.reason);
+  }
+
+  /** Opens the spins again of everyone in a mode who has won their $1. */
+  @StepUp()
+  @AdminRoles('operations')
+  @Post('reset-finished')
+  @HttpCode(HttpStatus.OK)
+  resetFinished(@CurrentCaller() caller: Caller, @Body() body: SpinResetAllDto) {
+    return this.spins.adminResetFinished(adminId(caller), body.mode, body.reason);
   }
 }

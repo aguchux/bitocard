@@ -85,6 +85,8 @@ const protectedRoutes = [
   ['put', '/v1/admin/countries/NG/payment-methods', {}],
   ['put', '/v1/admin/countries/NG/options/payout_destination', {}],
   ['put', '/v1/admin/switches/custom_domains', { enabled: true }],
+  ['post', `/v1/admin/spins/allowances/${randomId}/reset`, { reason: 'Promotion extended' }],
+  ['post', '/v1/admin/spins/reset-finished', { mode: 'live', reason: 'Promotion extended' }],
   ['patch', `/v1/admin/supplier-products/${randomId}`, {}],
   ['put', '/v1/admin/integrations/reloadly/reseller-availability', {}],
   ['put', '/v1/admin/integrations/reloadly/reseller-access', { enabled: true }],

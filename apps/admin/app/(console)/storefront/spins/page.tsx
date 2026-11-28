@@ -3,6 +3,7 @@
 import { useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { ArrowRightLeft, DollarSign, Gift, Users } from "lucide-react";
+import { CustomerProgress } from "@/components/spin-progress";
 import { Card, CardHeader, DataTable, errorMessage, FilterSelect, formatDateTime, formatMoney, Notice, PageHeader, Select, StatCard, Toggle, type Column } from "@bitocard/admin-ui";
 import { AdminShell, AppLink, can, useAdmin } from "@bitocard/admin-ui/shell";
 import { type Mode, type SpinReward, useCountriesQuery, useSetSwitchMutation, useSpinRewardsQuery, useSwitchesQuery, useUpdateCountryMutation } from "@bitocard/api-client/admin";
@@ -28,7 +29,7 @@ const columns: Array<Column<SpinReward>> = [
   { key: "date", header: "Date", hideOnMobile: true, cell: spin => formatDateTime(spin.created_at) },
 ];
 
-/** Storefront > Spin and win: every customer's one-time $1, won spin by spin in US dollars and moved into their store wallet. */
+/** Storefront > Spin and win: every customer's $1, won spin by spin in US dollars and moved into their store wallet. */
 export default function SpinRewardsPage() {
   // useSearchParams needs a Suspense boundary (a customer's page links here with ?customer=<id>).
   return (
@@ -112,7 +113,9 @@ function SpinRewards() {
           />
         ))}
       </div>
+      <CustomerProgress mode={mode} customer={customer} editable={editable} />
       <Card className="mt-4">
+        <CardHeader title="Latest spins" />
         <DataTable columns={columns} rows={spins.data?.data} rowKey={spin => spin.id} loading={spins.isLoading} error={spins.error ? errorMessage(spins.error) : null} onRetry={spins.refetch} empty="No spins yet." />
       </Card>
     </AdminShell>

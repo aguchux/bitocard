@@ -96,23 +96,33 @@ function publicVisitor(subdomain = null) {
   };
 }
 
-describe('the schedule', () => {
-  test('50 to 100 wins of 1 to 10 cents, on the wheel, adding up to exactly $1', async () => {
-    const { spinSchedule, spinSegments } = await import('../dist/spins/spins.service.js');
-    const onWheel = new Set(spinSegments.map(item => item.cents));
-    for (let count = 50; count <= 100; count += 1) {
-      for (let run = 0; run < 5; run += 1) {
-        const wins = spinSchedule(count);
-        assert.equal(wins.length, count);
-        assert.equal(wins.reduce((sum, value) => sum + value, 0), 100, `${count} spins`);
-        assert.ok(wins.every(value => onWheel.has(value) && value >= 1 && value <= 10));
-      }
-    }
-    assert.ok(spinSchedule(50).some(value => value > 1), 'fewer spins win more each');
-    assert.ok(spinSchedule(100).every(value => value === 1));
-    assert.throws(() => spinSchedule(5), /cannot add up/);
+describe('each spin', () => {
+  test('a random segment of the whole wheel, only what still fits, adding up to exactly $1 however many spins', async () => {
+    const { spinWin, spinSegments } = await import('../dist/spins/spins.service.js');
     assert.equal(spinSegments.length, 12);
     assert.ok(spinSegments.every(item => !('asset' in item)), 'dollars, no coins');
+    const seen = new Set();
+    const counts = [];
+    for (let run = 0; run < 300; run += 1) {
+      let left = 100;
+      let spins = 0;
+      for (let win = spinWin(left); win; win = spinWin(left)) {
+        assert.equal(spinSegments[win.segment].cents, win.cents, 'it lands on a segment showing what it won');
+        assert.ok(win.cents <= left, 'never more than is left');
+        left -= win.cents;
+        spins += 1;
+        seen.add(win.segment);
+      }
+      assert.equal(left, 0, 'exactly $1');
+      counts.push(spins);
+    }
+    assert.equal(seen.size, 12, 'every segment comes up');
+    assert.ok(new Set(counts).size > 3, 'the number of spins is not fixed');
+    // With plenty left every segment is equally likely; the last cents only take what fits.
+    assert.deepEqual([0, 6, 11].map(roll => spinWin(100, () => roll).segment), [0, 6, 11]);
+    assert.deepEqual(spinWin(2, max => max - 1), { cents: 1, segment: 8 });
+    assert.deepEqual(spinWin(2, () => 1), { cents: 2, segment: 2 });
+    assert.equal(spinWin(0), null);
   });
 });
 
@@ -134,7 +144,7 @@ describe('spin and win', () => {
     }
   });
 
-  test('two spins a day, each credited at once to spin rewards; all of them add up to exactly $1, never shown', async () => {
+  test('two spins a day, each credited at once to spin rewards, until they add up to exactly $1; admins open them again', async () => {
     const shopper = await customer();
     const before = (await shopper.get('/v1/store/spins')).json;
     assert.deepEqual([before.enabled, before.reason, before.allowance], [true, null, null]);
@@ -143,8 +153,6 @@ describe('spin and win', () => {
     const first = await shopper.post('/v1/store/spins');
     assert.equal(first.status, 200, JSON.stringify(first.json));
     assert.equal(first.json.number, 1);
-    const total = (await prisma.spinAllowance.findFirstOrThrow({ where: { customerId: shopper.id } })).schedule.length;
-    assert.ok(total >= 50 && total <= 100, `${total} spins`);
     for (const hidden of ['total_usd', 'spins_total', 'spins_left']) assert.equal(hidden in first.json.allowance, false, `${hidden} is not shown`);
     const segment = before.segments[first.json.segment];
     assert.equal(segment.usd, first.json.usd, 'it lands on a segment showing what it won');
@@ -161,14 +169,16 @@ describe('spin and win', () => {
     assert.deepEqual([today.spins_used, today.today_left, today.daily_limit], [2, 0, 2]);
     assert.ok(today.next_spin_at, 'tells them when they can spin again');
 
-    let done = 2;
-    while (done < total) {
+    let total = 2;
+    for (let finished = false; !finished; ) {
       await nextDay(shopper);
-      for (let spin = 0; spin < 2 && done < total; spin += 1) {
+      for (let spin = 0; spin < 2 && !finished; spin += 1) {
         const res = await shopper.post('/v1/store/spins');
         assert.equal(res.status, 200, JSON.stringify(res.json));
-        done += 1;
+        total += 1;
+        finished = res.json.allowance.finished;
       }
+      assert.ok(total <= 100, 'never more than 100 spins');
     }
     const finished = (await shopper.get('/v1/store/spins')).json;
     assert.deepEqual([finished.enabled, finished.allowance.finished, finished.allowance.won_usd], [false, true, '1.00']);
@@ -186,6 +196,33 @@ describe('spin and win', () => {
     const credited = await prisma.journalEntry.count({ where: { reference: { startsWith: 'spin_win:' }, postings: { some: { account: { customerId: shopper.id } } } } });
     assert.equal(credited, total, 'one ledger entry per spin');
     await ledgerOk();
+
+    // An admin opens their spins again: they can win another $1, within the daily limit.
+    const allowance = await prisma.spinAllowance.findFirstOrThrow({ where: { customerId: shopper.id } });
+    const support = await adminClient(server, ['support']);
+    const listed = await support.get(`/v1/admin/spins/allowances?mode=${allowance.mode}&finished=true&customer_id=${shopper.id}`);
+    assert.equal(listed.status, 200, JSON.stringify(listed.json));
+    assert.deepEqual(listed.json.data.map(item => [item.id, item.finished, item.won_usd, item.goal_usd]), [[allowance.id, true, '1.00', '1.00']]);
+    assert.ok(listed.json.finished >= 1);
+    assert.equal((await support.post(`/v1/admin/spins/allowances/${allowance.id}/reset`, { reason: 'Promotion extended' })).status, 403, 'operations only');
+    const reset = await admin.post(`/v1/admin/spins/allowances/${allowance.id}/reset`, { reason: 'Promotion extended' });
+    assert.equal(reset.status, 200, JSON.stringify(reset.json));
+    assert.deepEqual([reset.json.finished, reset.json.goal_usd], [false, '2.00']);
+    const again = await admin.post(`/v1/admin/spins/allowances/${allowance.id}/reset`, { reason: 'Twice' });
+    assert.deepEqual([again.status, again.json.error.code], [409, 'spins_not_finished']);
+    const reopened = (await shopper.get('/v1/store/spins')).json;
+    assert.deepEqual([reopened.enabled, reopened.allowance.finished], [true, false]);
+    assert.equal((await shopper.post('/v1/store/spins')).status, 200);
+    assert.ok(await prisma.auditLog.findFirst({ where: { action: 'spins.reset', targetId: allowance.id } }));
+
+    // Everyone who has won their $1 at once.
+    const second = await customer();
+    await prisma.spinAllowance.create({ data: { customerId: second.id, mode: allowance.mode, emailKey: second.email.toLowerCase(), schedule: [], wonCents: 100, spinsUsed: 30 } });
+    const all = await admin.post('/v1/admin/spins/reset-finished', { mode: allowance.mode, reason: 'New month' });
+    assert.equal(all.status, 200, JSON.stringify(all.json));
+    assert.ok(all.json.reset >= 1);
+    assert.equal((await prisma.spinAllowance.findFirstOrThrow({ where: { customerId: second.id } })).totalCents, 200);
+    assert.equal((await prisma.spinAllowance.findUniqueOrThrow({ where: { id: allowance.id } })).totalCents, 200, 'one still spinning is left as it is');
   });
 
   test('admins set the spins per day per market on Settings > Markets', async () => {
@@ -370,8 +407,7 @@ describe('customer catcher: public spins', () => {
     const claim = await prisma.publicSpinClaim.findUniqueOrThrow({ where: { tokenHash: createHash('sha256').update(visitor.token).digest('hex') } });
     assert.equal(claim.spinsUsed, 6);
     assert.equal(claim.wonCents, wonCents);
-    assert.equal(claim.schedule.reduce((sum, value) => sum + value, 0), 100, 'the full $1 schedule is fixed up front');
-    assert.ok(claim.schedule.length >= 50 && claim.schedule.length <= 100);
+    assert.deepEqual(claim.schedule, [], 'wins are drawn spin by spin, never fixed up front');
     assert.equal(claim.customerId, null, 'no account exists yet');
   });
 
@@ -398,7 +434,7 @@ describe('customer catcher: public spins', () => {
     const wallet = await shopper.get('/v1/store/wallet?currency=USD');
     assert.equal(wallet.json.balance, dollars.amount, 'credited to the customer wallet, exactly as an authenticated exchange would be');
 
-    // Once only: asking again finds it already claimed, and the schedule's remainder became the account's allowance.
+    // Once only: asking again finds it already claimed, and what the visitor won counts towards the account's $1.
     const again = await shopper.get('/v1/store/spins/public-claim', { 'bitocard-spin-claim': token });
     assert.equal(again.json.status, 'claimed');
     const claimedAgain = await shopper.post('/v1/store/spins/public-claim', { currency: 'USD' }, { 'bitocard-spin-claim': token });
@@ -406,6 +442,7 @@ describe('customer catcher: public spins', () => {
 
     const allowance = await prisma.spinAllowance.findFirstOrThrow({ where: { customerId: shopper.id } });
     assert.equal(allowance.spinsUsed, 2, 'carries over the visitor’s two spins already used');
+    assert.equal(allowance.wonCents, Math.round(Number(claimed.json.usd) * 100), 'and what they won towards the $1');
     await ledgerOk();
   });
 

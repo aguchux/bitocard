@@ -84,7 +84,7 @@ export const switchDefinitions = {
   },
   spin_rewards: {
     scopes: ['global', 'country', 'reseller'],
-    description: "Spin and win: each store customer (one per person across every store) wins $1 over 50 to 100 spins, a few a day, paid by BitoCard into their spin rewards and moved into their store wallet in US dollars or their own currency. Off until the promotion's terms are cleared.",
+    description: "Spin and win: each store customer (one per person across every store) wins $1 in all, a random amount each spin and a few spins a day (admins may reset those who reached it), paid by BitoCard into their spin rewards and moved into their store wallet in US dollars or their own currency. Off until the promotion's terms are cleared.",
   },
   crypto_app: {
     scopes: ['global', 'country'],

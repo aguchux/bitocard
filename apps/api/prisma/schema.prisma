@@ -3391,15 +3391,15 @@ model ChainCursor {
   @@map("chain_cursors")
 }
 
-/// Spin and win: a customer's one-time $1 in crypto, won over 50 to 100 spins (a few a day). One per person (email) and
-/// mode across every store, so the same person at several stores gets it once. The wins are fixed when it starts.
+/// Spin and win: a customer's $1 in US dollars, a random win each spin (a few a day) until `won_cents` reaches
+/// `total_cents`; an admin reset adds $1 to `total_cents`. One per person (email) and mode across every store.
 model SpinAllowance {
   id         String     @id @default(uuid()) @db.Uuid
   customerId String     @map("customer_id") @db.Uuid
   mode       LedgerMode
   /// The customer's email in lower case: one allowance per person and mode, whichever store they use.
   emailKey   String     @map("email_key")
-  /// Each spin's win in US cents, in order (each 1 to 10, adding up to total_cents).
+  /// Unused since wins are drawn spin by spin (28 November 2026): empty for new allowances, older ones keep theirs.
   schedule   Int[]
   totalCents Int        @default(100) @map("total_cents")
   spinsUsed  Int        @default(0) @map("spins_used")

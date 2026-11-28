@@ -6,21 +6,20 @@ import { PrismaService } from '../database/prisma.service.js';
 import { type LedgerMode, Prisma, type Reseller, type Spin, type SpinAllowance } from '../generated/prisma/client.js';
 import { LedgerService } from '../ledger/ledger.service.js';
 import { SettingsService } from '../settings/settings.service.js';
+import { AuditService } from '../audit/audit.service.js';
 import { FxService } from '../fx/fx.service.js';
 import { walletCurrencies } from '../ledger/wallet.service.js';
 import { CustomerWalletsService } from '../checkout/customer-wallets.js';
 import { StoreSellers } from '../checkout/store-sellers.js';
 
-/** What every customer can win in all, in US cents. */
+/** What every customer can win in all, in US cents (again after each admin reset). */
 export const spinTotalCents = 100;
-/** How many spins a customer gets, chosen at random when they start (inclusive). */
-export const spinCount = { min: 50, max: 100 } as const;
 /** Spins a customer may take per day (UTC) where the market sets none (admins set it per market: `countries.spin_daily_limit`). */
 export const spinDailyLimit = 2;
 
 /**
- * The wheel, clockwise from the top: each segment a win in US cents. Every win the schedule can hold (1, 2, 3, 4, 5,
- * 6, 8 or 10 cents) has at least one segment; the smallest win has three.
+ * The wheel, clockwise from the top: each segment a win in US cents. Each spin lands on one of them at random
+ * (`spinWin`); the smallest win has three, so it stays the likeliest.
  */
 export const spinSegments: ReadonlyArray<{ cents: number }> = [
   { cents: 1 },
@@ -36,43 +35,16 @@ export const spinSegments: ReadonlyArray<{ cents: number }> = [
   { cents: 3 },
   { cents: 6 },
 ];
-const winValues = [...new Set(spinSegments.map(item => item.cents))].sort((a, b) => a - b);
 
 /**
- * A customer's wins, fixed when they start: `count` spins of 1 to 10 cents (values on the wheel) adding up to exactly
- * `total`. Every spin starts at the smallest win; the rest is handed out a step at a time to random spins.
+ * One spin's win: a segment of the wheel chosen at random among those that still fit what the customer can win
+ * (`left`, in cents), so every spin is a fair turn of the whole wheel until the last few cents, and the wins add up to
+ * exactly the total however many spins it takes. Null once nothing is left.
  */
-export function spinSchedule(count: number, total = spinTotalCents, random: (max: number) => number = max => randomInt(max)): number[] {
-  if (count * winValues[0] > total || count * winValues.at(-1)! < total) throw new Error(`${count} spins cannot add up to ${total} cents`);
-  const wins = Array.from({ length: count }, () => winValues[0]);
-  let left = total - count * winValues[0];
-  const step = (value: number) => winValues.find(item => item > value);
-  for (let tries = 0; left > 0 && tries < 100_000; tries += 1) {
-    const index = random(count);
-    const next = step(wins[index]);
-    if (next !== undefined && next - wins[index] <= left) {
-      left -= next - wins[index];
-      wins[index] = next;
-    }
-  }
-  // Random steps can leave a remainder no random pick fitted: hand it to the first spins that can take it.
-  for (let index = 0; left > 0 && index < count; index += 1) {
-    let next = step(wins[index]);
-    while (next !== undefined && next - wins[index] <= left) {
-      left -= next - wins[index];
-      wins[index] = next;
-      next = step(wins[index]);
-    }
-  }
-  if (left !== 0) throw new Error('Could not share out the spin wins');
-  return wins;
+export function spinWin(left: number, random: (max: number) => number = max => randomInt(max)): { cents: number; segment: number } | null {
+  const fitting = spinSegments.map((item, index) => ({ cents: item.cents, segment: index })).filter(item => item.cents <= left);
+  return fitting.length ? fitting[random(fitting.length)] : null;
 }
-
-/** A segment showing this win, chosen at random among those that do. */
-const segmentFor = (cents: number) => {
-  const showing = spinSegments.map((item, index) => ({ ...item, index })).filter(item => item.cents === cents);
-  return showing[randomInt(showing.length)].index;
-};
 
 const conflict = (code: string, message: string) => new ApiError(HttpStatus.CONFLICT, 'conflict_error', code, message);
 const usd = (cents: number) => (cents / 100).toFixed(2);
@@ -89,8 +61,10 @@ type SpinContext = { mode: LedgerMode; seller: Reseller; country: string; curren
 /**
  * Spin and win (`spin_rewards` switch, off by default), a BitoCard promotion paid in **US dollars** (crypto has left
  * BitoCard; `docs/CRYPTO_SPINOFF_PLAN.md`): each customer, once per person (email) and mode across every store, wins
- * $1 over 50 to 100 spins, at most the market's daily limit (two unless admins change it). The wins are fixed on the
- * server when they start; the wheel only shows them, and customers are not shown the total. Each win is credited at
+ * $1 in all, at most the market's daily limit of spins (two unless admins change it). Each spin lands on a random
+ * segment of the wheel among those that still fit what is left (`spinWin`, on the server), so it takes as many spins
+ * as it takes; at $1 the spins stop until an admin resets the customer (`adminReset`) or everyone who reached it
+ * (`adminResetFinished`), which lets them win another $1 (`total_cents` grows by $1). Each win is credited at
  * once to the customer's **spin rewards** (`promotions` to `spin_rewards`, US cents, reference `spin_win:<id>`): kept
  * apart from their wallet, never withdrawn, only moved into their store wallet (`exchange`), in US dollars as they are
  * or in their country's currency at BitoCard's rate, to buy the store's products.
@@ -104,6 +78,7 @@ export class SpinsService {
     private readonly fx: FxService,
     private readonly stores: StoreSellers,
     private readonly customerWallets: CustomerWalletsService,
+    private readonly audit: AuditService,
   ) {}
 
   /** The customer's store seller, mode and market (`store_unavailable` without a country). */
@@ -191,7 +166,6 @@ export class SpinsService {
     if (!claim) {
       raw = randomBytes(32).toString('base64url');
       const limit = context.country.publicSpinLimit;
-      const count = randomInt(Math.max(spinCount.min, limit), spinCount.max + 1);
       claim = await this.prisma.publicSpinClaim.create({
         data: {
           tokenHash: tokenHash(raw),
@@ -199,9 +173,8 @@ export class SpinsService {
           countryCode: context.country.code,
           mode: context.mode,
           limit,
-          // The visitor uses the first `limit`; after claiming, the same schedule becomes their authenticated
-          // allowance, so visitor and later account spins still add up to exactly the promotion's $1 in all.
-          schedule: spinSchedule(count),
+          // Wins are drawn spin by spin (`spinWin`); what the visitor won counts towards the account's $1 once claimed.
+          schedule: [],
           expiresAt: new Date(Date.now() + publicClaimDays * 86_400_000),
         },
       });
@@ -209,8 +182,11 @@ export class SpinsService {
     if (claim.storeId !== context.store.id || claim.countryCode !== context.country.code || claim.mode !== context.mode) throw conflict('claim_invalid', 'This spin claim belongs to another store or country.');
     if (claim.status !== 'active' || claim.expiresAt <= new Date()) throw conflict('claim_expired', 'This spin claim is no longer available.');
     if (claim.spinsUsed >= claim.limit) throw conflict('public_spins_finished', 'Create an account to claim your wins and keep spinning.');
-    const cents = claim.schedule[claim.spinsUsed];
-    const outcome = { id: randomUUID(), number: claim.spinsUsed + 1, usd: usd(cents), segment: segmentFor(cents), created_at: new Date().toISOString() };
+    // Drawn from what this claim has won so far; the transaction below refuses it if another spin got in first.
+    const win = spinWin(spinTotalCents - claim.wonCents);
+    if (!win) throw conflict('public_spins_finished', 'Create an account to claim your wins.');
+    const cents = win.cents;
+    const outcome = { id: randomUUID(), number: claim.spinsUsed + 1, usd: usd(cents), segment: win.segment, created_at: new Date().toISOString() };
     const updated = await this.prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT id FROM public_spin_claims WHERE id = ${claim!.id}::uuid FOR UPDATE`;
       const fresh = await tx.publicSpinClaim.findUniqueOrThrow({ where: { id: claim!.id } });
@@ -293,7 +269,7 @@ export class SpinsService {
           customerId: customer.id,
           mode: claim.mode,
           emailKey: customer.email.toLowerCase(),
-          schedule: claim.schedule,
+          schedule: [],
           totalCents: spinTotalCents,
           spinsUsed: claim.spinsUsed,
           wonCents: claim.wonCents,
@@ -329,15 +305,15 @@ export class SpinsService {
   /** The customer's progress, without the total or how many spins are left: what they have won and today's spins. */
   private present(allowance: SpinAllowance | null, today: number, limit: number) {
     if (!allowance) return null;
-    const left = allowance.schedule.length - allowance.spinsUsed;
-    const todayLeft = left > 0 ? Math.max(0, Math.min(limit - today, left)) : 0;
+    const left = allowance.totalCents - allowance.wonCents;
+    const todayLeft = left > 0 ? Math.max(0, limit - today) : 0;
     return {
       won_usd: usd(allowance.wonCents),
       spins_used: allowance.spinsUsed,
       today_left: todayLeft,
       daily_limit: limit,
       next_spin_at: left > 0 && todayLeft === 0 ? nextDay().toISOString() : null,
-      finished: left === 0,
+      finished: left <= 0,
     };
   }
 
@@ -384,7 +360,7 @@ export class SpinsService {
     return {
       object: 'spin_rewards' as const,
       mode,
-      enabled: reason === null && (!allowance || allowance.spinsUsed < allowance.schedule.length),
+      enabled: reason === null && (!allowance || allowance.wonCents < allowance.totalCents),
       reason,
       segments: this.segments(),
       daily_limit: limit,
@@ -398,10 +374,9 @@ export class SpinsService {
   private async allowanceFor(customer: CustomerWithStore, mode: LedgerMode) {
     const existing = await this.prisma.spinAllowance.findFirst({ where: { customerId: customer.id, mode } });
     if (existing) return existing;
-    const count = randomInt(spinCount.min, spinCount.max + 1);
     try {
       return await this.prisma.spinAllowance.create({
-        data: { customerId: customer.id, mode, emailKey: customer.email.toLowerCase(), schedule: spinSchedule(count), totalCents: spinTotalCents },
+        data: { customerId: customer.id, mode, emailKey: customer.email.toLowerCase(), schedule: [], totalCents: spinTotalCents },
       });
     } catch (error) {
       if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')) throw error;
@@ -412,14 +387,16 @@ export class SpinsService {
     }
   }
 
-  /** One spin: the next win of the customer's schedule, credited to their spin rewards at once. Once per number. */
+  /** One spin: a random win of what the customer can still win (`spinWin`), credited to their spin rewards at once. Once per number. */
   async spin(customer: CustomerWithStore) {
     const context = await this.gate(customer);
     const allowance = await this.allowanceFor(customer, context.mode);
     const limit = await this.dailyLimit(context.country);
     const number = allowance.spinsUsed + 1;
-    if (number > allowance.schedule.length) throw conflict('spins_finished', 'You have used all your spins.');
-    const cents = allowance.schedule[number - 1];
+    // Drawn from the allowance as read; the transaction refuses it if another spin was counted in between.
+    const win = spinWin(allowance.totalCents - allowance.wonCents);
+    if (!win) throw conflict('spins_finished', 'You have won your US$1 from Spin and win.');
+    const cents = win.cents;
     const id = randomUUID();
     const entry = await this.ledger.prepare({
       mode: context.mode,
@@ -441,7 +418,7 @@ export class SpinsService {
         throw conflict('spin_limit_today', `You have used today’s ${limit === 1 ? 'spin' : `${limit} spins`}. Come back from ${nextDay().toISOString()}.`);
       }
       const created = await tx.spin.create({
-        data: { id, allowanceId: allowance.id, customerId: customer.id, mode: context.mode, number, cents, asset: 'USD', amount: BigInt(cents), segment: segmentFor(cents), priceUsd: null },
+        data: { id, allowanceId: allowance.id, customerId: customer.id, mode: context.mode, number, cents, asset: 'USD', amount: BigInt(cents), segment: win.segment, priceUsd: null },
       });
       await tx.spinAllowance.update({ where: { id: allowance.id }, data: { spinsUsed: number, wonCents: { increment: cents } } });
       await this.ledger.write(tx, entry);
@@ -512,6 +489,64 @@ export class SpinsService {
   }
 
   // -- Admin ----------------------------------------------------------------------------------------------------
+
+  /**
+   * Lets a customer who has won their $1 win another: their allowance's total grows by $1, so their spins open again
+   * (still within the market's daily limit). Only once they have reached it (`spins_not_finished` before). Audited.
+   */
+  async adminReset(actorId: string | null, allowanceId: string, reason: string) {
+    const before = await this.prisma.spinAllowance.findUnique({ where: { id: allowanceId } });
+    if (!before) throw new ApiError(HttpStatus.NOT_FOUND, 'not_found_error', 'resource_missing', 'No such Spin and win.');
+    const done = await this.prisma.spinAllowance.updateMany({
+      where: { id: allowanceId, wonCents: { gte: before.totalCents }, totalCents: before.totalCents },
+      data: { totalCents: { increment: spinTotalCents } },
+    });
+    if (!done.count) throw conflict('spins_not_finished', 'This customer has not won their US$1 yet, so their spins are still open.');
+    const after = await this.prisma.spinAllowance.findUniqueOrThrow({ where: { id: allowanceId }, include: { customer: { select: { email: true } } } });
+    await this.audit.record({
+      actorId, action: 'spins.reset', targetType: 'spin_allowance', targetId: allowanceId,
+      before: { total_cents: before.totalCents, won_cents: before.wonCents }, after: { total_cents: after.totalCents, reason },
+    });
+    return this.presentAllowanceAdmin(after);
+  }
+
+  /** Resets every customer in a mode who has won their $1 (as `adminReset` does for one), in one statement. Audited. */
+  async adminResetFinished(actorId: string | null, mode: LedgerMode, reason: string) {
+    const reset = await this.prisma.$executeRaw`
+      UPDATE spin_allowances SET total_cents = total_cents + ${spinTotalCents}, updated_at = now()
+      WHERE mode = ${mode}::"LedgerMode" AND won_cents >= total_cents`;
+    await this.audit.record({ actorId, action: 'spins.reset_all', targetType: 'spin_allowances', targetId: mode, after: { reset, reason } });
+    return { object: 'spin_reset' as const, mode, reset };
+  }
+
+  private presentAllowanceAdmin(row: SpinAllowance & { customer: { email: string } }) {
+    return {
+      object: 'spin_allowance' as const,
+      id: row.id,
+      mode: row.mode,
+      customer: { id: row.customerId, email: row.customer.email },
+      won_usd: usd(row.wonCents),
+      goal_usd: usd(row.totalCents),
+      spins: row.spinsUsed,
+      finished: row.wonCents >= row.totalCents,
+      updated_at: row.updatedAt.toISOString(),
+    };
+  }
+
+  /** Customers' allowances in a mode, newest activity first: still spinning, or won their $1 (`finished`). */
+  async adminAllowances(query: { mode?: LedgerMode; finished?: boolean; customer_id?: string }) {
+    const mode = query.mode ?? 'live';
+    const customer = query.customer_id ? Prisma.sql`AND customer_id = ${query.customer_id}::uuid` : Prisma.empty;
+    const state = query.finished === undefined ? Prisma.empty : query.finished ? Prisma.sql`AND won_cents >= total_cents` : Prisma.sql`AND won_cents < total_cents`;
+    const ids = await this.prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM spin_allowances WHERE mode = ${mode}::"LedgerMode" ${customer} ${state} ORDER BY updated_at DESC LIMIT 200`;
+    const rows = await this.prisma.spinAllowance.findMany({
+      where: { id: { in: ids.map(row => row.id) } }, include: { customer: { select: { email: true } } }, orderBy: { updatedAt: 'desc' },
+    });
+    const [finished] = await this.prisma.$queryRaw<Array<{ count: bigint }>>`
+      SELECT count(*) AS count FROM spin_allowances WHERE mode = ${mode}::"LedgerMode" AND won_cents >= total_cents`;
+    return { object: 'list' as const, data: rows.map(row => this.presentAllowanceAdmin(row)), finished: Number(finished?.count ?? 0n) };
+  }
 
   /** Spins in a mode (newest first), what they won in all and how many customers have started. */
   async adminList(query: { mode?: LedgerMode; customer_id?: string }) {
