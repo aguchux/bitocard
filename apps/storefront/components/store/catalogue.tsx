@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Search, X } from "lucide-react";
+import { Search, SlidersHorizontal, X } from "lucide-react";
 import { giftCardCategories, giftCardRedemptionChannels, type GiftCardCategory, type GiftCardFacets, type GiftCardRedemptionChannel, type StoreCountry, type StoreList, type StoreNavigationGroup, type StoreProduct } from "@bitocard/api-client/storefront";
 import { query, storeApi } from "@/lib/api";
 import { inMarket } from "@/lib/market";
@@ -105,8 +105,8 @@ function Filters({ path, params, countries, giftCardFacets, compact = false }: {
           {giftCardFacets ? <option value="rating">Highest rated</option> : null}
         </select>
       </label>
-      <button type="submit" className="min-h-11 rounded-xl bg-navy-900 px-4 font-semibold text-white group-data-auto:hidden hover:bg-navy-800">
-        Apply
+      <button type="submit" className="min-h-11 rounded-xl bg-navy-900 px-4 font-semibold text-white group-data-auto:hidden hover:bg-navy-800 inline-flex items-center justify-center gap-2">
+        <SlidersHorizontal className="size-4 shrink-0" aria-hidden="true" />Apply
       </button>
     </form>
   );

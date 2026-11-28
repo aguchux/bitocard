@@ -47,6 +47,7 @@ import {
  * The icon for a button's action, read from its label, so every call to action says what it does at a glance: adding
  * money, moving it, a bank deposit, wallets, account numbers, copying, paying, selling and so on. Checked in order: the
  * first match wins. A button whose label matches none has no icon; a screen passes `icon` (or `null` for none) to choose.
+ * bitocard.com keeps the same rules (`apps/storefront/lib/button-icons.ts`): change both together.
  */
 const rules: [RegExp, LucideIcon][] = [
   [/^simulate/i, FlaskConical],

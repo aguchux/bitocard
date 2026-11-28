@@ -1,5 +1,6 @@
 "use client";
 
+import { Bell } from "lucide-react";
 import { useState, useSyncExternalStore } from "react";
 import { addPushDevice, removePushDevice, setPushPreference } from "@/lib/notification-actions";
 import type { PushDevice, PushPreference } from "@/lib/notifications";
@@ -93,8 +94,8 @@ export function PushControls({ publicKey, devices: initial, preferences: initial
           <p className="text-sm text-slate-600">This browser gets your notifications.</p>
         ) : (
           <div className="flex flex-wrap items-center gap-3">
-            <button type="button" disabled={busy || support !== "ready"} onClick={turnOn} className="min-h-11 rounded-xl bg-navy-900 px-4 text-sm font-semibold text-white hover:bg-navy-800 disabled:opacity-60">
-              Turn on notifications here
+            <button type="button" disabled={busy || support !== "ready"} onClick={turnOn} className="min-h-11 rounded-xl bg-navy-900 px-4 text-sm font-semibold text-white hover:bg-navy-800 disabled:opacity-60 inline-flex items-center justify-center gap-2">
+              <Bell className="size-4 shrink-0" aria-hidden="true" />Turn on notifications here
             </button>
             <span className="text-sm text-slate-600">Hear about your orders, wallet and sold gift cards when the store is closed.</span>
           </div>

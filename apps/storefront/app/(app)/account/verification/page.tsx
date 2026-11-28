@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { ShieldCheck } from "lucide-react";
+import { ArrowRight, ShieldCheck } from "lucide-react";
 import { kycDeclineReasons } from "@bitocard/api-client/kyc";
 import { accountCard, AccountScreen } from "@/components/app/account-menu";
 import { VerificationForm } from "@/components/store/account-forms";
@@ -43,8 +43,8 @@ export default async function VerificationPage({ searchParams }: { searchParams:
                 </option>
               ))}
             </select>
-            <button type="submit" className="inline-flex min-h-12 items-center rounded-xl bg-navy-900 px-5 font-semibold text-white">
-              Continue
+            <button type="submit" className="inline-flex min-h-12 items-center rounded-xl bg-navy-900 px-5 font-semibold text-white justify-center gap-2">
+              <ArrowRight className="size-4 shrink-0" aria-hidden="true" />Continue
             </button>
           </form>
         ) : status?.ok && status.data.verified ? (

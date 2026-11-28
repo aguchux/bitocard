@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { Phone, Star } from "lucide-react";
+import { Phone, Star, Trash2 } from "lucide-react";
 import type { StoreCustomerPhones } from "@bitocard/api-client/storefront";
 import { PhoneInput } from "@bitocard/ui/phone-input";
 import { addAnotherPhone, makeDefaultPhone, removePhone, verifyAnotherPhone } from "@/lib/account-actions";
@@ -45,11 +45,11 @@ export function PhoneNumbers({ phones, country, available }: { phones: StoreCust
               ) : (
                 <form action={rowAction} className="ml-auto flex gap-3">
                   <input type="hidden" name="phone" value={item.phone} />
-                  <button type="submit" name="intent" value="default" disabled={rowPending} className="min-h-9 text-sm font-semibold text-brand-600 hover:underline disabled:opacity-50">
-                    Make default
+                  <button type="submit" name="intent" value="default" disabled={rowPending} className="min-h-9 text-sm font-semibold text-brand-600 hover:underline disabled:opacity-50 inline-flex items-center justify-center gap-2">
+                    <Star className="size-4 shrink-0" aria-hidden="true" />Make default
                   </button>
-                  <button type="submit" name="intent" value="remove" disabled={rowPending} className="min-h-9 text-sm font-semibold text-slate-500 hover:underline disabled:opacity-50">
-                    Remove
+                  <button type="submit" name="intent" value="remove" disabled={rowPending} className="min-h-9 text-sm font-semibold text-slate-500 hover:underline disabled:opacity-50 inline-flex items-center justify-center gap-2">
+                    <Trash2 className="size-4 shrink-0" aria-hidden="true" />Remove
                   </button>
                 </form>
               )}

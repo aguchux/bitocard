@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { ChevronLeft, ExternalLink, KeyRound, LifeBuoy, MessageSquareWarning, Star } from "lucide-react";
+import { ChevronLeft, ExternalLink, KeyRound, LifeBuoy, MessageSquareWarning, Star, X } from "lucide-react";
 import { formatFace, type StoreCheckout, type StoreVpn } from "@bitocard/api-client/storefront";
 import { CopyValue, VpnAccess } from "@/components/store/vpn-access";
 import { RefreshWhile, StatusPill } from "@/components/store/order-status";
@@ -87,8 +87,8 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
                 </a>
                 <form action={cancelCheckout}>
                   <input type="hidden" name="id" value={order.id} />
-                  <button type="submit" className="inline-flex min-h-12 items-center rounded-xl border border-slate-200 px-5 font-semibold text-slate-700 hover:border-slate-300">
-                    Cancel payment
+                  <button type="submit" className="inline-flex min-h-12 items-center rounded-xl border border-slate-200 px-5 font-semibold text-slate-700 hover:border-slate-300 justify-center gap-2">
+                    <X className="size-4 shrink-0" aria-hidden="true" />Cancel payment
                   </button>
                 </form>
               </div>

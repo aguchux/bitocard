@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { HandCoins, X } from "lucide-react";
+import { HandCoins, SlidersHorizontal, X } from "lucide-react";
 import { giftCardCategories, giftCardRedemptionChannels, type GiftCardCategory, type GiftCardFacets, type GiftCardRedemptionChannel, type ProductCountry, type StoreBrand, type StoreList, type StoreProduct } from "@bitocard/api-client/storefront";
 import { colors } from "@bitocard/ui/tokens";
 import { appProductBase, Carousel, CarouselItem, SectionTitle } from "@/components/app/blocks";
@@ -143,7 +143,7 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
               {[4, 3, 2, 1].map(value => <option key={value} value={value}>{value}+ stars</option>)}
             </select>
           </label>
-          <button type="submit" className="min-h-12 rounded-xl bg-navy-900 px-4 font-semibold text-white group-data-auto:hidden hover:bg-navy-800 sm:col-span-2 xl:col-span-4">Apply filters</button>
+          <button type="submit" className="min-h-12 rounded-xl bg-navy-900 px-4 font-semibold text-white group-data-auto:hidden hover:bg-navy-800 sm:col-span-2 xl:col-span-4 inline-flex items-center justify-center gap-2"><SlidersHorizontal className="size-4 shrink-0" aria-hidden="true" />Apply filters</button>
         </form>
       ) : null}
 

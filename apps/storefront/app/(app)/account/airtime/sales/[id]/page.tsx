@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { ChevronLeft } from "lucide-react";
+import { ChevronLeft, Landmark, X } from "lucide-react";
 import { airtimeSaleStatus, ratePercent, type StoreAirtimeSale } from "@bitocard/api-client/storefront";
 import { SendFromWarning } from "@/components/app/airtime/trade-forms";
 import { RefreshWhile } from "@/components/store/order-status";
@@ -93,13 +93,13 @@ export default async function AirtimeSalePage({ params }: { params: Promise<{ id
             </ol>
             <div className="flex flex-wrap gap-2">
               <form action={markAirtimeSent.bind(null, sale.id)}>
-                <button type="submit" className="inline-flex min-h-12 items-center rounded-xl bg-brand-500 px-5 font-semibold text-white hover:bg-brand-600">
-                  I’ve sent it
+                <button type="submit" className="inline-flex min-h-12 items-center rounded-xl bg-brand-500 px-5 font-semibold text-white hover:bg-brand-600 justify-center gap-2">
+                  <Landmark className="size-4 shrink-0" aria-hidden="true" />I’ve sent it
                 </button>
               </form>
               <form action={cancelAirtimeSale.bind(null, sale.id)}>
-                <button type="submit" className="inline-flex min-h-12 items-center rounded-xl px-4 font-semibold text-slate-600 ring-1 ring-slate-200 hover:ring-slate-300">
-                  Cancel
+                <button type="submit" className="inline-flex min-h-12 items-center rounded-xl px-4 font-semibold text-slate-600 ring-1 ring-slate-200 hover:ring-slate-300 justify-center gap-2">
+                  <X className="size-4 shrink-0" aria-hidden="true" />Cancel
                 </button>
               </form>
             </div>

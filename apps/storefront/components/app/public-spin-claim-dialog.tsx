@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Gift, Loader2, X } from "lucide-react";
+import { ArrowRight, Gift, Loader2, X } from "lucide-react";
 import { formatFace, type StorePublicSpinClaim } from "@bitocard/api-client/storefront";
 import { claimPublicSpin, dismissPublicSpinClaim } from "@/lib/spin-actions";
 
@@ -55,7 +55,7 @@ export function PublicSpinClaimDialog({ initial }: { initial: StorePublicSpinCla
           <>
             <h2 id="saved-spin-title" className="font-display mt-5 text-3xl font-black">Saved spins updated</h2>
             <p className="mt-2 text-slate-600">{claim.message ?? "This visitor claim is no longer available."}</p>
-            <button type="button" onClick={close} className="mt-6 min-h-12 rounded-xl bg-navy-900 px-5 font-bold text-white hover:bg-navy-800">Continue</button>
+            <button type="button" onClick={close} className="mt-6 min-h-12 rounded-xl bg-navy-900 px-5 font-bold text-white hover:bg-navy-800 inline-flex items-center justify-center gap-2"><ArrowRight className="size-4 shrink-0" aria-hidden="true" />Continue</button>
           </>
         )}
       </div>

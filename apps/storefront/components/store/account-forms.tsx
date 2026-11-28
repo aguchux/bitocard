@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { createElement, useActionState, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { AlertCircle, CheckCircle2, Eye, EyeOff, KeyRound, LoaderCircle, X } from "lucide-react";
+import { AlertCircle, CheckCircle2, Eye, EyeOff, KeyRound, LoaderCircle, Mail, RotateCcw, UserPlus, X } from "lucide-react";
 import {
   changePassword,
   type FormState,
@@ -21,6 +21,7 @@ import {
   verifyEmail,
   verifyTransactionPinCode,
 } from "@/lib/account-actions";
+import { iconForLabel } from "@/lib/button-icons";
 import type { Market } from "@/lib/countries";
 import { PhoneInput } from "@bitocard/ui/phone-input";
 import { MoneyInput } from "@bitocard/ui/money-input";
@@ -139,13 +140,15 @@ export function TextField({
 }
 
 export function Submit({ pending, disabled = false, children, className = "" }: { pending: boolean; disabled?: boolean; children: ReactNode; className?: string }) {
+  // The action's icon from its words (a plain label only), swapped for the spinner while it works.
+  const Icon = typeof children === "string" ? iconForLabel(children) : null;
   return (
     <button
       type="submit"
       disabled={pending || disabled}
       className={`inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-brand-500 px-5 font-semibold text-white hover:bg-brand-600 disabled:opacity-60 ${className}`}
     >
-      {pending ? <LoaderCircle className="size-4 animate-spin" aria-hidden="true" /> : null}
+      {pending ? <LoaderCircle className="size-4 animate-spin" aria-hidden="true" /> : Icon ? createElement(Icon, { className: "size-4 shrink-0", "aria-hidden": true }) : null}
       {children}
     </button>
   );
@@ -237,8 +240,8 @@ export function SignUpForm({ next, markets = [], market = null }: { next: string
         <p className="text-xs text-slate-500">Optional. We don&apos;t verify it now — confirm it later from your account if you add it.</p>
       ) : null}
       <TextField label="Password" name="password" type="password" autoComplete="new-password" required minLength={10} maxLength={128} state={state} hint={passwordHint} />
-      <Submit pending={pending} className="w-full sm:w-auto">
-        Create account
+      <Submit pending={pending} className="w-full sm:w-auto inline-flex items-center justify-center gap-2">
+        <UserPlus className="size-4 shrink-0" aria-hidden="true" />Create account
       </Submit>
     </form>
   );
@@ -267,8 +270,8 @@ export function VerifyForm({ next, email }: { next: string; email: string }) {
       </form>
       <form action={resend}>
         <FormMessage state={resent} />
-        <button type="submit" disabled={resending} className="mt-2 text-sm font-semibold text-azure-500 hover:underline disabled:opacity-60">
-          Send a new code
+        <button type="submit" disabled={resending} className="mt-2 text-sm font-semibold text-azure-500 hover:underline disabled:opacity-60 inline-flex items-center justify-center gap-2">
+          <Mail className="size-4 shrink-0" aria-hidden="true" />Send a new code
         </button>
       </form>
     </div>
@@ -572,8 +575,8 @@ export function VerificationForm({ country, countryName, provider, resume }: { c
       <Submit pending={pending}>{resume ? "Continue your check" : "Start the check"}</Submit>
       {resume ? (
         <div className="space-y-1 border-t border-slate-100 pt-4">
-          <button type="submit" name="restart" value="1" disabled={pending} className="inline-flex min-h-11 items-center rounded-xl px-4 text-sm font-semibold text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50 disabled:opacity-60">
-            Start again
+          <button type="submit" name="restart" value="1" disabled={pending} className="inline-flex min-h-11 items-center rounded-xl px-4 text-sm font-semibold text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50 disabled:opacity-60 justify-center gap-2">
+            <RotateCcw className="size-4 shrink-0" aria-hidden="true" />Start again
           </button>
           <p className="text-sm text-slate-500">Stuck? This closes your unfinished check and deletes what you sent, so you begin from the first step. A check with no progress for three days closes on its own.</p>
         </div>

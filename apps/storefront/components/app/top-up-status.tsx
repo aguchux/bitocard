@@ -1,4 +1,4 @@
-import { Clock } from "lucide-react";
+import { Clock, X } from "lucide-react";
 import { formatFace, type StoreWalletTopUp } from "@bitocard/api-client/storefront";
 import { cancelErrorText } from "@/lib/cancel-payment";
 import { customerApi } from "@/lib/customer";
@@ -10,8 +10,8 @@ function CancelPayment({ id, back }: { id: string; back: string }) {
     <form action={cancelTopUp}>
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="back" value={back} />
-      <button type="submit" className="min-h-10 rounded-xl bg-white px-3 font-semibold text-amber-900 ring-1 ring-amber-200 hover:ring-amber-300">
-        Cancel payment
+      <button type="submit" className="min-h-10 rounded-xl bg-white px-3 font-semibold text-amber-900 ring-1 ring-amber-200 hover:ring-amber-300 inline-flex items-center justify-center gap-2">
+        <X className="size-4 shrink-0" aria-hidden="true" />Cancel payment
       </button>
     </form>
   );

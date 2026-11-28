@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { AlertTriangle, ChevronLeft } from "lucide-react";
+import { AlertTriangle, ChevronLeft, X } from "lucide-react";
 import { formatFace, type StoreBankDeposit } from "@bitocard/api-client/storefront";
 import { DepositSentForm } from "@/components/app/bank-deposit-forms";
 import { DepositBadge } from "@/components/app/bank-deposit-status";
@@ -90,8 +90,8 @@ export default async function BankDepositPage({ params }: { params: Promise<{ id
                 <DepositSentForm id={deposit.id} name={customer.name} />
                 <form action={cancelBankDeposit}>
                   <input type="hidden" name="id" value={deposit.id} />
-                  <button type="submit" className="inline-flex min-h-11 items-center rounded-xl px-4 font-semibold text-slate-600 ring-1 ring-slate-200 hover:ring-slate-300">
-                    Cancel this deposit
+                  <button type="submit" className="inline-flex min-h-11 items-center rounded-xl px-4 font-semibold text-slate-600 ring-1 ring-slate-200 hover:ring-slate-300 justify-center gap-2">
+                    <X className="size-4 shrink-0" aria-hidden="true" />Cancel this deposit
                   </button>
                 </form>
               </>

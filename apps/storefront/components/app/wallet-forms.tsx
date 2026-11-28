@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useEffect, useRef, useState } from "react";
-import { ArrowLeftRight, Banknote, Landmark, Plus, Trash2, X } from "lucide-react";
+import { ArrowLeftRight, Banknote, FlaskConical, Landmark, Plus, Trash2, X } from "lucide-react";
 import { formatFace, walletName, type StoreBankDepositOptions, type StorePaymentMethod, type StoreWallet, type StoreWalletCurrencyOption } from "@bitocard/api-client/storefront";
 import { MoneyInput } from "@bitocard/ui/money-input";
 import { FormMessage, Submit, TextField } from "@/components/store/account-forms";
@@ -226,8 +226,8 @@ export function AddFunds({ wallet, amount, open = false, bankDeposits = null }: 
                             <input type="hidden" name="id" value={account.id} />
                             <input type="hidden" name="amount_currency" value={wallet.currency} />
                             <MoneyInput name="amount" currency={wallet.currency} defaultValue="5000" aria-label="Test transfer amount" className="min-h-10 w-32 rounded-xl border border-slate-200 bg-white px-3" />
-                            <button type="submit" className="min-h-10 rounded-xl bg-white px-3 font-semibold ring-1 ring-slate-200 hover:ring-slate-300">
-                              Simulate a transfer
+                            <button type="submit" className="min-h-10 rounded-xl bg-white px-3 font-semibold ring-1 ring-slate-200 hover:ring-slate-300 inline-flex items-center justify-center gap-2">
+                              <FlaskConical className="size-4 shrink-0" aria-hidden="true" />Simulate a transfer
                             </button>
                           </form>
                         ) : null}

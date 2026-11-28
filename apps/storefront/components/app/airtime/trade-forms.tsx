@@ -2,7 +2,7 @@
 
 import { useActionState, useState } from "react";
 import Link from "next/link";
-import { TriangleAlert } from "lucide-react";
+import { Hash, TriangleAlert } from "lucide-react";
 import { moneyInputValue, ratePercent, type StoreAirtimeNetwork, type StoreAirtimeSeller } from "@bitocard/api-client/storefront";
 import { FormMessage, Submit, TextField } from "@/components/store/account-forms";
 import { type AirtimeBuyState, type AirtimeFormState, buyAirtime, startAirtimeSale } from "@/lib/airtime-actions";
@@ -164,8 +164,8 @@ export function SellAirtimeForm({ networks, initial, phones, currency, seller = 
           </p>
         </div>
       ) : null}
-      <Submit pending={pending} className="w-full sm:w-auto">
-        Get the number to send to
+      <Submit pending={pending} className="w-full sm:w-auto inline-flex items-center justify-center gap-2">
+        <Hash className="size-4 shrink-0" aria-hidden="true" />Get the number to send to
       </Submit>
     </form>
   );
