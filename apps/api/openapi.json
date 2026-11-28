@@ -11429,7 +11429,7 @@
     },
     "/v1/auth/two-step/setup": {
       "post": {
-        "description": "An authenticator app gets a new secret to scan (`otpauth_uri`); email and SMS get a 6-digit code sent to your primary address or confirmed mobile number (10 minutes). Changing an existing method needs a code from it (`current_code`). Confirm with `POST /v1/auth/two-step/setup/confirm`.",
+        "description": "An authenticator app gets a new secret to scan (`otpauth_uri`); email gets a 6-digit code sent to your primary address (10 minutes). Changing an existing method needs a code from it (`current_code`). Confirm with `POST /v1/auth/two-step/setup/confirm`.",
         "operationId": "TwoStepController_setup",
         "parameters": [],
         "requestBody": {
@@ -26625,7 +26625,7 @@
     },
     "/v1/store/network-detect": {
       "get": {
-        "description": "For the quick top-up form: which network a mobile number belongs to (the routed supplier’s own lookup, else a prefix guess), and the matching airtime or data product on sale, if any. `detected: false` asks the customer to choose a network themselves.",
+        "description": "For the quick top-up form: which network a mobile number belongs to (Africa’s Talking’s networks by prefix, else the supplier’s own lookup), and the matching airtime or data product on sale, if any. `detected: false` asks the customer to choose a network themselves.",
         "operationId": "StorefrontController_detectNetwork",
         "parameters": [
           {

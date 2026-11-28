@@ -1,13 +1,15 @@
 import { Injectable } from '@nestjs/common';
 import { parsePhoneNumberFromString, type CountryCode } from 'libphonenumber-js/max';
 import { SupplierAdapters } from '../suppliers/supplier-adapters.js';
-import { detectNetworkByPrefix } from './network-prefixes.js';
+import { detectNetworkByPrefix, networkBrand } from './network-prefixes.js';
 
 export type DetectedNetwork = { brand: string; name: string | null; method: 'supplier' | 'prefix' };
 
 /**
- * Which mobile network a phone number belongs to, for the quick top-up form: the routed supplier's own lookup first
- * (Reloadly’s auto-detect endpoint), the prefix table if that cannot tell, else null (the customer chooses).
+ * Which mobile network a phone number belongs to, for the top-up forms on bitocard.com and in the app, asked as the
+ * number is typed: Africa's Talking's networks by prefix first (BitoCard's default airtime and data supplier, which
+ * finds the network from the number itself), then Reloadly's lookup where the prefix cannot tell, else null (the
+ * customer chooses). Its answer is in Africa's Talking's network names.
  */
 @Injectable()
 export class NetworkDetectionService {
@@ -24,13 +26,11 @@ export class NetworkDetectionService {
   async detect(phone: string, country: string): Promise<DetectedNetwork | null> {
     const e164 = this.normalise(phone, country);
     if (!e164) return null;
-    // Reloadly is BitoCard's live airtime and data supplier in most markets; others' adapters have no detect lookup
-    // yet, so this falls straight to the prefix table for them.
-    const reloadly = this.adapters.get('reloadly');
-    const supplierGuess = await reloadly.detectOperator?.(e164, country.toUpperCase()).catch(() => null);
-    if (supplierGuess) return { brand: supplierGuess.brand, name: supplierGuess.name, method: 'supplier' };
     const prefixGuess = detectNetworkByPrefix(e164, country);
     if (prefixGuess) return { brand: prefixGuess, name: null, method: 'prefix' };
+    // Not in Africa's Talking's table (a new prefix, or a country it does not cover): Reloadly's own lookup.
+    const supplierGuess = await this.adapters.get('reloadly').detectOperator?.(e164, country.toUpperCase()).catch(() => null);
+    if (supplierGuess) return { brand: networkBrand(supplierGuess.brand), name: supplierGuess.name, method: 'supplier' };
     return null;
   }
 }

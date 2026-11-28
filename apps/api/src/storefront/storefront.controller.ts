@@ -301,7 +301,7 @@ export class StorefrontController {
   @ApiOperation({
     summary: 'Detect a mobile number’s network',
     description:
-      'For the quick top-up form: which network a mobile number belongs to (the routed supplier’s own lookup, else a prefix guess), and the matching airtime or data product on sale, if any. `detected: false` asks the customer to choose a network themselves.',
+      'For the quick top-up form: which network a mobile number belongs to (Africa’s Talking’s networks by prefix, else the supplier’s own lookup), and the matching airtime or data product on sale, if any. `detected: false` asks the customer to choose a network themselves.',
   })
   @Get('network-detect')
   async detectNetwork(@Query() query: NetworkDetectDto) {

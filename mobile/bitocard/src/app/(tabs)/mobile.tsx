@@ -114,7 +114,20 @@ export default function MobileTab() {
           { key: 'data', label: 'Data' },
         ]}
       />
-      <Field label="Mobile number" value={phone} onChangeText={setPhone} keyboardType="phone-pad" autoComplete="tel" textContentType="telephoneNumber" placeholder="0806 000 0000" />
+      <Field
+        label="Mobile number"
+        value={phone}
+        onChangeText={text => {
+          // A new number is looked up again: a network chosen for the last one no longer applies.
+          setPhone(text);
+          setBrand(null);
+          setPlan(null);
+        }}
+        keyboardType="phone-pad"
+        autoComplete="tel"
+        textContentType="telephoneNumber"
+        placeholder="0806 000 0000"
+      />
       {detected && brand === detected ? <T kind="small" color={theme.good}>Looks like a {brands.find(item => item.slug === brand)?.name} number</T> : null}
 
       <View style={{ gap: 8 }} accessibilityRole="radiogroup" accessibilityLabel="Network">

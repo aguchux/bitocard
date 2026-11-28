@@ -8,12 +8,12 @@ import { ApiError } from '@/lib/api-core';
 export const mockedApi = api as unknown as jest.Mock;
 
 /** What the API answers, by method and path (a function of the body for POSTs); anything else is a 404. */
-export function answers(routes: Record<string, unknown | ((body: unknown) => unknown)>) {
+export function answers(routes: Record<string, unknown | ((body: unknown, path: string) => unknown)>) {
   mockedApi.mockImplementation(async (path: string, options: { method?: string; body?: unknown } = {}) => {
     const method = options.method ?? (options.body === undefined ? 'GET' : 'POST');
     const reply = routes[`${method} ${path}`] ?? routes[`${method} ${path.split('?')[0]}`];
     if (reply === undefined) throw new ApiError(404, { type: 'not_found_error', code: 'resource_missing', message: `No answer for ${method} ${path}` });
-    const value = typeof reply === 'function' ? (reply as (body: unknown) => unknown)(options.body) : reply;
+    const value = typeof reply === 'function' ? (reply as (body: unknown, path: string) => unknown)(options.body, path) : reply;
     if (value instanceof ApiError) throw value;
     return value;
   });

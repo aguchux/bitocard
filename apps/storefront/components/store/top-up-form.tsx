@@ -19,9 +19,10 @@ const tabs: Array<{ category: Category; label: string }> = [
 const detectDelayMs = 500;
 
 /**
- * Top up a number in two fields: the network is detected from the number itself (the routed supplier's own lookup,
- * else a guess from its prefix), never a list of bundles to pick through first. Falls back to a network choice only
- * when neither can tell. Paid straight from the wallet, as `BuyForm`'s wallet flow does.
+ * Top up a number in two fields: the network is detected from the number as it is typed (Africa's Talking's networks
+ * by prefix, else Reloadly's lookup), never a list of bundles to pick through first. Falls back to a network choice
+ * when neither can tell, and Change network lets the customer correct it (a number moved to another network keeps its
+ * old prefix). Paid straight from the wallet, as `BuyForm`'s wallet flow does.
  */
 /** `initial`: the tab it opens on (`?kind=data` from the Mobile catalogue's Buy data). */
 export function TopUpForm({ country, currency, wallet, signedIn, back, initial = "airtime" }: { country: string; currency?: string; wallet: StoreWallet | null; signedIn: boolean; back: string; initial?: Category }) {
@@ -32,6 +33,8 @@ export function TopUpForm({ country, currency, wallet, signedIn, back, initial =
   const [guess, setGuess] = useState<{ detected: boolean; product: StoreProduct | null }>({ detected: false, product: null });
   const [networks, setNetworks] = useState<StoreProduct[] | null>(null);
   const [chosenBrand, setChosenBrand] = useState("");
+  // The customer said the detected network is wrong (a number moved to another network keeps its old prefix).
+  const [overridden, setOverridden] = useState(false);
   const [dataBundles, setDataBundles] = useState<StoreProduct[] | null>(null);
   const [chosenBundle, setChosenBundle] = useState("");
   const [amount, setAmount] = useState("");
@@ -50,9 +53,11 @@ export function TopUpForm({ country, currency, wallet, signedIn, back, initial =
     setGuess({ detected: false, product: null });
     setNetworks(null);
     setChosenBrand("");
+    setOverridden(false);
     setDataBundles(null);
     setChosenBundle("");
   }
+  const detected = guess.detected && !overridden;
 
   // Then the number is looked up once the customer stops typing.
   useEffect(() => {
@@ -68,9 +73,9 @@ export function TopUpForm({ country, currency, wallet, signedIn, back, initial =
 
   // Detection failed: offer every network on sale, so the customer picks one instead.
   useEffect(() => {
-    if (guess.detected || detecting || phone.trim().length < 6 || networks) return;
+    if (detected || detecting || phone.trim().length < 6 || networks) return;
     startLoadingNetworks(async () => setNetworks(await topUpProducts(category, country, currency)));
-  }, [guess.detected, detecting, phone, networks, category, country, currency]);
+  }, [detected, detecting, phone, networks, category, country, currency]);
 
   const brands = useMemo(() => {
     const seen = new Map<string, StoreProduct>();
@@ -82,16 +87,16 @@ export function TopUpForm({ country, currency, wallet, signedIn, back, initial =
 
   // Data: once the network is known, load that network's bundles (its own products) to choose from.
   useEffect(() => {
-    const brand = guess.product?.brand.slug ?? manualProduct?.brand.slug;
+    const brand = (detected ? guess.product?.brand.slug : null) ?? manualProduct?.brand.slug;
     if (category !== "data" || !brand || dataBundles) return;
     startLoadingBundles(async () => {
       const all = await topUpProducts("data", country, currency);
       setDataBundles(all.filter(item => item.brand.slug === brand));
     });
-  }, [category, guess.product, manualProduct, country, currency, dataBundles]);
+  }, [category, detected, guess.product, manualProduct, country, currency, dataBundles]);
 
-  const product = category === "data" ? (dataBundles ?? []).find(item => item.key === chosenBundle) : (guess.product ?? manualProduct);
-  const network = guess.detected ? guess.product?.brand : manualProduct?.brand;
+  const product = category === "data" ? (dataBundles ?? []).find(item => item.key === chosenBundle) : ((detected ? guess.product : null) ?? manualProduct);
+  const network = detected ? guess.product?.brand : manualProduct?.brand;
   const preview = state.preview && state.preview.quote_id !== dismissed ? state.preview : null;
   const payOption = preview?.wallet_options?.find(option => option.enough) ?? preview?.wallet_options?.[0];
   const walletReady = wallet && wallet.enabled;
@@ -160,7 +165,32 @@ export function TopUpForm({ country, currency, wallet, signedIn, back, initial =
               <span className="text-[10px] font-extrabold text-navy-900">{network.initials}</span>
             )}
           </span>
-          <span className="text-sm font-semibold text-navy-900">{network.name}</span>
+          <span className="flex-1 text-sm font-semibold text-navy-900">{network.name}</span>
+          {detected ? (
+            <button
+              type="button"
+              onClick={() => {
+                setOverridden(true);
+                setDataBundles(null);
+                setChosenBundle("");
+              }}
+              className="text-sm font-semibold text-brand-600 underline-offset-2 hover:underline"
+            >
+              Change network
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setChosenBrand("");
+                setDataBundles(null);
+                setChosenBundle("");
+              }}
+              className="text-sm font-semibold text-brand-600 underline-offset-2 hover:underline"
+            >
+              Change
+            </button>
+          )}
         </div>
       ) : phone.trim().length >= 6 ? (
         <div className="space-y-1.5">

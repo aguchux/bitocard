@@ -49,6 +49,22 @@ test('the number picks its network, the amount is checked, then Continue goes to
   expect(router.push).toHaveBeenCalledWith({ pathname: '/pay', params: { product: 'p-mtn', face: '100000', phone: '0806 857 3376', name: 'MTN airtime' } });
 });
 
+test('a network chosen by hand for one number is dropped when the number changes, so the new number’s network shows', async () => {
+  answers({
+    'GET /v1/store/products': { object: 'list', data: [product('p-mtn', 'mtn', 'MTN airtime'), product('p-airtel', 'airtel', 'Airtel airtime')], has_more: false },
+    'GET /v1/store/network-detect': (_body: unknown, path: string) => ({ object: 'network_detection', detected: true, brand: path.includes('0802') ? 'airtel' : 'mtn', product: null }),
+    'GET /v1/store/products/airtime%3ANG%3Amtn%3Atopup': { ...product('p-mtn', 'mtn', 'MTN airtime'), denominations: null, range: { min: 5000, max: 5000000 }, recipient_type: 'phone' },
+    'GET /v1/store/products/airtime%3ANG%3Aairtel%3Atopup': { ...product('p-airtel', 'airtel', 'Airtel airtime'), denominations: null, range: { min: 5000, max: 5000000 }, recipient_type: 'phone' },
+  });
+  await renderScreen(<MobileTab />);
+  await fireEvent.changeText(screen.getByLabelText('Mobile number'), '08068573376');
+  expect(await screen.findByText('Looks like a MTN number')).toBeTruthy();
+  await fireEvent.press(screen.getByRole('radio', { name: 'Airtel' }));
+  expect(screen.queryByText('Looks like a MTN number')).toBeNull();
+  await fireEvent.changeText(screen.getByLabelText('Mobile number'), '08021234567');
+  expect(await screen.findByText('Looks like a Airtel number')).toBeTruthy();
+});
+
 test('an amount outside the network’s range is refused before anything is asked', async () => {
   answers({
     'GET /v1/store/products': { object: 'list', data: [product('p-mtn', 'mtn', 'MTN airtime')], has_more: false },
