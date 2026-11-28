@@ -127,8 +127,12 @@ export interface SupplierAdapter {
    * accepting; anything unclear must come back as `pending` (or an unclear error) so it is checked, not retried.
    */
   placeOrder?(request: FulfilmentRequest): Promise<FulfilmentResult>;
-  /** The current outcome of an order placed earlier, by our reference (and the supplier ID if known). */
-  orderStatus?(request: FulfilmentRequest, supplierTransactionId?: string): Promise<FulfilmentResult>;
+  /**
+   * The current outcome of an order placed earlier, by our reference (and the supplier ID if known). `callback` is the
+   * raw body of the supplier's own status callback when this check was started by one (already authenticated), for
+   * suppliers that cannot be asked about a transaction afterwards (Africa's Talking's airtime).
+   */
+  orderStatus?(request: FulfilmentRequest, supplierTransactionId?: string, callback?: string): Promise<FulfilmentResult>;
   /** VPN suppliers: status, expiry, access control and password replacement for an issued account. */
   readonly vpn?: VpnSupplier;
 }

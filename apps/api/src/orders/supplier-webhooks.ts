@@ -211,7 +211,9 @@ export class SupplierWebhooksService {
         }
         return 'unmatched';
       }
-      const after = order.status === 'processing' && order.mode === 'live' ? await this.orders.attempt(order.id, 'check', { scheduled: false }) : order;
+      // The callback's own body goes with the check, for suppliers that cannot be asked afterwards (it is authenticated).
+      const callback = this.encryption().decrypt(row.bodyEncrypted);
+      const after = order.status === 'processing' && order.mode === 'live' ? await this.orders.attempt(order.id, 'check', { scheduled: false, callback }) : order;
       if (after.status === 'processing' && !lastTry) {
         // The supplier has not settled it yet (its records can lag its notification): look again later.
         await this.finish(row, { status: 'received', orderId: order.id, nextAttemptAt: retryAt, lastError: 'Order still pending at the supplier' });

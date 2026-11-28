@@ -367,11 +367,15 @@ export class AfricasTalkingAdapter implements SupplierAdapter {
     };
   }
 
-  async orderStatus(request: FulfilmentRequest, supplierTransactionId?: string): Promise<FulfilmentResult> {
+  async orderStatus(request: FulfilmentRequest, supplierTransactionId?: string, callback?: string): Promise<FulfilmentResult> {
     // Without its transaction ID (the reply was lost) Africa's Talking cannot be asked: the order waits for the status
     // callback (data callbacks carry our reference) or an admin, and is never sent again.
     if (!supplierTransactionId) return { status: 'pending', detail: 'No Africa’s Talking transaction ID yet: waiting for its status callback' };
-    const base = request.category === 'data' ? this.config.dataUrl : this.config.apiUrl;
+    // Airtime has no status lookup (`/query/transaction/find` is for payments and Mobile Data, and answers airtime
+    // requests with "Internal Gateway Error"): its status callback is the only answer. It is believed only when it came
+    // through the token-authenticated callback address and names this order's own request ID exactly.
+    if (request.category !== 'data') return airtimeCallbackOutcome(supplierTransactionId, callback);
+    const base = this.config.dataUrl;
     const query = new URLSearchParams({ username: this.username, transactionId: supplierTransactionId });
     const found = await this.request<FoundTransaction>(`${base.replace(/\/+$/, '')}/query/transaction/find?${query}`);
     // Not found yet is not a failure: it waits for later checks.
@@ -387,6 +391,33 @@ export class AfricasTalkingAdapter implements SupplierAdapter {
       ...(outcome === 'completed' ? { deliveries: [{ kind: 'confirmation' as const, details: found.data.providerRefId ? { transaction_id: found.data.providerRefId } : {} }] } : {}),
     };
   }
+}
+
+/**
+ * An airtime order's outcome from Africa's Talking's status callback (`{ requestId, status: Success|Failed, ... }`,
+ * JSON or a form). Anything else, or a callback about another request, leaves it waiting.
+ */
+export function airtimeCallbackOutcome(supplierTransactionId: string, callback?: string): FulfilmentResult {
+  const waiting: FulfilmentResult = { status: 'pending', supplierTransactionId, detail: 'Waiting for Africa’s Talking’s airtime status callback (airtime has no status lookup)' };
+  if (!callback) return waiting;
+  let body: Record<string, unknown> = {};
+  try {
+    const parsed: unknown = JSON.parse(callback);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) body = parsed as Record<string, unknown>;
+  } catch {
+    body = Object.fromEntries(new URLSearchParams(callback));
+  }
+  if (typeof body.requestId !== 'string' || body.requestId.trim() !== supplierTransactionId) return waiting;
+  const status = typeof body.status === 'string' ? body.status : undefined;
+  const outcome = atOutcome(status);
+  if (outcome === 'pending') return { ...waiting, detail: `Callback said ${status ?? 'nothing'}: still waiting` };
+  const description = typeof body.description === 'string' && body.description.trim() ? `: ${body.description.trim().slice(0, 200)}` : '';
+  return {
+    status: outcome,
+    supplierTransactionId,
+    detail: `airtime ${status}${description} (status callback)`,
+    ...(outcome === 'completed' ? { deliveries: [{ kind: 'confirmation' as const, details: {} }] } : {}),
+  };
 }
 
 /** Test connection: the account's balance (`/version1/user`), which needs the username and API key to match. */

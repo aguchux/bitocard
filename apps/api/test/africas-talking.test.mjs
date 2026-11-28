@@ -200,7 +200,7 @@ describe('Africa’s Talking catalogue', () => {
 });
 
 describe('Africa’s Talking orders', () => {
-  test('airtime is sent with our reference, waits while Sent, and completes after the callback is re-checked', async () => {
+  test('airtime is sent with our reference, waits while Sent, and completes from its own status callback', async () => {
     const { browser } = await kenyaReseller();
     const { order, row, send, quote } = await buy(browser, 'airtime:KE:safaricom:topup', 5000);
     assert.equal(order.status, 'processing');
@@ -208,19 +208,41 @@ describe('Africa’s Talking orders', () => {
     assert.equal(Number(row.supplierReportedCostMinor), 4750, 'the discount the send reported is kept for reconciliation');
     assert.ok(!/africa|ATQid/i.test(JSON.stringify(order)) && !/africa/i.test(JSON.stringify(quote)), 'the supplier is never named');
 
-    at.state.transactions[row.supplierTransactionId] = 'Success';
-    const body = `phoneNumber=%2B254712345678&status=Success&requestId=${row.supplierTransactionId}`;
-    // Airtime callbacks may come as a form.
-    const form = query => fetch(`${server.base}/v1/webhooks/africas-talking${query}`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body }).then(res => res.status);
-    assert.equal(await form(''), 401);
-    assert.equal(await form('?token=wrong'), 401);
-    assert.equal(await form('?token=at-callback'), 200);
+    // Airtime has no status lookup: a scheduled check waits for the callback and never asks the payments lookup.
+    const orders = server.app.get((await import('../dist/orders/orders.service.js')).OrdersService);
+    assert.equal((await orders.attempt(order.id, 'check')).status, 'processing');
+    assert.equal(at.state.airtimeLookups ?? 0, 0, 'no airtime lookup on the payments endpoint');
+    const attempts = await prisma.orderAttempt.findMany({ where: { orderId: order.id }, orderBy: { createdAt: 'asc' } });
+    assert.match(attempts.at(-1).detail, /status callback/);
+
+    // Airtime callbacks may come as a form; one about another request changes nothing.
+    const form = (query, body) => fetch(`${server.base}/v1/webhooks/africas-talking${query}`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body }).then(res => res.status);
+    const success = `phoneNumber=%2B254712345678&status=Success&requestId=${row.supplierTransactionId}`;
+    assert.equal(await form('', success), 401);
+    assert.equal(await form('?token=wrong', success), 401);
+    assert.equal(await form('?token=at-callback', 'phoneNumber=%2B254712345678&status=Success&requestId=ATQid_someone-else'), 200);
+    await new Promise(resolve => setTimeout(resolve, 300));
+    assert.equal((await prisma.order.findUniqueOrThrow({ where: { id: order.id } })).status, 'processing', 'a callback naming another request is not this order');
+    assert.equal(await form('?token=at-callback', success), 200);
     assert.equal(await settled(browser, order.id), 'completed');
     const delivered = (await browser.get(`/v1/orders/${order.id}`)).json;
-    assert.deepEqual(delivered.deliveries.map(item => [item.kind, item.details]), [['confirmation', { transaction_id: 'SFC123456' }]]);
+    assert.deepEqual(delivered.deliveries.map(item => item.kind), ['confirmation']);
     const completed = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
     assert.deepEqual([Number(completed.supplierReportedCostMinor), completed.costMismatch], [4750, true], 'a bigger discount than agreed is flagged for finance');
     assert.equal((await admin.get('/v1/admin/ledger/check')).json.ok, true);
+  });
+
+  test('an airtime callback saying Failed fails the order and releases the money', async () => {
+    const { browser } = await kenyaReseller();
+    const before = (await browser.get('/v1/wallet')).json;
+    const { order, row } = await buy(browser, 'airtime:KE:airtel:topup', 2000);
+    assert.equal(order.status, 'processing');
+    const body = JSON.stringify({ phoneNumber: '+254712345678', status: 'Failed', requestId: row.supplierTransactionId, description: 'Network refused' });
+    const res = await fetch(`${server.base}/v1/webhooks/africas-talking?token=at-callback`, { method: 'POST', headers: { 'content-type': 'application/json' }, body });
+    assert.equal(res.status, 200);
+    assert.equal(await settled(browser, order.id), 'failed');
+    const after = (await browser.get('/v1/wallet')).json;
+    assert.deepEqual([after.available, after.reserved], [before.available, 0]);
   });
 
   test('a refused airtime send fails the order and releases the money', async () => {

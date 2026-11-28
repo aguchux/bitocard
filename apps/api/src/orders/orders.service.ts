@@ -390,7 +390,7 @@ export class OrdersService {
    * Calls the supplier (to place the order, or to check it) and applies what comes back. An unscheduled check (a
    * supplier notification) leaves the order's check schedule alone, so notifications never hurry it into the exception queue.
    */
-  async attempt(id: string, action: 'place' | 'check', options: { scheduled?: boolean } = {}) {
+  async attempt(id: string, action: 'place' | 'check', options: { scheduled?: boolean; callback?: string } = {}) {
     const order = await this.prisma.order.findUniqueOrThrow({ where: { id }, include: { product: true } });
     if (order.status !== 'processing') return this.load(id);
     const vpn = order.source === 'bitocard' && order.supplierCode === 'vpnresellers' ? await this.vpnCredentials.prepare(order.id) : null;
@@ -408,7 +408,7 @@ export class OrdersService {
           if (!adapter.placeOrder) throw new ProviderError(order.supplierCode, 'ordering not supported', true);
           result = await adapter.placeOrder(request);
         } else {
-          result = adapter.orderStatus ? await adapter.orderStatus(request, order.supplierTransactionId ?? undefined) : { status: 'pending', detail: 'No status check available' };
+          result = adapter.orderStatus ? await adapter.orderStatus(request, order.supplierTransactionId ?? undefined, options.callback) : { status: 'pending', detail: 'No status check available' };
         }
       } catch (error) {
         // Only a clear refusal of a new order is a failure. A failed status check says nothing about the order.

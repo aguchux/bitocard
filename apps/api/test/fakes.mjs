@@ -824,6 +824,11 @@ export async function fakeAfricasTalking() {
       return state.dataWallet === 'refused' ? { body: { status: 'Failed', errorMessage: 'Mobile Data is not enabled for this app' } } : { body: { status: 'Success', balance: 'KES 4800.0000' } };
     }
     if (method === 'GET' && path === '/query/transaction/find') {
+      // As the real service: the lookup is for payments and Mobile Data, and an airtime request ID is not found there.
+      if (query.get('transactionId')?.startsWith('ATQid_')) {
+        state.airtimeLookups = (state.airtimeLookups ?? 0) + 1;
+        return { body: { status: 'Failure', errorMessage: 'Internal Gateway Error' } };
+      }
       const status = state.transactions[query.get('transactionId')];
       if (!status) return { body: { status: 'Failure', errorMessage: 'Transaction not found' } };
       return { body: { status: 'Success', data: { transactionId: query.get('transactionId'), status, description: status === 'Failed' ? 'Network refused' : 'Done', providerRefId: status === 'Success' ? 'SFC123456' : 'None' } } };
