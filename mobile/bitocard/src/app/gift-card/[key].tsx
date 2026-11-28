@@ -3,7 +3,7 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
-import { BrandTile } from '@/components/brand-tile';
+import { CardArt } from '@/components/brand-tile';
 import { Button, Card, Chip, Field, inter, Line, Notice, Page, T, useTheme } from '@/components/ui';
 import { useAccount } from '@/lib/account';
 import { api } from '@/lib/api';
@@ -50,7 +50,7 @@ export default function GiftCardScreen() {
       <Stack.Screen options={{ title: product.brand.name }} />
       {/* Navy, not the brand's colour: white text must read on it whatever the brand (a yellow one would not). */}
       <View style={[styles.hero, { backgroundColor: theme.navy }]}>
-        <BrandTile brand={product.brand} logo={product.logo_url} size={56} />
+        <CardArt brand={product.brand} logo={product.logo_url} radius={14} />
         <T kind="heading" color="#ffffff">
           {product.name}
         </T>

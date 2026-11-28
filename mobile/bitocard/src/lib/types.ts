@@ -97,7 +97,8 @@ export type BankDeposit = {
   expires_at: string;
 };
 
-export type StoreBrand = { slug: string; name: string; logo_url: string | null; color: string | null; initials: string };
+/** `image_url` is the brand's gift card art (WebP); `logo_url` is often an SVG, drawn with expo-image. */
+export type StoreBrand = { slug: string; name: string; logo_url: string | null; image_url?: string | null; color: string | null; initials: string };
 
 export type StoreProduct = {
   object: 'store_product';

@@ -3,7 +3,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
-import { BrandTile } from '@/components/brand-tile';
+import { CardArt } from '@/components/brand-tile';
 import { Card, Field, inter, Notice, Page, Segmented, T, useTheme } from '@/components/ui';
 import { useAccount } from '@/lib/account';
 import { api } from '@/lib/api';
@@ -97,7 +97,7 @@ export default function GiftCardsTab() {
             accessibilityLabel={`${product.name}${mode === 'sell' ? ', sell' : ''}`}
             onPress={() => router.push(mode === 'buy' ? { pathname: '/gift-card/[key]', params: { key: product.key } } : { pathname: '/sell/[key]', params: { key: product.key } })}
             style={[styles.card, { backgroundColor: theme.card, borderColor: theme.line }]}>
-            <BrandTile brand={product.brand} logo={product.logo_url} size={52} />
+            <CardArt brand={product.brand} logo={product.logo_url} />
             <T style={{ fontFamily: inter.semibold }} numberOfLines={2}>
               {product.name}
             </T>
@@ -113,5 +113,5 @@ export default function GiftCardsTab() {
 
 const styles = StyleSheet.create({
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
-  card: { width: '47%', flexGrow: 1, borderRadius: 18, borderWidth: 1, padding: 14, gap: 8 },
+  card: { width: '47%', flexGrow: 1, maxWidth: '50%', borderRadius: 18, borderWidth: 1, padding: 10, gap: 8 },
 });

@@ -1,6 +1,6 @@
 import { Eye, EyeOff } from 'lucide-react-native';
-import { type ReactNode, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useColorScheme, View, type TextInputProps, type TextProps, type ViewStyle } from 'react-native';
+import { createContext, type ReactNode, useCallback, useContext, useRef, useState } from 'react';
+import { ActivityIndicator, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useColorScheme, View, type HostInstance, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollViewInstance, type TextInputProps, type TextProps, type ViewStyle } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { darkPalette, lightPalette, type Palette } from '@/lib/palette';
@@ -31,19 +31,71 @@ export function T({ kind = 'body', muted, color, style, ...rest }: TextProps & {
   return <Text style={[{ color: color ?? (muted ? theme.textSecondary : theme.text) }, type[kind], style]} {...rest} />;
 }
 
-/** A screen's scrolling page, inside the phone's safe area (the top edge only where there is no header). */
+/** Space kept between a focused field and the top of the keyboard. */
+const keyboardGap = 24;
+
+/** Lets a field inside a Page scroll itself into view above the keyboard. */
+const RevealContext = createContext<((field: HostInstance | null) => void) | null>(null);
+
+/**
+ * A screen's scrolling page, inside the phone's safe area (the top edge only where there is no header). The field
+ * being typed in is always kept above the keyboard: iOS insets the scroll view by the keyboard
+ * (`automaticallyAdjustKeyboardInsets`), Android pads it (edge-to-edge no longer resizes the window), and the focused
+ * field scrolls itself into view once the keyboard is up.
+ */
 export function Page({ children, header = true, style }: { children: ReactNode; header?: boolean; style?: ViewStyle }) {
   const theme = useTheme();
+  const scroll = useRef<ScrollViewInstance>(null);
+  const offset = useRef(0);
+  const onScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    offset.current = event.nativeEvent.contentOffset.y;
+  }, []);
+  const reveal = useCallback((field: HostInstance | null) => {
+    if (!field) return;
+    const place = () => {
+      const keyboard = Keyboard.metrics();
+      if (!keyboard) return;
+      field.measureInWindow((_x, y, _width, height) => {
+        const hidden = y + height + keyboardGap - keyboard.screenY;
+        if (hidden > 0) scroll.current?.scrollTo({ y: offset.current + hidden, animated: true });
+      });
+    };
+    if (Keyboard.isVisible()) {
+      requestAnimationFrame(place);
+      return;
+    }
+    // The keyboard is still coming up: wait for it (and give up if it never does).
+    const giveUp = setTimeout(() => shown.remove(), 1500);
+    const shown = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', () => {
+      shown.remove();
+      clearTimeout(giveUp);
+      // After the scroll view has taken the keyboard's room.
+      setTimeout(place, Platform.OS === 'ios' ? 250 : 60);
+    });
+  }, []);
+  const body = (
+    <ScrollView
+      ref={scroll}
+      onScroll={onScroll}
+      scrollEventThrottle={32}
+      automaticallyAdjustKeyboardInsets
+      contentContainerStyle={[styles.page, style]}
+      keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+      keyboardShouldPersistTaps="handled">
+      {children}
+    </ScrollView>
+  );
   return (
     <SafeAreaView edges={header ? ['left', 'right'] : ['top', 'left', 'right']} style={{ flex: 1, backgroundColor: theme.background }}>
-      <KeyboardAvoidingView style={styles.keyboardView} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-        <ScrollView
-          contentContainerStyle={[styles.page, style]}
-          keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
-          keyboardShouldPersistTaps="handled">
-          {children}
-        </ScrollView>
-      </KeyboardAvoidingView>
+      <RevealContext.Provider value={reveal}>
+        {Platform.OS === 'android' ? (
+          <KeyboardAvoidingView style={styles.keyboardView} behavior="padding">
+            {body}
+          </KeyboardAvoidingView>
+        ) : (
+          body
+        )}
+      </RevealContext.Provider>
     </SafeAreaView>
   );
 }
@@ -74,19 +126,34 @@ export function Button({ label, onPress, kind = 'primary', busy, disabled }: { l
 }
 
 /** A labelled text field; the label is its accessible name. */
-export function Field({ label, hint, error, secureTextEntry, style, ...input }: TextInputProps & { label: string; hint?: string; error?: string | null }) {
+export function Field({ label, hint, error, secureTextEntry, style, onFocus, onBlur, ...input }: TextInputProps & { label: string; hint?: string; error?: string | null }) {
   const theme = useTheme();
+  const reveal = useContext(RevealContext);
+  const shell = useRef<HostInstance>(null);
   const [passwordVisible, setPasswordVisible] = useState(false);
+  const [focused, setFocused] = useState(false);
   const isPassword = Boolean(secureTextEntry);
+  const border = error ? theme.bad : focused ? theme.pink : theme.field;
   return (
-    <View style={{ gap: 6 }}>
+    <View ref={shell} style={{ gap: 6 }}>
       <T kind="label">{label}</T>
       <View style={styles.inputShell}>
         <TextInput
           accessibilityLabel={label}
           placeholderTextColor={theme.textSecondary}
+          selectionColor={theme.pink}
+          cursorColor={theme.pink}
           secureTextEntry={isPassword && !passwordVisible}
-          style={[styles.input, isPassword && styles.passwordInput, { borderColor: error ? theme.bad : theme.field, color: theme.text, backgroundColor: theme.card }, style]}
+          onFocus={event => {
+            setFocused(true);
+            reveal?.(shell.current);
+            onFocus?.(event);
+          }}
+          onBlur={event => {
+            setFocused(false);
+            onBlur?.(event);
+          }}
+          style={[styles.input, isPassword && styles.passwordInput, { borderColor: border, borderWidth: focused || error ? 2 : 1, paddingHorizontal: focused || error ? 13 : 14, color: theme.text, backgroundColor: theme.card }, style]}
           {...input}
         />
         {isPassword ? (
