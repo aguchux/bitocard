@@ -216,7 +216,8 @@ export function CountryField({ markets, defaultValue, state, onChange }: { marke
  * store) is fixed to its own, sent as `market`. The phone number is optional and locked to that country once known;
  * it is kept unverified until the customer confirms it later from their account.
  */
-export function SignUpForm({ next, markets = [], market = null }: { next: string; markets?: Market[]; market?: string | null }) {
+/** `referralCode`: bitocard.com only (undefined hides the field); prefilled from a referral link. */
+export function SignUpForm({ next, markets = [], market = null, referralCode }: { next: string; markets?: Market[]; market?: string | null; referralCode?: string | null }) {
   const [state, action, pending] = useActionState(signUp, empty);
   const [country, setCountry] = useState<string | null>(market && /^[A-Z]{2}$/.test(market) ? market : null);
   return (
@@ -240,6 +241,9 @@ export function SignUpForm({ next, markets = [], market = null }: { next: string
         <p className="text-xs text-slate-500">Optional. We don&apos;t verify it now — confirm it later from your account if you add it.</p>
       ) : null}
       <TextField label="Password" name="password" type="password" autoComplete="new-password" required minLength={10} maxLength={128} state={state} hint={passwordHint} />
+      {referralCode !== undefined ? (
+        <TextField label="Referral code (optional)" name="referral_code" autoComplete="off" autoCapitalize="characters" maxLength={16} pattern="[A-Za-z0-9]{4,16}" defaultValue={referralCode ?? ""} state={state} hint="From the friend who invited you." />
+      ) : null}
       <Submit pending={pending} className="w-full sm:w-auto inline-flex items-center justify-center gap-2">
         <UserPlus className="size-4 shrink-0" aria-hidden="true" />Create account
       </Submit>

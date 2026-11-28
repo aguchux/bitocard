@@ -71,6 +71,18 @@ export default function TermsOfUse() {
         </ul>
       </Section>
 
+      <Section id="promotions" title="4a. Promotions and referrals">
+        <p>On bitocard.com and BitoCard&apos;s app (never on a store run by a reseller) we may run these promotions, each only while we switch it on and in the countries we choose. The amounts and dates are those shown on the site or in the app at the time.</p>
+        <ul>
+          <li><strong>Welcome bonus.</strong> When you create an account and confirm your email address, we may add a welcome bonus to your US dollar wallet. The amount can differ between signing up on the website and in the app. Each person can have it once, ever: an email address that has had it cannot have it again, even on a new account.</li>
+          <li><strong>Top-up bonus.</strong> While a top-up bonus runs, each time money you add to your wallet (by card, mobile money, a transfer to your account number or a bank deposit) is confirmed, we add the percentage shown of that amount to the same wallet, up to the most shown for one top-up. It applies only to top-ups confirmed between its start and end.</li>
+          <li><strong>Referral bonus.</strong> You can invite people with your own link or code. When someone signs up with it and confirms their email address, we add the referral bonus shown to your US dollar wallet, once for each person. There is a limit to how many referral bonuses one person can receive in a day, and may be a limit in all. Inviting yourself, or people who are not real and separate people, does not count.</li>
+          <li><strong>Store credit.</strong> Every bonus is store credit in your wallet: you spend it on the store&apos;s products like any wallet money, and it cannot be withdrawn, transferred or paid out to a bank.</li>
+          <li><strong>Fair use.</strong> We may refuse, hold back or take back any bonus we believe was obtained by breaking these rules, such as with fake, duplicate or shared accounts, automated sign-ups, or a payment that is later reversed or charged back.</li>
+          <li><strong>Changes.</strong> We may change or end any promotion at any time, without affecting bonuses already added to your wallet.</li>
+        </ul>
+      </Section>
+
       <Section id="vpn" title="5. VPN access">
         <p>This section applies only where we sell VPN access. <strong>We do not sell it in any country yet.</strong> We will offer it country by country, only where we may lawfully sell it, and a store may choose not to sell it. Where it is not on sale to you, nothing in this section is an offer.</p>
 

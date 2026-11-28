@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Header, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, Headers, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { Equals, IsBoolean, IsEmail, IsIn, IsInt, IsOptional, IsString, IsUrl, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
@@ -18,6 +18,7 @@ import { desktopNavFor, installPromptFor } from '../stores/stores.service.js';
 import { type CheckoutGroup, checkoutGroups, CheckoutService } from './checkout.service.js';
 import { StoreSellers } from './store-sellers.js';
 import { ProductOnly } from '../products/product.js';
+import { channelOf } from '../promotions/channel.js';
 
 const lowerTrim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim().toLowerCase() : value);
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -40,6 +41,10 @@ class SignUpDto {
 
   @IsString() @Length(passwordLength.min, passwordLength.max)
   password: string;
+
+  /** bitocard.com: the code of the customer who invited them (from their link). A code that names nobody is ignored. */
+  @IsOptional() @IsString() @Length(1, 32)
+  referral_code?: string;
 }
 
 class SignInDto {
@@ -244,8 +249,8 @@ export class CustomerAccountController {
   /** Returns the session token, so it is never stored for replay. */
   @SkipIdempotency()
   @Post('signup')
-  async signup(@StoreKey() store: string | null, @Body() body: SignUpDto) {
-    return this.customers.signup(await this.stores.accountStore(store), body);
+  async signup(@StoreKey() store: string | null, @Body() body: SignUpDto, @Headers('bitocard-app') app?: string) {
+    return this.customers.signup(await this.stores.accountStore(store), body, channelOf(app));
   }
 
   @SkipIdempotency()

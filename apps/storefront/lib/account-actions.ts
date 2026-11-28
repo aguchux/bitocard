@@ -5,6 +5,8 @@ import { redirect } from "next/navigation";
 import { parseMoney, type StoreWalletOption } from "@bitocard/api-client/storefront";
 import { type Customer, customerApi, dropSession, keepSession, keepTransactionPin, safeNext, siteOrigin } from "@/lib/customer";
 import { forgetSignedIn, rememberSignedIn } from "@/lib/handoff";
+import { cleanReferralCode } from "@/lib/referral-links";
+import { forgetReferralCode } from "@/lib/referrals";
 
 /** What a form shows after its action: an error (with the field it is about), or a note. */
 export type FormState = {
@@ -28,10 +30,13 @@ export async function signUp(_state: FormState, form: FormData): Promise<FormSta
     country: text(form, "country") || undefined,
     // Optional: the PhoneInput writes it in E.164 only once it is a valid number for the shown country.
     phone: text(form, "phone") || undefined,
+    // bitocard.com: who invited them (a code that names nobody is ignored by the API, never refused).
+    referral_code: cleanReferralCode(text(form, "referral_code")) ?? undefined,
   });
   if (!result.ok) return failed(result);
   await keepSession(result.data.session);
   await rememberSignedIn(result.data.customer);
+  await forgetReferralCode();
   redirect(`/account/verify?next=${encodeURIComponent(safeNext(form.get("next")))}`);
 }
 

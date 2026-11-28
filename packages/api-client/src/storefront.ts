@@ -547,7 +547,7 @@ export type StoreWalletTopUp = {
 export type StoreWalletTransaction = {
   object: 'wallet_transaction';
   id: string;
-  /** customer_top_up, customer_deposit, wallet_purchase or checkout_refund. */
+  /** customer_top_up, customer_deposit, wallet_purchase, checkout_refund, conversion, spin_exchange, welcome_bonus, top_up_bonus or referral_bonus. */
   type: string;
   description: string;
   /** Positive in, negative out. */

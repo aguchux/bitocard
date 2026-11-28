@@ -1,6 +1,6 @@
 import { Banknote, CircleCheck, DollarSign, Gift, HandCoins, LayoutGrid, ListOrdered, MessageSquareWarning, ReceiptText, RotateCcw, Truck, Wallet, type LucideIcon } from "lucide-react";
 import { groupIcon } from "@/components/store/theme";
-import { accountSections, activeAccountSection } from "./account-sections";
+import { accountSectionsFor, activeAccountSection } from "./account-sections";
 
 export type SubMenuItem = {
   /** A path, or a path and the one query parameter that picks it on the tab's page (`/account/orders?show=delivered`). */
@@ -29,7 +29,8 @@ export type SubMenu = {
 
 /** What the rails need from the signed-in customer and the store: the catalogue's groups and the customer's wallet currency. */
 /** `wallets`: the customer's wallets in order (home, US dollars, the ones added); else their home `currency` and US dollars. */
-export type SubMenuContext = { groups: Array<{ key: string; label: string }>; currency: string | null; wallets?: string[] };
+/** `house`: bitocard.com (false on a reseller's store, which has no referrals); true when not said. */
+export type SubMenuContext = { groups: Array<{ key: string; label: string }>; currency: string | null; wallets?: string[]; house?: boolean };
 
 /** The Orders tab: its filters (the API's `?show=` groups, as the page's chips) and the customer's disputes. */
 export const orderSections: SubMenuItem[] = [
@@ -70,7 +71,7 @@ export function subMenusFor(context: SubMenuContext): SubMenu[] {
     { key: "orders", label: "Orders", href: "/account/orders", param: "show", owns: ["/account/orders", "/account/disputes", "/account/sold"], items: orderSections },
     { key: "wallet", label: "Wallet", href: "/account/wallet", param: "wallet", owns: ["/account/wallet"], items: walletSections(context.currency, context.wallets) },
     // Shown only on its screens (activeAccountSection), not on the Account page, whose rows are its menu.
-    { key: "account", label: "Account", href: "/account/profile", owns: [], items: accountSections.map(({ href, label, icon, soon }) => ({ href, label, icon, soon })) },
+    { key: "account", label: "Account", href: "/account/profile", owns: [], items: accountSectionsFor(context.house !== false).map(({ href, label, icon, soon }) => ({ href, label, icon, soon })) },
   ];
 }
 

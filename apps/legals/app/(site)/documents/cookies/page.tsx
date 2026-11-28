@@ -29,6 +29,9 @@ export default function CookieNotice() {
             <strong>bc_signed_in</strong> (bitocard.com): remembers that you are signed in on bitocard.com, with your first name, so a BitoCard site can offer &ldquo;Continue as&rdquo; instead of asking for your password again. It holds only your first name and that you are signed in on bitocard.com. It is not a sign-in token: continuing always asks that site for a one-time code that works once, for one minute. It is shared across those sites, read only by our servers, set only when you sign in, lasts up to 30 days, and is removed when you sign out of the site it names. It is never set on resellers&apos; stores.
           </li>
           <li>
+            <strong>bc_ref</strong> (bitocard.com): when you open someone&apos;s referral link, keeps their referral code so the sign-up form can fill it in, even if you sign up later. It holds only that code, is read only by our servers, lasts 30 days, and is removed when you create your account. It is never set on resellers&apos; stores.
+          </li>
+          <li>
             <strong>bc_public_spin</strong> (bitocard.com): keeps the free visitor spins you asked us to save before creating an account. It holds only a random claim token that our servers can read, not the prize values; those stay on our server. It lasts up to 30 days, and is removed after the claim is credited, dismissed, expires or is found ineligible.
           </li>
           <li>

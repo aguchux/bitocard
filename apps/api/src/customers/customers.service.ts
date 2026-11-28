@@ -10,6 +10,7 @@ import { EmailService } from '../notifications/email.service.js';
 import { SmsService } from '../notifications/sms.service.js';
 import { customerCodeEmail } from '../notifications/templates.js';
 import { houseSubdomain } from './store-key.js';
+import { houseStoreId } from '../checkout/house-ids.js';
 
 const minute = 60 * 1000;
 /** Customers stay signed in for 30 days on the store's own cookie. */
@@ -79,8 +80,23 @@ const codeInvalid = () => new ApiError(HttpStatus.BAD_REQUEST, 'invalid_request_
  * the store's name, single use, 30 minutes, 5 attempts, one resend a minute. Five wrong passwords lock the account for
  * 15 minutes.
  */
+/** Where a bitocard.com customer signed up: the website or the mobile app (it sends `BitoCard-App`). */
+export type SignupChannel = 'web' | 'app';
+
+export interface SignupHooks {
+  referrer(code: string | undefined): Promise<string | null>;
+  emailConfirmed(customerId: string): Promise<void>;
+}
+
 @Injectable()
 export class CustomersService {
+  private signupHooks: SignupHooks | null = null;
+
+  /** Promotions: who a referral code names at sign-up, and the bonuses once the email is confirmed (registered at start-up). */
+  onSignup(hooks: SignupHooks) {
+    this.signupHooks = hooks;
+  }
+
   private readonly logger = new Logger('Customers');
 
   constructor(
@@ -158,14 +174,23 @@ export class CustomersService {
    * country, in E.164), but stored unverified: no code is sent at sign-up, so the customer confirms it later from
    * their account, as any other number they add.
    */
-  async signup(store: Store & { reseller: { house: boolean } }, input: { email: string; name: string; password: string; country?: string; phone?: string }) {
+  async signup(
+    store: Store & { reseller: { house: boolean } },
+    input: { email: string; name: string; password: string; country?: string; phone?: string; referral_code?: string },
+    channel: SignupChannel = 'web',
+  ) {
     const email = input.email.trim().toLowerCase();
     const country = await this.signupCountry(store, input.country);
     await this.passwords.assertAcceptable(input.password);
     const phone = input.phone ? normalisePhone(input.phone, country) : null;
     let customer: Customer;
     try {
-      customer = await this.prisma.customer.create({ data: { storeId: store.id, email, name: input.name.trim(), country, phone, passwordHash: await this.passwords.hash(input.password) } });
+      // bitocard.com keeps where they signed up and who invited them (promotions); resellers' stores keep neither.
+      const house = store.id === houseStoreId;
+      const referredById = house ? await this.signupHooks?.referrer(input.referral_code) : null;
+      customer = await this.prisma.customer.create({
+        data: { storeId: store.id, email, name: input.name.trim(), country, phone, passwordHash: await this.passwords.hash(input.password), signupChannel: house ? channel : null, referredById: referredById ?? null },
+      });
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
         if (violatedFields(error).some(field => field.includes('phone'))) {
@@ -433,7 +458,9 @@ export class CustomersService {
   async verifyEmail(customer: Customer, code: string) {
     if (customer.emailVerifiedAt) return this.present(customer);
     await this.consumeCode(customer, 'email_verification', code);
-    return presentCustomer(await this.prisma.customer.update({ where: { id: customer.id }, data: { emailVerifiedAt: new Date() }, include: { market: true } }));
+    const updated = await this.prisma.customer.update({ where: { id: customer.id }, data: { emailVerifiedAt: new Date() }, include: { market: true } });
+    await this.signupHooks?.emailConfirmed(customer.id);
+    return presentCustomer(updated);
   }
 
   /** Always answers the same, so it never reveals whether an account exists. */
@@ -461,6 +488,7 @@ export class CustomersService {
         data: { passwordHash: await this.passwords.hash(input.password), failedSignIns: 0, lockedUntil: null, emailVerifiedAt: customer.emailVerifiedAt ?? new Date() },
       });
     });
+    if (!customer.emailVerifiedAt) await this.signupHooks?.emailConfirmed(customer.id);
     return { customer: await this.present(updated), session: await this.startSession(customer.id) };
   }
 }

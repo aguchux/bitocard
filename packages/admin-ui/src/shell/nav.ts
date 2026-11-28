@@ -98,6 +98,7 @@ export const menus: Record<SectionKey, { title: string; items: SubNavItem[] }> =
       { label: 'Media library', href: '/storefront/media', icon: Images, roles: operators },
       { label: 'Customers', href: '/storefront/customers', icon: Users, roles: everyone },
       { label: 'Spin and win', href: '/storefront/spins', icon: Gift, roles: operators },
+      { label: 'Promotions', href: '/storefront/promotions', icon: Percent, roles: everyone },
       { label: 'Settings', href: '/storefront/settings', icon: Settings, roles: operationsSupport },
     ],
   },

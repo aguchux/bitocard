@@ -174,7 +174,8 @@ export function BankAccountDialog({ needsBvn }: { needsBvn: boolean }) {
  * cash into, or transferring to, Golojan's own account, which finance credits once it arrives (the only way shown while
  * no gateway is on). Opens by itself when the customer came to top up for a purchase.
  */
-export function AddFunds({ wallet, amount, open = false, bankDeposits = null }: { wallet: StoreWallet; amount?: string; open?: boolean; bankDeposits?: StoreBankDepositOptions | null }) {
+/** `bonus`: the top-up bonus running now, as a sentence (bitocard.com only). */
+export function AddFunds({ wallet, amount, open = false, bankDeposits = null, bonus = null }: { wallet: StoreWallet; amount?: string; open?: boolean; bankDeposits?: StoreBankDepositOptions | null; bonus?: string | null }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     if (open && !dialog.current?.open) dialog.current?.showModal();
@@ -205,6 +206,7 @@ export function AddFunds({ wallet, amount, open = false, bankDeposits = null }: 
           </button>
         </div>
         <div className="space-y-6 p-5">
+          {bonus ? <p className="rounded-2xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800 ring-1 ring-emerald-100">{bonus}</p> : null}
           <FundsForm currency={wallet.currency} primary={wallet.wallets.find(item => item.currency === wallet.currency)?.primary ?? true} methods={wallet.top_up_methods} amount={amount} sandbox={sandbox} deposits={deposits} />
           {wallet.reserved_accounts_available ? (
             <section aria-labelledby="add-bank" className="border-t border-slate-100 pt-5">

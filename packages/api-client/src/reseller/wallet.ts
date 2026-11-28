@@ -26,8 +26,6 @@ export type Wallet = {
   payouts_in_progress: number;
   /** The country's smallest withdrawal; null on the US dollar wallet (withdrawals are from the country wallet). */
   minimum_withdrawal: number | null;
-  /** Live only; null if never granted. Never part of `available`. */
-  startup_allowance: StartupAllowance | null;
   /** Both wallets: the country's currency first (`primary`), then US dollars. */
   wallets: WalletSummary[];
 };
@@ -60,22 +58,10 @@ export type WalletTransactionType =
   | 'payout_fee'
   | 'adjustment'
   | 'plan_charge'
-  | 'allowance_granted'
-  | 'allowance_revoked'
   | 'platform_fee'
   | 'platform_fee_refund'
   | 'conversion'
   | (string & {});
-
-/** The $500 startup allowance (US cents). Restricted: pays only the wholesale cost of customer-paid orders, never cash. */
-export type StartupAllowance = {
-  currency: 'USD';
-  granted: number;
-  remaining: number;
-  status: 'active' | 'used' | 'revoked';
-  granted_at: string;
-  revoked_at: string | null;
-};
 
 export type WalletTransaction = {
   object: 'wallet_transaction';
@@ -89,8 +75,6 @@ export type WalletTransaction = {
   reserved_change: number;
   /** Change to earnings still inside the payout hold. */
   earnings_on_hold_change: number;
-  /** Change to the startup allowance (US cents); never part of `amount`. */
-  allowance_change: number;
   /** BitoCard fee entries (and the fee hold returned before them): the fee and what it was on. */
   fee: { id: string; source: { type: string; id: string | null } | null } | null;
   /** A conversion between the wallets: what left one and arrived in the other. */

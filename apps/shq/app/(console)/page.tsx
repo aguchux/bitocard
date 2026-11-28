@@ -108,7 +108,7 @@ export default function HomePage() {
       id: "verify",
       done: membership.reseller.status === "active" || Boolean(verification.data?.verified),
       title: "Verify your identity",
-      detail: "A quick ID and face check. Live orders and the startup allowance need it.",
+      detail: "A quick ID and face check. Live orders and withdrawals need it.",
       href: "/settings/verification",
       action: "Start",
     },

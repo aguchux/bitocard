@@ -854,13 +854,12 @@ enum AccountKind {
   reseller_reserved
   /// Withdrawals on their way to the reseller's bank.
   reseller_payouts_pending
-  /// The startup allowance (USD): restricted, never cash. Pays only the wholesale cost of customer-paid orders; never
-  /// withdrawn, transferred or spent directly.
+  /// The retired startup allowance (USD; retired 28 November 2026). Kept because ledger entries are never deleted.
   reseller_allowance
   /// What a store's customers paid at checkout, held for their orders: taken when the order is delivered (wholesale and
   /// tax to BitoCard, the rest to the reseller's earnings) or refunded to the customer.
   customer_payments
-  /// What BitoCard grants as promotions such as the startup allowance (a marketing expense).
+  /// What BitoCard grants as promotions: customers' welcome, top-up and referral bonuses, spin rewards (a marketing expense).
   promotions
   /// Money BitoCard holds at a payment provider (an asset).
   provider_balance
@@ -2516,10 +2515,10 @@ model Customer {
   /// Argon2id. Null for an Afrippa trader who signed up with Google, until they set one with Forgot password.
   passwordHash                 String?                       @map("password_hash")
   /// Six-digit transaction PIN, Argon2id. Required for customer financial mutations; never returned or logged.
-  transactionPinHash          String?                       @map("transaction_pin_hash")
-  transactionPinFailures      Int                           @default(0) @map("transaction_pin_failures")
-  transactionPinLockedUntil   DateTime?                     @map("transaction_pin_locked_until")
-  transactionPinUpdatedAt     DateTime?                     @map("transaction_pin_updated_at")
+  transactionPinHash           String?                       @map("transaction_pin_hash")
+  transactionPinFailures       Int                           @default(0) @map("transaction_pin_failures")
+  transactionPinLockedUntil    DateTime?                     @map("transaction_pin_locked_until")
+  transactionPinUpdatedAt      DateTime?                     @map("transaction_pin_updated_at")
   /// Afrippa's traders who signed up with Google: the Google account's subject (one account per store). Never set by
   /// matching an email: a Google account never links itself to a password account.
   googleSubject                String?                       @map("google_subject")
@@ -2537,8 +2536,17 @@ model Customer {
   country                      String?                       @db.Char(2)
   /// The customer deleted their account: their personal details are gone and it is closed for good.
   deletedAt                    DateTime?                     @map("deleted_at")
+  /// Where a bitocard.com customer signed up: `web` (bitocard.com) or `app` (BitoCard's mobile app); null before it was kept.
+  signupChannel                String?                       @map("signup_channel")
+  /// The customer's own referral code (bitocard.com only), made the first time they open their referrals.
+  referralCode                 String?                       @unique @map("referral_code")
+  /// Who invited them, from the referral code they signed up with (bitocard.com only).
+  referredById                 String?                       @map("referred_by_id") @db.Uuid
   createdAt                    DateTime                      @default(now()) @map("created_at")
   updatedAt                    DateTime                      @updatedAt @map("updated_at")
+  referredBy                   Customer?                     @relation("customerReferrals", fields: [referredById], references: [id], onDelete: SetNull)
+  referrals                    Customer[]                    @relation("customerReferrals")
+  promotionGrants              PromotionGrant[]
   store                        Store                         @relation(fields: [storeId], references: [id], onDelete: Cascade)
   market                       Country?                      @relation(fields: [country], references: [code], onDelete: Restrict)
   sessions                     CustomerSession[]
@@ -2660,20 +2668,20 @@ model CustomerWalletCurrency {
 }
 
 model CustomerSession {
-  id               String    @id @default(uuid()) @db.Uuid
-  customerId       String    @map("customer_id") @db.Uuid
-  tokenHash        String    @unique @map("token_hash") @db.Char(64)
-  createdAt        DateTime  @default(now()) @map("created_at")
-  lastSeenAt       DateTime  @default(now()) @map("last_seen_at")
-  expiresAt        DateTime  @map("expires_at")
-  revokedAt        DateTime? @map("revoked_at")
+  id                       String    @id @default(uuid()) @db.Uuid
+  customerId               String    @map("customer_id") @db.Uuid
+  tokenHash                String    @unique @map("token_hash") @db.Char(64)
+  createdAt                DateTime  @default(now()) @map("created_at")
+  lastSeenAt               DateTime  @default(now()) @map("last_seen_at")
+  expiresAt                DateTime  @map("expires_at")
+  revokedAt                DateTime? @map("revoked_at")
   /// Afrippa's traders: when the second step was finished on this session. Until then it can only finish signing in.
-  mfaVerifiedAt    DateTime? @map("mfa_verified_at")
+  mfaVerifiedAt            DateTime? @map("mfa_verified_at")
   /// The trader proved their current method on this session, but admins no longer allow it: they choose another next.
-  mfaReconfirmedAt DateTime? @map("mfa_reconfirmed_at")
+  mfaReconfirmedAt         DateTime? @map("mfa_reconfirmed_at")
   /// A recently verified email OTP that may be used once to create or replace the transaction PIN.
   transactionPinVerifiedAt DateTime? @map("transaction_pin_verified_at")
-  customer         Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  customer                 Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
 
   @@index([customerId])
   @@map("customer_sessions")
@@ -2748,41 +2756,41 @@ enum CheckoutStatus {
 
 /// A storefront customer buying one quoted product: the payment, then the order placed once it is paid.
 model Checkout {
-  id                String         @id @default(uuid()) @db.Uuid
-  storeId           String         @map("store_id") @db.Uuid
-  customerId        String         @map("customer_id") @db.Uuid
+  id                String          @id @default(uuid()) @db.Uuid
+  storeId           String          @map("store_id") @db.Uuid
+  customerId        String          @map("customer_id") @db.Uuid
   /// The account selling: the store's reseller, or BitoCard's house account for the market.
-  resellerId        String         @map("reseller_id") @db.Uuid
+  resellerId        String          @map("reseller_id") @db.Uuid
   mode              LedgerMode
-  quoteId           String         @unique @map("quote_id") @db.Uuid
-  paymentId         String?        @unique @map("payment_id") @db.Uuid
-  orderId           String?        @unique @map("order_id") @db.Uuid
+  quoteId           String          @unique @map("quote_id") @db.Uuid
+  paymentId         String?         @unique @map("payment_id") @db.Uuid
+  orderId           String?         @unique @map("order_id") @db.Uuid
   gateway           String
-  status            CheckoutStatus @default(awaiting_payment)
+  status            CheckoutStatus  @default(awaiting_payment)
   /// What the customer pays, tax included.
-  amountMinor       BigInt         @map("amount_minor")
-  currency          String         @db.Char(3)
+  amountMinor       BigInt          @map("amount_minor")
+  currency          String          @db.Char(3)
   /// Paid from the customer's wallet in another currency (their US dollar wallet): what left it, converted at
   /// BitoCard's rate. Refunds go back there exactly.
-  walletCurrency    String?        @map("wallet_currency") @db.Char(3)
-  walletAmountMinor BigInt?        @map("wallet_amount_minor")
+  walletCurrency    String?         @map("wallet_currency") @db.Char(3)
+  walletAmountMinor BigInt?         @map("wallet_amount_minor")
   /// The provider's ID for the refund, once sent.
-  refundReference   String?        @map("refund_reference")
-  refundAttempts    Int            @default(0) @map("refund_attempts")
+  refundReference   String?         @map("refund_reference")
+  refundAttempts    Int             @default(0) @map("refund_attempts")
   /// Paid into the reseller's own payment gateway (their connection): BitoCard never holds the money, the order's cost
   /// comes from the reseller's wallet, and BitoCard's `gateway_payment` fee is charged (`feeChargeId`).
-  connectionId      String?        @map("connection_id") @db.Uuid
-  feeChargeId       String?        @map("fee_charge_id") @db.Uuid
+  connectionId      String?         @map("connection_id") @db.Uuid
+  feeChargeId       String?         @map("fee_charge_id") @db.Uuid
   /// Why it was refunded: `undelivered` (the order failed) or `admin` (a delivered order refunded by finance).
-  refundKind        String?        @map("refund_kind")
-  refundedAt        DateTime?      @map("refunded_at")
-  failureReason     String?        @map("failure_reason")
-  createdAt         DateTime       @default(now()) @map("created_at")
-  updatedAt         DateTime       @updatedAt @map("updated_at")
-  store             Store          @relation(fields: [storeId], references: [id])
-  customer          Customer       @relation(fields: [customerId], references: [id])
-  reseller          Reseller       @relation(fields: [resellerId], references: [id])
-  payment           Payment?       @relation(fields: [paymentId], references: [id])
+  refundKind        String?         @map("refund_kind")
+  refundedAt        DateTime?       @map("refunded_at")
+  failureReason     String?         @map("failure_reason")
+  createdAt         DateTime        @default(now()) @map("created_at")
+  updatedAt         DateTime        @updatedAt @map("updated_at")
+  store             Store           @relation(fields: [storeId], references: [id])
+  customer          Customer        @relation(fields: [customerId], references: [id])
+  reseller          Reseller        @relation(fields: [resellerId], references: [id])
+  payment           Payment?        @relation(fields: [paymentId], references: [id])
   giftCardReview    GiftCardReview?
 
   @@index([customerId, createdAt])
@@ -5733,4 +5741,68 @@ model AirtimePurchase {
   @@index([mode, network, deliveredAt])
   @@index([resellerId, createdAt])
   @@map("airtime_purchases")
+}
+
+/// BitoCard's own customers' promotions (bitocard.com and the app, never resellers' stores): one row, set by admins on
+/// Storefront > Promotions. Bonuses are store credit in the customer's wallet: spent on products, never withdrawn.
+model PromotionSettings {
+  id                 String    @id @default("bitocard")
+  /// The welcome bonus, once per person, paid in US cents to the US dollar wallet when the email is confirmed.
+  welcomeEnabled     Boolean   @default(false) @map("welcome_enabled")
+  welcomeWebCents    Int       @default(0) @map("welcome_web_cents")
+  welcomeAppCents    Int       @default(0) @map("welcome_app_cents")
+  /// The top-up bonus: a share of each top-up (basis points), in the top-up's currency, between the two times.
+  topUpEnabled       Boolean   @default(false) @map("top_up_enabled")
+  topUpBps           Int       @default(0) @map("top_up_bps")
+  /// The most one top-up earns, in US cents (converted for other currencies); null for no cap.
+  topUpMaxCents      Int?      @map("top_up_max_cents")
+  topUpStartsAt      DateTime? @map("top_up_starts_at")
+  topUpEndsAt        DateTime? @map("top_up_ends_at")
+  /// The referral bonus: US cents to the inviter's US dollar wallet when someone they invited confirms their email.
+  referralEnabled    Boolean   @default(false) @map("referral_enabled")
+  referralCents      Int       @default(0) @map("referral_cents")
+  /// The most referral bonuses one customer is paid a day, and in all (null for no limit).
+  referralDailyLimit Int       @default(10) @map("referral_daily_limit")
+  referralTotalLimit Int?      @map("referral_total_limit")
+  /// Markets the promotions run in (the customer's country); empty for every market.
+  countries          String[]  @default([])
+  updatedById        String?   @map("updated_by_id") @db.Uuid
+  updatedAt          DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  @@map("promotion_settings")
+}
+
+/// A bonus paid to a customer's wallet (ledger `promotion:<kind>:<source>`).
+model PromotionGrant {
+  id          String     @id @default(uuid()) @db.Uuid
+  customerId  String     @map("customer_id") @db.Uuid
+  /// welcome, top_up or referral.
+  kind        String
+  mode        LedgerMode
+  currency    String     @db.VarChar(10)
+  amountMinor BigInt     @map("amount_minor")
+  /// What earned it: the customer themselves (welcome), the top-up's payment, or the invited customer (referral).
+  sourceId    String     @map("source_id")
+  /// web or app, for welcome and referral bonuses: where the new customer signed up.
+  channel     String?
+  /// SHA-256 of the email whose sign-up earned it (welcome and referral), so one email earns each only once.
+  emailHash   String?    @map("email_hash")
+  createdAt   DateTime   @default(now()) @map("created_at")
+  customer    Customer   @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@unique([kind, sourceId])
+  @@index([customerId, createdAt])
+  @@index([kind, emailHash])
+  @@map("promotion_grants")
+}
+
+/// Referral links opened, per inviter, day (UTC) and where (web or app); nothing about the visitor is kept.
+model ReferralVisitDay {
+  customerId String   @map("customer_id") @db.Uuid
+  day        DateTime @db.Date
+  channel    String
+  visits     Int      @default(0)
+
+  @@id([customerId, day, channel])
+  @@map("referral_visit_days")
 }

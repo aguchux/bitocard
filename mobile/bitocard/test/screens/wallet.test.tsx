@@ -9,6 +9,8 @@ import MoveMoney from '@/app/move-money';
 
 import { answers, renderScreen } from './helpers';
 
+jest.mock('@/lib/account', () => ({ useAccount: () => ({ customer: { id: 'c1', name: 'Ada Obi', country: 'NG', currency: 'NGN', email_verified: true } }) }));
+
 const wallet = {
   object: 'customer_wallet', mode: 'live', country: 'NG', currency: 'NGN', enabled: true, balance: 4825000,
   top_up_methods: [

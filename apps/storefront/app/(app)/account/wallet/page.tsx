@@ -10,6 +10,8 @@ import { activityHref, recentItems } from "@/lib/activity";
 import { currentCustomer, customerApi, safeNext } from "@/lib/customer";
 import { TopUpStatus } from "@/components/app/top-up-status";
 import { walletCurrencies, walletFor } from "@/lib/wallet";
+import { topUpBonusText } from "@/lib/referral-links";
+import { currentPromotions } from "@/lib/referrals";
 
 export const metadata: Metadata = { title: "Wallet" };
 
@@ -38,6 +40,9 @@ export default async function WalletPage({ searchParams }: { searchParams: Promi
   ]);
   const wallet = chosen ?? (asked ? await walletFor() : null);
   const [deposits, depositList] = wallet?.enabled ? await Promise.all([bankDepositOptions(wallet.currency), myBankDeposits()]) : [null, []];
+  // The top-up bonus while it runs (bitocard.com only), shown in Add funds.
+  const promotions = await currentPromotions(customer?.country);
+  const bonus = promotions?.top_up ? topUpBonusText(promotions.top_up) : null;
   // Bank deposits still waiting on the customer or on us.
   const openDeposits = depositList.filter(item => item.status === "awaiting_payment" || item.status === "sent");
   // The money wallets' last 24 hours (a few); everything else is on Transactions.
@@ -112,7 +117,7 @@ export default async function WalletPage({ searchParams }: { searchParams: Promi
               {wallet.enabled ? (
                 <div className="flex flex-wrap items-center gap-2">
                   {wallet.balance > 0 ? <MoveMoney key={wallet.currency} wallet={wallet} /> : null}
-                  <AddFunds wallet={wallet} amount={params.amount} open={Boolean(back || params.amount)} bankDeposits={deposits} />
+                  <AddFunds wallet={wallet} amount={params.amount} open={Boolean(back || params.amount)} bankDeposits={deposits} bonus={bonus} />
                 </div>
               ) : null}
             </div>

@@ -110,6 +110,8 @@ function ThemedApp() {
         <Stack.Screen name="wallets" options={{ title: 'Your wallets' }} />
         <Stack.Screen name="sold" options={{ title: 'Gift cards you sold' }} />
         <Stack.Screen name="bank-deposit/all" options={{ title: 'Your deposits' }} />
+        <Stack.Screen name="referrals" options={{ title: 'Invite friends' }} />
+        <Stack.Screen name="r/[code]" options={{ headerShown: false }} />
       </Stack>
     </ThemeProvider>
   );

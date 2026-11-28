@@ -3,6 +3,7 @@ import { router, type Href } from 'expo-router';
 import { ArrowUpRight, Bell, Gift, KeyRound, RefreshCw, Search, ShieldCheck, Smartphone, Sparkles, Wallet as WalletIcon, Wifi, Zap } from 'lucide-react-native';
 import { Image, Pressable, StyleSheet, useColorScheme, View } from 'react-native';
 
+import { InviteCard } from '@/components/invite';
 import { SkeletonText } from '@/components/skeleton';
 import { Card, inter, Notice, Page, T, useTheme } from '@/components/ui';
 import { useAccount } from '@/lib/account';
@@ -150,6 +151,8 @@ export default function Home() {
           </View>
         </Pressable>
       ) : null}
+
+      <InviteCard country={customer?.country} />
 
       <Card>
         <T kind="heading" accessibilityRole="header">

@@ -1,5 +1,5 @@
 import { router, type Href } from 'expo-router';
-import { BadgeCheck, Bell, ChevronRight, Flag, Gift, KeyRound, Landmark, LifeBuoy, Phone, Settings, UserRound } from 'lucide-react-native';
+import { BadgeCheck, Bell, ChevronRight, Flag, Gift, KeyRound, Landmark, LifeBuoy, Phone, Settings, UserPlus, UserRound } from 'lucide-react-native';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Button, Card, Page, T, useTheme } from '@/components/ui';
@@ -24,6 +24,7 @@ const groups: { title: string; rows: Row[] }[] = [
       { label: 'Gift cards you sold', hint: 'Every sale and what you were paid', href: '/sold', Icon: Gift },
       { label: 'Bank deposits', hint: 'Every deposit and its status', href: '/bank-deposit/all', Icon: Landmark },
       { label: 'Reported problems', hint: 'Problems with an order', href: '/disputes', Icon: Flag },
+      { label: 'Invite friends', hint: 'Share your link and earn when they join', href: '/referrals', Icon: UserPlus },
     ],
   },
   {

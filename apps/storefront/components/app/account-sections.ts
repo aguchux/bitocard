@@ -12,6 +12,8 @@ export type AccountSection = {
   icon: LucideIcon;
   /** Not built yet: shown with a Soon label, opening a screen that says so. */
   soon?: boolean;
+  /** BitoCard's own (bitocard.com) only: never on a reseller's store. */
+  houseOnly?: boolean;
 };
 
 /**
@@ -24,9 +26,12 @@ export const accountSections: AccountSection[] = [
   { key: "security", href: "/account/profile/security", label: "Security", note: "Password and signing out", icon: KeyRound },
   { key: "identity", href: "/account/verification", label: "Identity check", note: "Needed once for some products in some countries", icon: ShieldCheck },
   { key: "support", href: "/account/support", label: "Help & support", note: "Ask the store a question and follow its answers", icon: LifeBuoy },
-  { key: "referrals", href: "/account/profile/referrals", label: "Referrals", note: "Invite friends to the store", icon: Gift, soon: true },
+  { key: "referrals", href: "/account/profile/referrals", label: "Referrals", note: "Invite friends and earn store credit", icon: Gift, houseOnly: true },
   { key: "notifications", href: "/account/profile/notifications", label: "Notifications", note: "Your updates, and alerts on this device", icon: Bell },
 ];
+
+/** The screens a store shows: BitoCard's own screens (referrals) only on bitocard.com. */
+export const accountSectionsFor = (house: boolean) => accountSections.filter(section => house || !section.houseOnly);
 
 /** Which account screen a path is (null on the Account page itself and elsewhere). */
 export function activeAccountSection(pathname: string): AccountSectionKey | null {

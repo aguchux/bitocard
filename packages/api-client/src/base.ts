@@ -159,6 +159,7 @@ export const tagTypes = [
   'Session',
   'Airtime',
   'BankDeposit',
+  'Promotions',
   'AdminTeam',
   'Marketing',
   'ContactMessages',

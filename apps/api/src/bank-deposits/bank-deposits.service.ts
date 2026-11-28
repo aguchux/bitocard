@@ -5,7 +5,7 @@ import { CustomerWalletsService } from '../checkout/customer-wallets.js';
 import { ApiError } from '../common/errors/api-error.js';
 import type { CustomerWithStore } from '../customers/customers.service.js';
 import { PrismaService } from '../database/prisma.service.js';
-import type { BankDeposit, DepositBankAccount, Prisma } from '../generated/prisma/client.js';
+import type { BankDeposit, DepositBankAccount, LedgerMode, Prisma } from '../generated/prisma/client.js';
 import { LedgerService } from '../ledger/ledger.service.js';
 import { minor } from '../ledger/mode.js';
 import { currencyNotHeld } from '../ledger/wallet.service.js';
@@ -44,6 +44,13 @@ type Row = BankDeposit & { customer?: { id: string; name: string; email: string;
  */
 @Injectable()
 export class BankDepositsService {
+  private walletFunded: ((event: { sourceId: string; customerId: string; mode: LedgerMode; currency: string; amountMinor: bigint }) => Promise<unknown>) | null = null;
+
+  /** Promotions hear of money added to a customer's wallet (registered once at start-up), for the top-up bonus. */
+  onWalletFunded(listener: NonNullable<BankDepositsService['walletFunded']>) {
+    this.walletFunded = listener;
+  }
+
   private readonly logger = new Logger(BankDepositsService.name);
 
   constructor(
@@ -284,6 +291,7 @@ export class BankDepositsService {
       await tx.bankDeposit.update({ where: { id: row.id }, data: { entryId: written.id } });
     });
     const done = await this.find(row.id);
+    await this.walletFunded?.({ sourceId: `bank_deposit:${row.id}`, customerId: row.customerId, mode: row.mode, currency: row.currency, amountMinor: amount });
     await this.audit.record({ actorId: adminId, action: 'bank_deposit.credited', targetType: 'customer', targetId: row.customerId, after: this.auditView(done) });
     const credited = formatMoney(amount, row.currency);
     await this.inbox.customer({ customerId: row.customerId, storeId: row.storeId }, 'customer.wallet.credited', {

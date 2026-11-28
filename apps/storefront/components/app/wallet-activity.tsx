@@ -1,16 +1,17 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { ArrowDownLeft, ArrowUpRight, ChevronRight } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, ChevronRight, Gift } from "lucide-react";
 import { formatFace, type StoreWalletTransaction } from "@bitocard/api-client/storefront";
+import { activityLabel, bonusLabels } from "@/lib/activity";
 
 const date = (iso: string) => new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short" }).format(new Date(iso));
 
 /** One line of activity: in (green, arrow in) or out, what it was (a link where it has a page), when, and the amount. */
-function ActivityRow({ credit, label, href, at, amount }: { credit: boolean; label: string; href: string | null; at: string; amount: string }) {
+function ActivityRow({ credit, label, href, at, amount, bonus = false }: { credit: boolean; label: string; href: string | null; at: string; amount: string; bonus?: boolean }) {
   return (
     <li className="flex items-center gap-3 py-3">
       <span className={`grid size-10 shrink-0 place-items-center rounded-xl ${credit ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>
-        {credit ? <ArrowDownLeft className="size-5" aria-hidden="true" /> : <ArrowUpRight className="size-5" aria-hidden="true" />}
+        {bonus ? <Gift className="size-5" aria-hidden="true" /> : credit ? <ArrowDownLeft className="size-5" aria-hidden="true" /> : <ArrowUpRight className="size-5" aria-hidden="true" />}
       </span>
       <span className="min-w-0 flex-1">
         {href ? (
@@ -39,7 +40,8 @@ export function MoneyActivityList({ items }: { items: StoreWalletTransaction[] }
         <ActivityRow
           key={item.id}
           credit={item.amount >= 0}
-          label={item.description}
+          label={activityLabel(item)}
+          bonus={item.type in bonusLabels}
           href={item.checkout_id ? `/account/orders/${item.checkout_id}` : null}
           at={item.created_at}
           amount={formatFace(Math.abs(item.amount), item.currency)}

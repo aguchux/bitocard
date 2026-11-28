@@ -65,7 +65,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     walletFor(),
   ]);
   // What the desktop sub rails list: the catalogue's groups on sale (as the Catalog page's chips) and the customer's wallets.
-  const subMenus = { groups: navigation.groups.filter(group => group.on_sale).map(({ key, label }) => ({ key, label })), currency: customer.currency, wallets: wallet?.wallets.map(item => item.currency) };
+  const subMenus = { groups: navigation.groups.filter(group => group.on_sale).map(({ key, label }) => ({ key, label })), currency: customer.currency, wallets: wallet?.wallets.map(item => item.currency), house: !store || store.house };
   const desktopNav: "rail" | "bottom" = app?.desktop_nav === "bottom" ? "bottom" : "rail";
   const rail = desktopNav === "rail";
   // A market's own country store is BitoCard's own, just localised: it wears BitoCard's own brand, like root. Only a

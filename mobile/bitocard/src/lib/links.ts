@@ -32,6 +32,8 @@ const routes: [RegExp, (match: RegExpExecArray) => Route | string][] = [
   // Any other product's page: bills, pay-TV, software, VPN (airtime and data open the Mobile tab).
   [/^\/p\/((?:airtime|data)(?::|%3A)[^/]+)$/i, m => ({ pathname: '/mobile', params: { kind: decodeURIComponent(m[1]!).split(':')[0]! } })],
   [/^\/p\/((?:bills|pay_tv|software|vpn|rdp|mobile_money)(?::|%3A)[^/]+)$/i, m => ({ pathname: '/product/[key]', params: { key: decodeURIComponent(m[1]!) } })],
+  // A referral link (`/r/<code>`): the app keeps the code for sign-up and counts the visit.
+  [/^\/r\/([A-Za-z0-9]{4,16})$/, m => ({ pathname: '/r/[code]', params: { code: m[1]!.toUpperCase() } })],
   [/^\/catalogs\/([\w-]+)$/, m => ({ pathname: '/browse', params: { category: m[1]!.replace(/-/g, '_') } })],
 ];
 

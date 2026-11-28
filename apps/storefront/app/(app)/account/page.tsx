@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ChevronRight, PackageCheck, ReceiptText, ShoppingBag, Wallet } from "lucide-react";
+import { ChevronRight, Gift, PackageCheck, ReceiptText, ShoppingBag, Wallet } from "lucide-react";
 import { formatFace, type StoreCheckout, type StoreCustomerSummary, type StoreList, type StoreProduct, type StoreSpinRewards } from "@bitocard/api-client/storefront";
 import { CategoryEntry, ProductLine, SectionTitle, StatCard } from "@/components/app/blocks";
 import { giftCardGroup } from "@/components/app/gift-card-actions";
@@ -15,6 +15,8 @@ import { sellingOpenIn } from "@/lib/gift-card-sales";
 import { inMarket } from "@/lib/market";
 import { storeNavigation } from "@/lib/navigation";
 import { walletFor } from "@/lib/wallet";
+import { usd } from "@/lib/referral-links";
+import { currentPromotions } from "@/lib/referrals";
 
 const date = (iso: string) => new Intl.DateTimeFormat("en-GB", { dateStyle: "medium" }).format(new Date(iso));
 
@@ -41,7 +43,10 @@ export default async function AccountHome({ searchParams }: { searchParams: Prom
     walletFor(),
     customerApi<StoreSpinRewards>("GET", "/v1/store/spins"),
   ]);
-  const sellOpen = await sellingOpenIn((await currentCustomer())?.country);
+  const customer = await currentCustomer();
+  const [sellOpen, promotions] = await Promise.all([sellingOpenIn(customer?.country), currentPromotions(customer?.country)]);
+  // bitocard.com only (currentPromotions is null on a reseller's store): invite friends while referrals pay.
+  const referral = promotions?.referral ?? null;
   // The airtime exchange is bitocard.com's own, never a reseller's store.
   const exchangeOpen = Boolean((await airtimePool())?.open);
   const topUpOpen = Boolean(navigation.groups.find(group => group.key === "mobile")?.on_sale);
@@ -85,6 +90,21 @@ export default async function AccountHome({ searchParams }: { searchParams: Prom
       {showSpin(rewards) ? (
         <section aria-label="Spin and win">
           <SpinDialog rewards={rewards} open={spin === "1"} />
+        </section>
+      ) : null}
+
+      {referral ? (
+        <section aria-label="Invite friends">
+          <Link href="/account/profile/referrals" className="flex items-center gap-4 rounded-3xl bg-pink-50 p-5 ring-1 ring-pink-100 hover:ring-pink-200">
+            <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-white text-brand-500">
+              <Gift className="size-6" aria-hidden="true" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block font-bold text-navy-900">Invite friends, earn {usd(referral.amount)} each</span>
+              <span className="block text-sm text-slate-600">Share your link. You get your bonus when they join and confirm their email.</span>
+            </span>
+            <ChevronRight className="size-5 shrink-0 text-slate-400" aria-hidden="true" />
+          </Link>
         </section>
       ) : null}
 

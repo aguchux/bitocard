@@ -15,8 +15,6 @@ export const optionDefinitions = {
 
 /** Admin switches for gated features, and the scopes each can be set at. Off unless switched on, or `default: true`. */
 export const switchDefinitions = {
-  startup_allowance: { scopes: ['global', 'country', 'reseller'], description: 'The one-time $500 startup allowance.' },
-  welcome_bonus: { scopes: ['reseller'], description: 'The $1 customer welcome bonus; only ever per reseller.' },
   reserved_accounts: {
     scopes: ['global', 'country', 'reseller'],
     description: 'Live reserved bank accounts (top-ups by bank transfer), on top of the country offering them. In Nigeria the owner also needs a verified BVN.',

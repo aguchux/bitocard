@@ -18,3 +18,13 @@ export const activityCursor = (value: string | undefined) => (value && uuid.test
 export function activityHref(after?: string | null) {
   return `/account/wallet/transactions${after ? `?${new URLSearchParams({ after })}` : ""}`;
 }
+
+/** BitoCard's promotions as they show in a wallet's transactions (store credit, spent on products). */
+export const bonusLabels: Record<string, string> = {
+  welcome_bonus: "Welcome bonus",
+  top_up_bonus: "Top-up bonus",
+  referral_bonus: "Referral bonus",
+};
+
+/** What a transaction row says: a bonus by its name, anything else as the API describes it. */
+export const activityLabel = (item: { type: string; description: string }) => bonusLabels[item.type] ?? item.description;

@@ -70,3 +70,19 @@ test('links the phone hands the app open their screens, else Home', async () => 
   assert.equal(incomingRoute('https://bitocard.com/catalogs'), '/');
   assert.equal(incomingRoute('not a url ::'), '/');
 });
+
+test('a referral link opens the app’s invitation screen with its code', async () => {
+  const { incomingRoute } = await import('../src/lib/links.ts');
+  assert.deepEqual(appLink('/r/ada7k2pq'), { pathname: '/r/[code]', params: { code: 'ADA7K2PQ' } });
+  assert.equal(incomingRoute('https://bitocard.com/r/ADA7K2PQ'), '/r/ADA7K2PQ');
+  assert.equal(appLink('/r/no!'), null);
+  const { activityLabel, cleanReferralCode, shareTargets, topUpBonusText } = await import('../src/lib/referrals.ts');
+  assert.equal(cleanReferralCode(' ada7k2pq '), 'ADA7K2PQ');
+  assert.equal(cleanReferralCode('a b'), null);
+  assert.deepEqual(shareTargets('https://bitocard.com/r/X1Y2', 'Join https://bitocard.com/r/X1Y2').map(t => t.key), ['whatsapp', 'facebook', 'x', 'telegram']);
+  assert.equal(activityLabel({ type: 'referral_bonus', description: 'Referral bonus' }), 'Referral bonus: a friend joined');
+  assert.equal(activityLabel({ type: 'top_up', description: 'Wallet top-up' }), 'Wallet top-up');
+  assert.equal(topUpBonusText(null, String), null);
+  assert.match(topUpBonusText({ percent: 5, max_usd: 200, starts_at: null, ends_at: null }, cents => `$${cents / 100}`) ?? '', /^Get 5% extra on every top-up \(up to \$2 a top-up\)/);
+  assert.equal(topUpBonusText({ percent: 5, max_usd: null, starts_at: null, ends_at: '2020-01-01T00:00:00.000Z' }, String), null);
+});

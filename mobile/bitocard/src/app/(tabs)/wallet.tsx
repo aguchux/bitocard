@@ -2,13 +2,14 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import * as Clipboard from 'expo-clipboard';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { ArrowLeftRight, Landmark, Plus, type LucideIcon } from 'lucide-react-native';
+import { ArrowLeftRight, Gift, Landmark, Plus, type LucideIcon } from 'lucide-react-native';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { SkeletonBalance, SkeletonList } from '@/components/skeleton';
 import { Button, Card, inter, Notice, Page, Segmented, T, useTheme } from '@/components/ui';
 import { api } from '@/lib/api';
 import { formatMoney } from '@/lib/money';
+import { activityLabel, isBonus } from '@/lib/referrals';
 import type { Page as List, Wallet, WalletCurrencyOption, WalletTransaction } from '@/lib/types';
 
 /**
@@ -107,7 +108,10 @@ export default function WalletTab() {
               onPress={() => row.checkout_id && router.push({ pathname: '/order/[id]', params: { id: row.checkout_id } })}
               style={[styles.row, { borderBottomColor: theme.line }]}>
               <View style={{ flex: 1, gap: 2 }}>
-                <T style={{ fontFamily: inter.semibold }}>{row.description}</T>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  {isBonus(row.type) ? <Gift color={theme.pinkText} size={16} accessibilityElementsHidden importantForAccessibility="no" /> : null}
+                  <T style={{ fontFamily: inter.semibold, flexShrink: 1 }}>{activityLabel(row)}</T>
+                </View>
                 <T kind="small" muted>
                   {new Date(row.created_at).toLocaleString()}
                 </T>

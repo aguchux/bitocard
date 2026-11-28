@@ -21,8 +21,6 @@ const transactionTypes = [
   'platform_fee',
   'platform_fee_refund',
   'adjustment',
-  'allowance_granted',
-  'allowance_revoked',
   'conversion',
 ] as const;
 
@@ -36,18 +34,6 @@ const ratePpb = int('The rate in parts per billion of the base: 1 is 0.0000001%,
 const ratePercent = str('The same rate as an exact percentage, for example `0.25`.', { pattern: '^\\d+(\\.\\d+)?$' });
 
 // ---- Wallet
-
-const startupAllowance = shape(
-  {
-    currency: constant('USD'),
-    granted: int('The allowance granted, in US cents (50000 = US$500).'),
-    remaining: int('What is left, in US cents.'),
-    status: oneOf('`active` while some remains, `used` once spent, `revoked` when BitoCard took back what remained.', ['active', 'used', 'revoked']),
-    granted_at: time('When it was granted.'),
-    revoked_at: nullableTime('When it was revoked, if it was.'),
-  },
-  'The one-time startup allowance. It pays only the wholesale cost of customer-paid orders and is never cash: it is not part of `available` and cannot be withdrawn.',
-);
 
 const Wallet = objectSchema(
   'Wallet',
@@ -67,7 +53,6 @@ const Wallet = objectSchema(
     ),
     payouts_in_progress: money('Withdrawals on their way to your bank'),
     minimum_withdrawal: nullableInt('The smallest withdrawal allowed in your country, in minor units. Null on the US dollar wallet: withdrawals are from the country wallet.'),
-    startup_allowance: nullable(startupAllowance),
     wallets: array(
       shape(
         {
@@ -106,15 +91,14 @@ const WalletTransaction = objectSchema(
     object: constant('wallet_transaction'),
     id: uuid('Transaction ID (a ledger entry).'),
     type: oneOf(
-      'What happened: `top_up` (checkout payment), `deposit` (bank transfer into your reserved account), `hold` (wholesale cost held for an order, a domain or a fee), `hold_release` (a hold returned), `hold_capture` (a hold taken: order delivered or plan paid), `earnings` (sale profit, on hold), `earnings_release` (profit became withdrawable), `payout` (withdrawal set aside or paid), `payout_reversal` (failed withdrawal returned), `order_refund`, `platform_fee`, `platform_fee_refund`, `adjustment` (a correction by BitoCard), `allowance_granted` or `allowance_revoked` (the startup allowance).',
+      'What happened: `top_up` (checkout payment), `deposit` (bank transfer into your reserved account), `hold` (wholesale cost held for an order, a domain or a fee), `hold_release` (a hold returned), `hold_capture` (a hold taken: order delivered or plan paid), `earnings` (sale profit, on hold), `earnings_release` (profit became withdrawable), `payout` (withdrawal set aside or paid), `payout_reversal` (failed withdrawal returned), `order_refund`, `platform_fee`, `platform_fee_refund`, or `adjustment` (a correction by BitoCard).',
       transactionTypes,
     ),
     description: str('A plain description, for example `Wallet top-up` or `Order delivered: MTN Nigeria airtime`.'),
-    currency: nullableStr('Currency of the changes below; `USD` for startup allowance entries. Null only if the entry touched none of your balances.'),
+    currency: nullableStr('Currency of the changes below. Null only if the entry touched none of your balances.'),
     amount: money('Change to `available` (negative when money left it)'),
     reserved_change: money('Change to `reserved`'),
     earnings_on_hold_change: money('Change to earnings on hold'),
-    allowance_change: int('Change to the startup allowance, in US cents. Never part of `amount`.'),
     fee: {
       ...shape(
         {
@@ -376,7 +360,6 @@ const wallet = {
   earnings: { withdrawable: 2_300_000, on_hold: 415_000, next_release_at: '2026-10-21T09:15:04.870Z' },
   payouts_in_progress: 0,
   minimum_withdrawal: 1_500_000,
-  startup_allowance: { currency: 'USD', granted: 50_000, remaining: 41_250, status: 'active', granted_at: '2026-10-01T12:00:00.000Z', revoked_at: null },
   wallets: [
     { currency: 'NGN', primary: true, available: 12_450_000, reserved: 97_000 },
     { currency: 'USD', primary: false, available: 2_500, reserved: 0 },
@@ -399,7 +382,6 @@ const transaction = (overrides: Record<string, unknown>) => ({
   amount: 0,
   reserved_change: 0,
   earnings_on_hold_change: 0,
-  allowance_change: 0,
   fee: null,
   conversion: null,
   ...overrides,

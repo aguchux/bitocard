@@ -33,7 +33,7 @@ export function TestAccount({ reseller, operator, latestCheck }: { reseller: Res
           }
         >
           {test.marked_by ? `${test.marked_by.name} marked` : "An admin marked"} this a test account on {formatDate(test.marked_at)}
-          {test.reason ? `: “${test.reason}”.` : "."} It can be activated without the identity check, but never withdraws money, gets the startup allowance or a bank account number
+          {test.reason ? `: “${test.reason}”.` : "."} It can be activated without the identity check, but never withdraws money or gets a bank account number
           {verified ? "." : " until the owner passes the check."}
         </Notice>
       ) : !verified && reseller.status !== "active" ? (
@@ -57,7 +57,7 @@ export function TestAccount({ reseller, operator, latestCheck }: { reseller: Res
         open={open === "mark"}
         onClose={() => setOpen(null)}
         title={`Mark ${reseller.name} as a test account?`}
-        description="Only for BitoCard's own and partners' testing accounts: every real reseller passes the identity check before going live. A test account can be activated without it (live orders, top-ups and live API keys) but never withdraws money, gets the startup allowance or a bank account number. Your reason is kept in the audit log."
+        description="Only for BitoCard's own and partners' testing accounts: every real reseller passes the identity check before going live. A test account can be activated without it (live orders, top-ups and live API keys) but never withdraws money or gets a bank account number. Your reason is kept in the audit log."
         confirmLabel="Mark as test account"
         onConfirm={reason => mark({ id: reseller.id, reason, activate: reseller.status === "pending" && activateNow }).unwrap()}
       >

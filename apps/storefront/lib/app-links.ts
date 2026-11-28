@@ -30,6 +30,7 @@ export const appLinkPaths = [
   "/p/pay_tv*",
   "/p/software*",
   "/p/vpn*",
+  "/r/*", // a referral link: the app keeps the code for sign-up
 ] as const;
 
 const list = (value: string | undefined) => (value ?? "").split(",").map(item => item.trim()).filter(Boolean);

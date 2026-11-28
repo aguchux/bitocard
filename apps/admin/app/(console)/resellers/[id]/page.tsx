@@ -29,7 +29,6 @@ import { ResellerEmailsCard } from "@/components/reseller-emails";
 import { ResellerSwitchesCard } from "@/components/reseller-switches";
 import { CancelCheck, cancellable } from "@/components/verification-list";
 import { ResellerWalletsCard } from "@/components/reseller-wallets";
-import { StartupAllowanceCard } from "@/components/startup-allowance";
 import { StoreLimit } from "@/components/store-limit";
 import { TestAccount } from "@/components/test-account";
 import {
@@ -235,7 +234,6 @@ export default function ResellerPage() {
           </div>
 
           {reseller.country ? <ResellerWalletsCard resellerId={reseller.id} resellerName={reseller.name} /> : null}
-          <StartupAllowanceCard resellerId={reseller.id} verified={Boolean(reseller.verified_at)} switchedOn={Boolean(reseller.features.startup_allowance)} />
 
           <ResellerSwitchesCard resellerId={reseller.id} features={reseller.features} />
 

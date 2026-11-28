@@ -3,27 +3,29 @@ import { FileText, LogOut, Store } from "lucide-react";
 import { legalDocuments } from "@bitocard/ui/legal";
 import { appUrl } from "@bitocard/ui/site";
 import { AccountList, AccountRow } from "@/components/app/account-menu";
-import { accountSections } from "@/components/app/account-sections";
+import { accountSectionsFor } from "@/components/app/account-sections";
 import { ProfileCard } from "@/components/app/profile-card";
 import { signOut } from "@/lib/account-actions";
 import { currentCustomer } from "@/lib/customer";
+import { onResellerStore } from "@/lib/store";
 
 export const metadata: Metadata = { title: "Account" };
 
 /**
- * The Account tab: who the customer is, then a menu of its screens (Profile, Security, Identity check, and Referrals
- * and Notifications marked Soon), each its own route with the pills on top; then the full store, the legal documents
+ * The Account tab: who the customer is, then a menu of its screens (Profile, Security, Identity check, Help, Referrals
+ * on bitocard.com only, and Notifications), each its own route with the pills on top; then the full store, the legal documents
  * and signing out.
  */
 export default async function ProfilePage() {
-  const customer = (await currentCustomer())!;
+  const [customer, reseller] = await Promise.all([currentCustomer(), onResellerStore()]);
+  if (!customer) return null;
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <h1 className="sr-only">Account</h1>
       <ProfileCard name={customer.name} email={customer.email} />
 
       <AccountList label="Settings">
-        {accountSections.map(section => {
+        {accountSectionsFor(!reseller).map(section => {
           // An older account still has to choose its country (its wallet waits for it).
           const choose = section.key === "profile" && !customer.country;
           return <AccountRow key={section.key} href={choose ? `${section.href}#country` : section.href} icon={section.icon} label={section.label} note={choose ? "Choose your country to use your wallet" : section.note} soon={section.soon} attention={choose} />;

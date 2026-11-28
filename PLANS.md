@@ -445,18 +445,8 @@ Questions to ask each supplier are listed per category in `AGENTS.md`.
 
 ### Promotions
 
-- **$500 startup allowance.** **Decided**
-  - One-time: it covers the wholesale cost of customer-paid orders and does not refill. Once used up, the reseller funds their wallet normally.
-  - Cannot be spent directly, withdrawn, transferred or paid out.
-  - Customers must pay through BitoCard's channels; on settlement BitoCard takes its wholesale cost, the reseller's profit goes to their wallet, and the customer gets the product.
-  - Admins can stop or re-enable the programme and revoke a reseller's remaining allowance mid-use.
-  - Granted only after Didit verification. The ledger tracks both the lifetime amount used and the outstanding exposure (allowance used on orders whose customer payment has not yet settled), so recovery is auditable.
-  - Eligibility is set **per country** and gated by admins. **Decided** Expiry and accounting treatment: confirm with the accountant.
-  - **Built:** granted once (US$500, its own restricted ledger account against the promotions expense) when a verified reseller has the switch on, or by a finance admin; finance can revoke what remains; shown in the SHQ wallet. Spending it on customer-paid orders arrives with hosted checkout (M10), together with the outstanding-exposure tracking.
-- **$1 customer welcome bonus.** **Decided**
-  - In the MVP, off by default, enabled by an admin per reseller (never globally).
-  - Once per customer, for eligible digital purchases during the promotional period, with expiry and anti-abuse limits.
-  - Funded 100% by BitoCard as a marketing expense, recorded separately from the startup allowance.
+- **Reseller startup allowance and welcome bonus: retired** (28 November 2026, the owner's decision). Their switches, service, routes and screens are gone; the `reseller_allowance` ledger kind stays for its entries.
+- **BitoCard customers' promotions** (28 November 2026, built; bitocard.com and the app only, each gated by admins on Storefront > Promotions, optionally per market): a flat **welcome bonus** in US dollars when the email is confirmed, set apart for web and app sign-ups, once per email; a **top-up bonus**, a share of each top-up between a start and an end time, capped per top-up; and a **referral bonus**, a fixed amount to the inviter when the invited customer confirms their email, within daily and lifetime limits, with each customer's link (`bitocard.com/r/<code>`) shared from the app's Home and the account's Referrals, and links opened and sign-ups tracked by web and app. All are store credit in the customer's wallet: spent on products, never withdrawn.
 - Launch incentives go live only after settlement, recovery and anti-abuse controls are tested. **Decided**
 
 ### Plans and fees

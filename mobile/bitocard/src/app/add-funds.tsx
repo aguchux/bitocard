@@ -8,9 +8,11 @@ import { SkeletonList } from '@/components/skeleton';
 import { PaymentMethodOption } from '@/components/payment-method';
 import { Button, Card, Field, Notice, Page, T } from '@/components/ui';
 import { api, ApiError } from '@/lib/api';
+import { useAccount } from '@/lib/account';
 import { useMoneyKey } from '@/lib/biometrics';
 import { siteUrl } from '@/lib/config';
 import { formatMoney, toMinor } from '@/lib/money';
+import { type Promotions, topUpBonusText } from '@/lib/referrals';
 import type { TopUp, Wallet } from '@/lib/types';
 
 /**
@@ -21,6 +23,15 @@ export default function AddFunds() {
   const queries = useQueryClient();
   const params = useLocalSearchParams<{ currency?: string }>();
   const wallet = useQuery({ queryKey: ['wallet', params.currency ?? 'primary'], queryFn: () => api<Wallet>(`/v1/store/wallet${params.currency ? `?currency=${params.currency}` : ''}`) });
+  const { customer } = useAccount();
+  // The top-up bonus, while it runs in the customer's market.
+  const promotions = useQuery({
+    queryKey: ['promotions', customer?.country],
+    enabled: Boolean(customer?.country),
+    queryFn: () => api<Promotions>(`/v1/store/promotions?country=${customer!.country}`),
+    staleTime: 10 * 60_000,
+  });
+  const bonus = topUpBonusText(promotions.data?.top_up ?? null, cents => formatMoney(cents, 'USD'));
   const [amount, setAmount] = useState('');
   const [method, setMethod] = useState<string | null>(null);
   const [topUpId, setTopUpId] = useState<string | null>(null);
@@ -94,6 +105,7 @@ export default function AddFunds() {
       <T kind="title" accessibilityRole="header">
         Add funds
       </T>
+      {bonus ? <Notice tone="good">{bonus}</Notice> : null}
       <Field label={`Amount (${currency})`} value={amount} onChangeText={setAmount} keyboardType="decimal-pad" placeholder="5,000" />
       {wallet.data ? (
         wallet.data.top_up_methods.length ? (

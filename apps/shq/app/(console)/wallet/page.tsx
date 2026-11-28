@@ -3,7 +3,7 @@
 import { Suspense, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowDownToLine, ArrowLeftRight, Banknote, CircleDollarSign, Clock, CreditCard, Gift, Hourglass, Lock, Plus, Send, Wallet as WalletIcon } from "lucide-react";
+import { ArrowDownToLine, ArrowLeftRight, Banknote, CircleDollarSign, Clock, CreditCard, Hourglass, Lock, Plus, Send, Wallet as WalletIcon } from "lucide-react";
 import { Button, Card, CardHeader, cn, DataTable, ErrorState, errorMessage, formatDateTime, formatMoney, formatRelative, humanise, LoadMore, Notice, PageHeader, RefreshFailed, StatCard, StatusBadge } from "@bitocard/admin-ui";
 import { type Chargeback, type WalletTransaction, useWalletChargebacksQuery, useWalletQuery, useWalletTransactionsInfiniteQuery } from "@bitocard/api-client/reseller";
 import { ShqShell } from "@/components/shq-shell";
@@ -267,26 +267,6 @@ function Wallets() {
             </Card>
           ) : null}
 
-          {data?.startup_allowance ? (
-            <Card className="flex flex-wrap items-center gap-4 p-5 sm:p-6">
-              <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-600">
-                <Gift className="size-5" aria-hidden />
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold text-ink">
-                  Startup allowance:{" "}
-                  {data.startup_allowance.status === "revoked"
-                    ? "ended"
-                    : `${formatMoney(data.startup_allowance.remaining, "USD")} of ${formatMoney(data.startup_allowance.granted, "USD")} left`}
-                </p>
-                <p className="text-xs text-muted">
-                  Pays BitoCard&apos;s wholesale cost on orders your customers pay through BitoCard checkout. It is not cash: it cannot be spent directly, withdrawn or transferred, and it does not refill.
-                </p>
-              </div>
-              <StatusBadge status={data.startup_allowance.status} />
-            </Card>
-          ) : null}
-
           <Card>
             <CardHeader title="Transactions" description={`Every change to your ${currency ? walletName(currency) : "wallet"}, newest first.`} className="pb-4" />
             <DataTable<WalletTransaction>
@@ -315,16 +295,7 @@ function Wallets() {
                   key: "amount",
                   header: "Available",
                   align: "right",
-                  cell: row =>
-                    row.allowance_change ? (
-                      // Startup allowance entries change the allowance (US dollars), never the money available.
-                      <span className="inline-flex flex-col items-end">
-                        <Change amount={row.allowance_change} currency="USD" />
-                        <span className="text-xs text-muted">Startup allowance</span>
-                      </span>
-                    ) : (
-                      <Change amount={row.amount} currency={row.currency ?? currency} />
-                    ),
+                  cell: row => <Change amount={row.amount} currency={row.currency ?? currency} />,
                 },
                 { key: "reserved", header: "Reserved", align: "right", cell: row => <Change amount={row.reserved_change} currency={row.currency ?? currency} />, hideOnMobile: true },
                 { key: "held", header: "On hold", align: "right", cell: row => <Change amount={row.earnings_on_hold_change} currency={row.currency ?? currency} />, hideOnMobile: true },

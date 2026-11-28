@@ -49,6 +49,7 @@ import { DisputesModule } from './disputes/disputes.module.js';
 import { CryptoModule } from './crypto/crypto.module.js';
 import { AfrippaModule } from './afrippa/afrippa.module.js';
 import { SpinsModule } from './spins/spins.module.js';
+import { PromotionsModule } from './promotions/promotions.controller.js';
 import { GiftCardSalesModule } from './gift-card-sales/gift-card-sales.controller.js';
 import { AirtimeModule } from './airtime/airtime.controller.js';
 import { BankDepositsModule } from './bank-deposits/bank-deposits.controller.js';
@@ -129,6 +130,7 @@ export class AppModule {
         CryptoModule,
         AfrippaModule,
         SpinsModule,
+        PromotionsModule,
         GiftCardSalesModule,
         AirtimeModule,
         BankDepositsModule,

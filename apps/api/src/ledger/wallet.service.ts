@@ -5,7 +5,6 @@ import { ApiError } from '../common/errors/api-error.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { type AccountKind, type Hold, type JournalEntry, type LedgerAccount, type LedgerMode, type LedgerPosting, Prisma } from '../generated/prisma/client.js';
 import { FxService } from '../fx/fx.service.js';
-import { allowanceStatus } from './allowance.service.js';
 import { type AccountRef, insufficientFunds, LedgerService } from './ledger.service.js';
 import { minor } from './mode.js';
 
@@ -32,8 +31,7 @@ export const currencyNotHeld = (currency: string) =>
 export function presentEntry(entry: EntryWithPostings, resellerId: string, inCurrency?: string) {
   const mine = entry.postings.filter(p => p.account.resellerId === resellerId);
   const currency = inCurrency ?? mine.find(p => spendable.has(p.account.kind))?.account.currency ?? mine[0]?.account.currency ?? null;
-  // The startup allowance is in US dollars whatever the wallet: always reported (as `allowance_change`).
-  const own = mine.filter(p => p.account.currency === currency || p.account.kind === 'reseller_allowance');
+  const own = mine.filter(p => p.account.currency === currency);
   // Reseller accounts grow with credits (negative postings), so the change to a balance is minus the posting.
   const change = (kinds: (kind: AccountKind) => boolean) => own.filter(p => kinds(p.account.kind)).reduce((sum, p) => sum - p.amountMinor, 0n);
   return {
@@ -48,8 +46,6 @@ export function presentEntry(entry: EntryWithPostings, resellerId: string, inCur
     reserved_change: minor(change(kind => kind === 'reseller_reserved')),
     /** Change to earnings still inside the payout hold. */
     earnings_on_hold_change: minor(change(kind => kind === 'reseller_earnings_held')),
-    /** Change to the startup allowance (US dollars, cents); never part of `amount`. */
-    allowance_change: minor(change(kind => kind === 'reseller_allowance')),
     /** For BitoCard fees (`platform_fee`, `platform_fee_refund`, and the hold returned before a fee): the fee and what it was on. */
     fee: feeLink(entry),
     /** A conversion between the wallets: what left one and arrived in the other. */
@@ -123,8 +119,6 @@ export class WalletService {
       payouts_in_progress: minor(balance('reseller_payouts_pending')),
       /** Withdrawals are from the country wallet only (null on the US dollar wallet). */
       minimum_withdrawal: currency === local ? minor(country.minWithdrawalMinor) : null,
-      /** The startup allowance (live only; null if never granted). Not cash: never part of `available`. */
-      startup_allowance: mode === 'live' ? await allowanceStatus(this.prisma, resellerId) : null,
       /** Every wallet the reseller holds: their country's currency first, then US dollars. */
       wallets: walletCurrencies(local).map(code => ({
         currency: code,

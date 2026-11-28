@@ -1,5 +1,4 @@
 import { Encryption } from '../common/encryption.js';
-import { AllowanceService } from '../ledger/allowance.service.js';
 import { randomUUID } from 'node:crypto';
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service.js';
@@ -134,7 +133,6 @@ export class IdentityService {
     private readonly events: EventsService,
     private readonly audit: AuditService,
     private readonly email: EmailService,
-    private readonly allowance: AllowanceService,
     private readonly inbox: InboxService,
     private readonly verify: VerifyLinks,
   ) {
@@ -597,7 +595,6 @@ export class IdentityService {
     });
     if (!changed) return;
     this.events.committed();
-    if (ownerDocument && status === 'approved') await this.allowance.grantIfEligible(record.resellerId).catch(error => this.logger.error({ err: error }, 'Could not grant the startup allowance'));
     if (actorId !== null || record.subject === 'reseller') {
       await this.audit.record({ actorId, action: `verification.${status}`, targetType: 'reseller', targetId: record.resellerId, before: { verification_id: record.id, status: record.status }, after: { status, reason } });
     }

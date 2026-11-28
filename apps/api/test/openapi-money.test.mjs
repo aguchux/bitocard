@@ -62,7 +62,7 @@ describe('sandbox wallet money', () => {
     const list = await expect(browser, 'GET', '/v1/wallet/top-ups', 'GET /v1/wallet/top-ups', 200, undefined, sandbox);
     assert.deepEqual(list.data.map(item => item.source).sort(), ['bank_transfer', 'checkout', 'checkout', 'checkout']);
     const wallet = await expect(browser, 'GET', '/v1/wallet', 'GET /v1/wallet', 200, undefined, sandbox);
-    assert.deepEqual([wallet.available, wallet.startup_allowance], [570_000, null]);
+    assert.equal(wallet.available, 570_000);
     const transactions = await expect(browser, 'GET', '/v1/wallet/transactions', 'GET /v1/wallet/transactions', 200, undefined, sandbox);
     assert.deepEqual(transactions.data.map(item => item.type).sort(), ['deposit', 'top_up']);
   });

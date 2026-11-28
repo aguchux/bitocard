@@ -42,7 +42,7 @@ describe('legal documents', () => {
 
   test("every cookie BitoCard's sites set is in the cookie notice", () => {
     const cookies = readFileSync(new URL('app/(site)/documents/cookies/page.tsx', legals), 'utf8');
-    for (const name of ['bc_market', 'bc_customer', 'bc_signed_in', 'bc_public_spin', 'bc_access', 'bc_chat', 'bc_kyc', 'bc_session', 'bc_admin_session', 'bc_install', 'bc_install_visit']) assert.match(cookies, new RegExp(`<strong>${name}</strong>`), name);
+    for (const name of ['bc_market', 'bc_customer', 'bc_signed_in', 'bc_public_spin', 'bc_ref', 'bc_access', 'bc_chat', 'bc_kyc', 'bc_session', 'bc_admin_session', 'bc_install', 'bc_install_visit']) assert.match(cookies, new RegExp(`<strong>${name}</strong>`), name);
   });
 
   test("BitoCard Shop and B2B reselling have left BitoCard's documents (Udozo publishes its own)", () => {

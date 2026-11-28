@@ -21,7 +21,7 @@ describe('settings chain', () => {
     assert.equal(status, 200);
     assert.deepEqual(json.options.gift_card_payout, { value: 'wallet', allowed: ['wallet', 'bank'], source: 'country_default' });
     assert.equal(json.options.fixed_price_earning, undefined, 'discount products always sell at face value at most');
-    assert.deepEqual(json.features, { startup_allowance: false, welcome_bonus: false, reserved_accounts: false, custom_domains: false, own_integrations: false, own_payment_gateways: false, customer_app_bottom_bar_desktop: false, customer_wallets: true, customer_foreign_wallets: false, spin_rewards: false, store_template_all_in_one: true, store_template_topups: true, store_template_gift_cards: true, store_template_single_product: true, store_template_vpn_shop: true, store_template_rdp_shop: true, reseller_two_step: false, shq_install_prompt: false, shq_store_guide: true, storefront_install_prompt: false, gift_card_selling: false, reseller_gift_card_buyback: false, reseller_airtime_exchange: false, airtime_exchange: false, bank_deposits: false }, 'customer wallets and store templates are on unless switched off; crypto switches (kept for Afrippa) and the Shop switches (now Udozo) are never shown');
+    assert.deepEqual(json.features, { reserved_accounts: false, custom_domains: false, own_integrations: false, own_payment_gateways: false, customer_app_bottom_bar_desktop: false, customer_wallets: true, customer_foreign_wallets: false, spin_rewards: false, store_template_all_in_one: true, store_template_topups: true, store_template_gift_cards: true, store_template_single_product: true, store_template_vpn_shop: true, store_template_rdp_shop: true, reseller_two_step: false, shq_install_prompt: false, shq_store_guide: true, storefront_install_prompt: false, gift_card_selling: false, reseller_gift_card_buyback: false, reseller_airtime_exchange: false, airtime_exchange: false, bank_deposits: false }, 'customer wallets and store templates are on unless switched off; crypto switches (kept for Afrippa) and the Shop switches (now Udozo) are never shown');
   });
 
   test('a reseller can choose only what their country allows', async () => {
@@ -75,43 +75,31 @@ describe('feature switches', () => {
     const ng = await resellerClient(server, { country: 'NG' });
     const ng2 = await resellerClient(server, { country: 'NG' });
     const gh = await resellerClient(server, { country: 'GH' });
-    const features = async who => (await who.browser.get('/v1/settings')).json.features.startup_allowance;
+    const features = async who => (await who.browser.get('/v1/settings')).json.features.reserved_accounts;
 
-    assert.equal((await admin.put('/v1/admin/switches/startup_allowance', { enabled: true })).status, 200);
+    assert.equal((await admin.put('/v1/admin/switches/reserved_accounts', { enabled: true })).status, 200);
     assert.deepEqual([await features(ng), await features(gh)], [true, true], 'global on');
 
-    await admin.put('/v1/admin/switches/startup_allowance', { country_code: 'GH', enabled: false });
+    await admin.put('/v1/admin/switches/reserved_accounts', { country_code: 'GH', enabled: false });
     assert.deepEqual([await features(ng), await features(gh)], [true, false], 'Ghana off');
 
-    await admin.put('/v1/admin/switches/startup_allowance', { reseller_id: ng2.resellerId, enabled: false });
+    await admin.put('/v1/admin/switches/reserved_accounts', { reseller_id: ng2.resellerId, enabled: false });
     assert.deepEqual([await features(ng), await features(ng2)], [true, false], 'one reseller revoked');
 
-    await admin.put('/v1/admin/switches/startup_allowance', { reseller_id: ng2.resellerId, enabled: null });
+    await admin.put('/v1/admin/switches/reserved_accounts', { reseller_id: ng2.resellerId, enabled: null });
     assert.equal(await features(ng2), true, 'clearing the reseller switch falls back to the global one');
 
-    await admin.put('/v1/admin/switches/startup_allowance', { enabled: null });
-    await admin.put('/v1/admin/switches/startup_allowance', { country_code: 'GH', enabled: null });
-  });
-
-  test('the welcome bonus can only be switched on per reseller, never globally', async () => {
-    const global = await admin.put('/v1/admin/switches/welcome_bonus', { enabled: true });
-    assert.deepEqual([global.status, global.json.error.code], [400, 'scope_not_allowed']);
-    const country = await admin.put('/v1/admin/switches/welcome_bonus', { country_code: 'NG', enabled: true });
-    assert.equal(country.json.error.code, 'scope_not_allowed');
-
-    const { browser, resellerId } = await resellerClient(server);
-    assert.equal((await admin.put('/v1/admin/switches/welcome_bonus', { reseller_id: resellerId, enabled: true })).status, 200);
-    assert.equal((await browser.get('/v1/settings')).json.features.welcome_bonus, true);
+    await admin.put('/v1/admin/switches/reserved_accounts', { enabled: null });
+    await admin.put('/v1/admin/switches/reserved_accounts', { country_code: 'GH', enabled: null });
   });
 
   test('switches are listed, and bad scopes or keys are refused', async () => {
-    const both = await admin.put('/v1/admin/switches/startup_allowance', { country_code: 'NG', reseller_id: '00000000-0000-4000-8000-000000000000', enabled: true });
+    const both = await admin.put('/v1/admin/switches/reserved_accounts', { country_code: 'NG', reseller_id: '00000000-0000-4000-8000-000000000000', enabled: true });
     assert.equal(both.status, 400);
     assert.equal((await admin.put('/v1/admin/switches/nonsense', { enabled: true })).status, 404);
-    assert.equal((await admin.put('/v1/admin/switches/startup_allowance', { country_code: 'ZZ', enabled: true })).status, 404);
+    assert.equal((await admin.put('/v1/admin/switches/reserved_accounts', { country_code: 'ZZ', enabled: true })).status, 404);
     const listed = await admin.get('/v1/admin/switches');
-    assert.ok(listed.json.definitions.startup_allowance);
-    assert.ok(listed.json.data.some(s => s.key === 'welcome_bonus' && s.scope === 'reseller'));
+    assert.ok(listed.json.definitions.reserved_accounts);
     // Crypto's switches are Afrippa's: never listed in BitoCard, even once set, and never set by BitoCard's admins.
     for (const key of ['crypto_wallets', 'p2p_trading', 'crypto_global', 'store_template_crypto_desk']) {
       const refused = await admin.put(`/v1/admin/switches/${key}`, { enabled: true });
@@ -127,6 +115,6 @@ describe('feature switches', () => {
 
   test('support admins cannot change switches', async () => {
     const support = await adminClient(server, ['support']);
-    assert.equal((await support.put('/v1/admin/switches/startup_allowance', { enabled: true })).status, 403);
+    assert.equal((await support.put('/v1/admin/switches/reserved_accounts', { enabled: true })).status, 403);
   });
 });

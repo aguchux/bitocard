@@ -104,8 +104,6 @@ export const notificationTypes = {
   'verification.updated': { realm: 'reseller', roles: [], severity: 'info', label: 'Identity check updated' },
   'kyc.customer_submitted': { realm: 'reseller', roles: ['admin'], severity: 'info', label: 'Customer identity check to review' },
   'team.member_joined': { realm: 'reseller', roles: ['admin'], severity: 'info', label: 'Team member joined' },
-  'startup_allowance.granted': { realm: 'reseller', roles: ['finance'], severity: 'success', label: 'Startup allowance granted' },
-  'startup_allowance.revoked': { realm: 'reseller', roles: ['finance'], severity: 'warning', label: 'Startup allowance revoked' },
   'fee.refunded': { realm: 'reseller', roles: ['finance'], severity: 'info', label: 'BitoCard fee refunded' },
 
   // Personal (security) ----------------------------------------------------------------------------------------------
@@ -179,6 +177,7 @@ export const notificationTypes = {
   'customer.support.chat_replied': { realm: 'customer', severity: 'info', label: 'Reply in chat', push: true },
   'customer.order.refunded': { realm: 'customer', severity: 'info', label: 'Order refunded', push: true },
   'customer.wallet.credited': { realm: 'customer', severity: 'success', label: 'Money added to your wallet', push: true },
+  'customer.promotion.credited': { realm: 'customer', severity: 'success', label: 'Bonuses added to your wallet', push: true },
   'customer.wallet.bank_deposit_rejected': { realm: 'customer', severity: 'warning', label: 'Bank deposit not credited', push: true },
   'customer.classifieds.listing_live': { realm: 'customer', severity: 'success', label: 'Your BitoCard Shop ad is live', push: true },
   'customer.classifieds.listing_rejected': { realm: 'customer', severity: 'warning', label: 'Your BitoCard Shop ad needs changes', push: true },

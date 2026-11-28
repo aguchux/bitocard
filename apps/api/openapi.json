@@ -1694,8 +1694,6 @@
                     }
                   },
                   "features": {
-                    "startup_allowance": true,
-                    "welcome_bonus": false,
                     "reserved_accounts": true,
                     "custom_domains": false,
                     "own_integrations": false,
@@ -13835,14 +13833,6 @@
                   },
                   "payouts_in_progress": 0,
                   "minimum_withdrawal": 1500000,
-                  "startup_allowance": {
-                    "currency": "USD",
-                    "granted": 50000,
-                    "remaining": 41250,
-                    "status": "active",
-                    "granted_at": "2026-10-01T12:00:00.000Z",
-                    "revoked_at": null
-                  },
                   "wallets": [
                     {
                       "currency": "NGN",
@@ -14040,7 +14030,6 @@
                       "amount": -3087,
                       "reserved_change": 0,
                       "earnings_on_hold_change": 0,
-                      "allowance_change": 0,
                       "fee": {
                         "id": "e4d3c2b1-a0f9-4e8d-b7c6-a5b4c3d2e1f0",
                         "source": {
@@ -14060,7 +14049,6 @@
                       "amount": -97000,
                       "reserved_change": 97000,
                       "earnings_on_hold_change": 0,
-                      "allowance_change": 0,
                       "fee": null,
                       "conversion": null,
                       "id": "a7f3e2d1-c0b9-4a8f-9e7d-6c5b4a3f2e1d",
@@ -14074,7 +14062,6 @@
                       "amount": 2955000,
                       "reserved_change": 0,
                       "earnings_on_hold_change": 0,
-                      "allowance_change": 0,
                       "fee": null,
                       "conversion": {
                         "from": {
@@ -14098,7 +14085,6 @@
                       "amount": 5000000,
                       "reserved_change": 0,
                       "earnings_on_hold_change": 0,
-                      "allowance_change": 0,
                       "fee": null,
                       "conversion": null,
                       "id": "0e9d8c7b-6a5f-4e4d-8c3b-2a1f0e9d8c7b",
@@ -37595,8 +37581,6 @@
             "type": "object",
             "description": "Features BitoCard has switched on (`true`) or off for your account. Off unless switched on.",
             "required": [
-              "startup_allowance",
-              "welcome_bonus",
               "reserved_accounts",
               "custom_domains",
               "own_integrations",
@@ -37623,14 +37607,6 @@
             ],
             "additionalProperties": false,
             "properties": {
-              "startup_allowance": {
-                "type": "boolean",
-                "description": "The one-time $500 startup allowance."
-              },
-              "welcome_bonus": {
-                "type": "boolean",
-                "description": "The $1 customer welcome bonus; only ever per reseller."
-              },
               "reserved_accounts": {
                 "type": "boolean",
                 "description": "Live reserved bank accounts (top-ups by bank transfer), on top of the country offering them. In Nigeria the owner also needs a verified BVN."
@@ -37681,7 +37657,7 @@
               },
               "spin_rewards": {
                 "type": "boolean",
-                "description": "Spin and win: each store customer (one per person across every store) wins $1 over 50 to 100 spins, a few a day, paid by BitoCard into their spin rewards and moved into their store wallet in US dollars or their own currency. Off until the promotion's terms are cleared."
+                "description": "Spin and win: each store customer (one per person across every store) wins $1 in all, a random amount each spin and a few spins a day (admins may reset those who reached it), paid by BitoCard into their spin rewards and moved into their store wallet in US dollars or their own currency. Off until the promotion's terms are cleared."
               },
               "store_template_all_in_one": {
                 "type": "boolean",
@@ -39216,7 +39192,6 @@
           "earnings",
           "payouts_in_progress",
           "minimum_withdrawal",
-          "startup_allowance",
           "wallets"
         ],
         "additionalProperties": false,
@@ -39284,63 +39259,6 @@
               "null"
             ],
             "description": "The smallest withdrawal allowed in your country, in minor units. Null on the US dollar wallet: withdrawals are from the country wallet."
-          },
-          "startup_allowance": {
-            "anyOf": [
-              {
-                "type": "object",
-                "description": "The one-time startup allowance. It pays only the wholesale cost of customer-paid orders and is never cash: it is not part of `available` and cannot be withdrawn.",
-                "required": [
-                  "currency",
-                  "granted",
-                  "remaining",
-                  "status",
-                  "granted_at",
-                  "revoked_at"
-                ],
-                "additionalProperties": false,
-                "properties": {
-                  "currency": {
-                    "type": "string",
-                    "description": "Always `USD`.",
-                    "const": "USD"
-                  },
-                  "granted": {
-                    "type": "integer",
-                    "description": "The allowance granted, in US cents (50000 = US$500)."
-                  },
-                  "remaining": {
-                    "type": "integer",
-                    "description": "What is left, in US cents."
-                  },
-                  "status": {
-                    "type": "string",
-                    "description": "`active` while some remains, `used` once spent, `revoked` when BitoCard took back what remained.",
-                    "enum": [
-                      "active",
-                      "used",
-                      "revoked"
-                    ]
-                  },
-                  "granted_at": {
-                    "type": "string",
-                    "description": "When it was granted.",
-                    "format": "date-time"
-                  },
-                  "revoked_at": {
-                    "type": [
-                      "string",
-                      "null"
-                    ],
-                    "description": "When it was revoked, if it was.",
-                    "format": "date-time"
-                  }
-                }
-              },
-              {
-                "type": "null"
-              }
-            ]
           },
           "wallets": {
             "type": "array",
@@ -39479,7 +39397,6 @@
           "amount",
           "reserved_change",
           "earnings_on_hold_change",
-          "allowance_change",
           "fee",
           "conversion",
           "created_at"
@@ -39498,7 +39415,7 @@
           },
           "type": {
             "type": "string",
-            "description": "What happened: `top_up` (checkout payment), `deposit` (bank transfer into your reserved account), `hold` (wholesale cost held for an order, a domain or a fee), `hold_release` (a hold returned), `hold_capture` (a hold taken: order delivered or plan paid), `earnings` (sale profit, on hold), `earnings_release` (profit became withdrawable), `payout` (withdrawal set aside or paid), `payout_reversal` (failed withdrawal returned), `order_refund`, `platform_fee`, `platform_fee_refund`, `adjustment` (a correction by BitoCard), `allowance_granted` or `allowance_revoked` (the startup allowance).",
+            "description": "What happened: `top_up` (checkout payment), `deposit` (bank transfer into your reserved account), `hold` (wholesale cost held for an order, a domain or a fee), `hold_release` (a hold returned), `hold_capture` (a hold taken: order delivered or plan paid), `earnings` (sale profit, on hold), `earnings_release` (profit became withdrawable), `payout` (withdrawal set aside or paid), `payout_reversal` (failed withdrawal returned), `order_refund`, `platform_fee`, `platform_fee_refund`, or `adjustment` (a correction by BitoCard).",
             "enum": [
               "top_up",
               "deposit",
@@ -39513,8 +39430,6 @@
               "platform_fee",
               "platform_fee_refund",
               "adjustment",
-              "allowance_granted",
-              "allowance_revoked",
               "conversion"
             ]
           },
@@ -39527,7 +39442,7 @@
               "string",
               "null"
             ],
-            "description": "Currency of the changes below; `USD` for startup allowance entries. Null only if the entry touched none of your balances."
+            "description": "Currency of the changes below. Null only if the entry touched none of your balances."
           },
           "amount": {
             "type": "integer",
@@ -39540,10 +39455,6 @@
           "earnings_on_hold_change": {
             "type": "integer",
             "description": "Change to earnings on hold, in minor units of `currency` (for example kobo or cents)."
-          },
-          "allowance_change": {
-            "type": "integer",
-            "description": "Change to the startup allowance, in US cents. Never part of `amount`."
           },
           "fee": {
             "type": [
@@ -45805,8 +45716,6 @@
               "verification.updated",
               "kyc.customer_submitted",
               "team.member_joined",
-              "startup_allowance.granted",
-              "startup_allowance.revoked",
               "fee.refunded",
               "security.password_changed",
               "security.email_changed",
@@ -46018,8 +45927,6 @@
               "verification.updated",
               "kyc.customer_submitted",
               "team.member_joined",
-              "startup_allowance.granted",
-              "startup_allowance.revoked",
               "fee.refunded",
               "security.password_changed",
               "security.email_changed",

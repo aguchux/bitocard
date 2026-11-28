@@ -132,6 +132,7 @@ export function ghanaPhone(phone: string | null | undefined) {
 export class PaymentsService {
   private readonly logger = new Logger('Payments');
   private checkoutListener: CheckoutListener | null = null;
+  private walletFunded: ((event: { sourceId: string; customerId: string; mode: LedgerMode; currency: string; amountMinor: bigint }) => Promise<unknown>) | null = null;
   private ownGateway: OwnGatewayResolver = async () => null;
 
   /** Admin integration settings over the environment, read fresh on every use. */
@@ -160,6 +161,11 @@ export class PaymentsService {
 
   private expired(payment: Payment) {
     return Date.now() - payment.createdAt.getTime() > this.timeoutMs;
+  }
+
+  /** Promotions hear of money added to a customer's wallet (registered once at start-up), for the top-up bonus. */
+  onWalletFunded(listener: NonNullable<PaymentsService['walletFunded']>) {
+    this.walletFunded = listener;
   }
 
   /** The checkout service listens for its payments (registered once at start-up). */
@@ -613,6 +619,7 @@ export class PaymentsService {
       if (credited && checkout) await this.tellCheckout('paid', payment.id);
       if (credited && customerTopUp) {
         await this.customerToppedUp(payment, 'top-up');
+        await this.walletFunded?.({ sourceId: payment.id, customerId: payment.customerId!, mode: payment.mode, currency: payment.currency, amountMinor: payment.amountMinor });
         await this.billDepositFee(payment, result.fee);
       }
       if (credited && payment.purpose === 'wallet_top_up') {
@@ -949,6 +956,7 @@ export class PaymentsService {
       });
       if (account.customerId) {
         await this.customerToppedUp({ id, ...base, mode: account.mode }, 'bank transfer');
+        await this.walletFunded?.({ sourceId: id, customerId: account.customerId, mode: account.mode, currency: account.currency, amountMinor: result.amount });
       } else {
         this.events.committed();
         await this.toppedUp({ id, ...base, mode: account.mode }, 'bank transfer');

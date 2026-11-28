@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { accountSections, activeAccountSection } from "@/components/app/account-sections";
+import { accountSections, accountSectionsFor, activeAccountSection } from "@/components/app/account-sections";
 import { initials } from "@/components/app/profile-card";
 import { activeTab } from "@/components/app/tabs";
 
@@ -10,8 +10,10 @@ describe("account screens", () => {
     expect(accountSections.find(section => section.key === "identity")?.href).toBe("/account/verification");
   });
 
-  test("only what is not built yet is marked Soon", () => {
-    expect(accountSections.filter(section => section.soon).map(section => section.key)).toEqual(["referrals"]);
+  test("nothing is marked Soon any more, and referrals are bitocard.com's only", () => {
+    expect(accountSections.filter(section => section.soon)).toEqual([]);
+    expect(accountSectionsFor(true).map(section => section.key)).toContain("referrals");
+    expect(accountSectionsFor(false).map(section => section.key)).not.toContain("referrals");
   });
 
   test("the current pill follows the path, ignoring queries, fragments and a trailing slash", () => {

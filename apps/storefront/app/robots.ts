@@ -3,6 +3,6 @@ import { siteUrl } from "@bitocard/ui/site";
 
 export default function robots(): MetadataRoute.Robots {
   const origin = siteUrl(3000);
-  // Order pages (`/a/<token>`) are private links: never crawled (each also says noindex).
-  return { rules: { userAgent: "*", allow: "/", disallow: ["/a/"] }, sitemap: new URL("/sitemap.xml", origin).href };
+  // Order pages (`/a/<token>`) are private links and referral links (`/r/<code>`) only redirect: never crawled.
+  return { rules: { userAgent: "*", allow: "/", disallow: ["/a/", "/r/"] }, sitemap: new URL("/sitemap.xml", origin).href };
 }

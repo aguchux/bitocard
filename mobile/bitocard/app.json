@@ -138,6 +138,11 @@
               "scheme": "https",
               "host": "bitocard.com",
               "pathPrefix": "/p/vpn"
+            },
+            {
+              "scheme": "https",
+              "host": "bitocard.com",
+              "pathPrefix": "/r/"
             }
           ],
           "category": [
