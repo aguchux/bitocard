@@ -9,6 +9,12 @@ import { formatCurrency } from './money';
 export { currencyDigits as moneyDigits, currencySymbol, formatCurrency, formatMoneyInput, moneyInputValue, parseMoney } from './money';
 
 export type ProductCategory = 'gift_cards' | 'airtime' | 'data' | 'bills' | 'pay_tv' | 'software' | 'vpn' | 'rdp' | 'mobile_money';
+export type GiftCardCategory = 'online_marketplaces' | 'travel' | 'food_groceries' | 'restaurants_delivery' | 'gaming' | 'gasoline_automotive' | 'transportation' | 'electronics' | 'fashion' | 'privacy_tools' | 'ai' | 'department_stores' | 'multi_brand' | 'entertainment' | 'music_streaming' | 'home_diy' | 'health_beauty' | 'sports_outdoors' | 'gifts_experiences' | 'kids' | 'crypto_payments' | 'app_stores_mobile' | 'books_learning';
+export type GiftCardRedemptionChannel = 'online' | 'in_store' | 'app' | 'phone';
+export const giftCardCategories = ['online_marketplaces', 'travel', 'food_groceries', 'restaurants_delivery', 'gaming', 'gasoline_automotive', 'transportation', 'electronics', 'fashion', 'privacy_tools', 'ai', 'department_stores', 'multi_brand', 'entertainment', 'music_streaming', 'home_diy', 'health_beauty', 'sports_outdoors', 'gifts_experiences', 'kids', 'crypto_payments', 'app_stores_mobile', 'books_learning'] as const satisfies readonly GiftCardCategory[];
+export const giftCardRedemptionChannels = ['online', 'in_store', 'app', 'phone'] as const satisfies readonly GiftCardRedemptionChannel[];
+export type GiftCardFacet = { code: string; name: string; products: number };
+export type GiftCardFacets = { object: 'gift_card_facets'; categories: Array<GiftCardFacet & { code: GiftCardCategory }>; redemption_channels: Array<GiftCardFacet & { code: GiftCardRedemptionChannel }>; ratings: Array<{ minimum: number; products: number }>; unclassified: number };
 
 export const categoryLabels: Record<ProductCategory, string> = {
   gift_cards: 'Gift cards',
@@ -56,6 +62,12 @@ export type StoreProduct = {
   /** The face values in the signed-in customer's currency (asked with `currency`), or null. */
   price: StoreLocalPrice | null;
   description: string | null;
+  gift_card_primary_category: GiftCardCategory | null;
+  gift_card_categories: GiftCardCategory[];
+  gift_card_redemption_channels: GiftCardRedemptionChannel[];
+  gift_card_countries: string[];
+  gift_card_redemption_scope: 'single_country' | 'multiple_countries' | 'global' | 'unknown' | null;
+  rating: { average: number; count: number } | null;
   logo_url: string | null;
   brand: StoreBrand;
 };
@@ -79,6 +91,7 @@ export type StoreProductDetail = StoreProduct & {
 export type StoreCategory = { object: 'store_category'; category: ProductCategory; label: string; group: string | null; icon_url: string | null; image_url: string | null; products: number; on_sale: boolean };
 /** A market BitoCard has set up, or another country with products on sale; `products` may be 0. */
 export type StoreCountry = { code: string; name: string; currency: string; products: number };
+export type ProductCountry = { code: string; name: string };
 /** Every menu group is always listed; `on_sale` is false until one of its categories has products on sale. */
 export type StoreNavigationGroup = { key: string; label: string; on_sale: boolean; categories: StoreCategory[]; brands: StoreBrand[] };
 export type StoreList<T> = { object: 'list'; data: T[]; has_more?: boolean; total?: number };
@@ -534,7 +547,7 @@ export type StoreWalletTopUp = {
 export type StoreWalletTransaction = {
   object: 'wallet_transaction';
   id: string;
-  /** customer_top_up, customer_deposit, wallet_purchase or checkout_refund. */
+  /** customer_top_up, customer_deposit, wallet_purchase, checkout_refund, conversion, spin_exchange, welcome_bonus, top_up_bonus or referral_bonus. */
   type: string;
   description: string;
   /** Positive in, negative out. */
@@ -542,6 +555,8 @@ export type StoreWalletTransaction = {
   currency: string;
   checkout_id: string | null;
   top_up_id: string | null;
+  /** A credited bank deposit, for its receipt. */
+  bank_deposit_id?: string | null;
   created_at: string;
 };
 
@@ -582,7 +597,7 @@ export type StoreTicket = {
   created_at: string;
   updated_at: string;
   resolved_at: string | null;
-  messages: Array<{ id: string; author: 'customer' | 'reseller' | 'bitocard' | 'bot' | 'system'; author_name: string | null; author_avatar_url: string | null; visibility: 'all'; body: string; created_at: string }>;
+  messages: Array<{ id: string; author: 'customer' | 'reseller' | 'bitocard' | 'bot' | 'system'; author_name: string | null; author_avatar_url: string | null; visibility: 'all'; body: string; body_html?: string | null; created_at: string }>;
 };
 
 /** The customer's (or visitor's) live chat with their store. */
@@ -622,6 +637,7 @@ export type StoreCheckout = {
   method: StorePaymentMethod;
   checkout_url: string | null;
   recipient: Record<string, string> | null;
+  gift_card_review: { rating: number; review: string | null; updated_at: string } | null;
   order: {
     id: string;
     status: 'processing' | 'completed' | 'failed' | 'refunded';
@@ -672,133 +688,7 @@ export type StoreVpn = {
   password_changed_at: string | null;
 };
 
-// -- Crypto wallets and P2P ------------------------------------------------------------------------------------------
-
-/**
- * One asset in the customer's crypto wallets. Amounts are decimal strings with every place (`"12.500000"`).
- * `enabled` is false for an asset admins switched off that the customer still holds: it can be withdrawn, not traded
- * or deposited (such assets are listed only while the customer holds some).
- */
-export type StoreCryptoBalance = { object: 'crypto_balance'; asset: string; name: string; decimals: number; enabled: boolean; available: string; locked: string; frozen: string; withdrawing: string; total: string };
-
-/** `GET /v1/afrippa/crypto`: the customer's crypto wallets and what they can do now. */
-export type StoreCryptoWallets = {
-  object: 'crypto_wallets';
-  mode: 'live' | 'test';
-  country: string;
-  currency: string;
-  enabled: boolean;
-  p2p_enabled: boolean;
-  /** The global market (US dollars, across countries) is open to the customer, even where their own market is off. */
-  global_enabled: boolean;
-  /** The crypto declaration (not a US or UK citizen or resident), needed to trade: confirm it with `POST /v1/afrippa/crypto/declaration { version }`. */
-  declaration: { version: string; declared: boolean };
-  verified: boolean;
-  frozen: boolean;
-  assets: StoreCryptoBalance[];
-};
-
-export type StoreCryptoTransaction = {
-  object: 'crypto_transaction';
-  id: string;
-  type: string;
-  balance: 'available' | 'locked' | 'frozen' | 'withdrawing';
-  description: string;
-  asset: string;
-  amount: string;
-  trade_id: string | null;
-  ad_id: string | null;
-  created_at: string;
-};
-
-/** An ad on the P2P market. `side: sell` means its trader sells (you buy); `price` is fiat minor units per whole unit. */
-export type StoreP2pAd = {
-  object: 'p2p_ad';
-  id: string;
-  mode: 'live' | 'test';
-  side: 'buy' | 'sell';
-  asset: string;
-  decimals: number;
-  currency: string;
-  country: string;
-  /** The ad's market: a country code, or `WW` for the global market (US dollars, across countries). */
-  market: string;
-  price: number;
-  available: string;
-  total: string;
-  filled: string;
-  min_fiat: number;
-  max_fiat: number;
-  terms: string | null;
-  status: 'active' | 'paused' | 'completed' | 'cancelled';
-  mine: boolean;
-  /** `merchant`: an Afrippa merchant (approved by Afrippa's team, not suspended). */
-  trader: { nickname: string; trades_30d: number; trades_total: number; merchant?: boolean };
-  created_at: string;
-  updated_at: string;
-};
-
-/**
- * A market the customer may trade in now (`GET /v1/afrippa/p2p/markets`): their own (`home`, local currency and US
- * dollars), the global market (`WW`, US dollars) and other countries taking cross-border trades (their currency only).
- */
-export type StoreP2pMarket = { object: 'p2p_market'; market: string; name: string; currencies: string[]; home: boolean; cross_border: boolean };
-
-/** A network an asset can be deposited on now (`token`: ERC-20, BEP-20, TRC-20; null for the chain's own coin). */
-export type StoreCryptoNetwork = { object: 'crypto_network'; asset: string; chain: string; name: string; token: string | null; confirmations: number };
-
-/** The customer's own deposit address for an asset on a chain. */
-export type StoreCryptoDepositAddress = { object: 'crypto_deposit_address'; mode: 'live' | 'test'; asset: string; chain: string; network: string; address: string; contract: string | null; confirmations: number; watch_until: string };
-
-export type StoreCryptoDeposit = {
-  object: 'crypto_deposit';
-  id: string;
-  asset: string;
-  chain: string;
-  network: string;
-  tx_hash: string;
-  amount: string;
-  status: 'pending' | 'credited' | 'ignored' | 'failed';
-  confirmations: number;
-  confirmations_needed: number | null;
-  created_at: string;
-  credited_at: string | null;
-};
-
-/** `GET /v1/afrippa/crypto/withdrawal-networks`: where an asset can be sent now, with BitoCard's fee and the minimum. */
-export type StoreWithdrawalNetworks = {
-  object: 'crypto_withdrawal_networks';
-  asset: string;
-  daily_limit: string;
-  remaining_today: string;
-  data: Array<{ object: 'crypto_network'; chain: string; name: string; fee: string; minimum: string; confirmations: number }>;
-};
-
-/** A saved withdrawal address: `ready` once its 24-hour wait is over (`usable_from`). */
-export type StoreWithdrawalAddress = { object: 'crypto_withdrawal_address'; id: string; mode: 'live' | 'test'; chain: string; network: string; address: string; label: string; usable_from: string; ready: boolean; created_at: string };
-
-export type StoreWithdrawalPreview = { object: 'crypto_withdrawal_preview'; mode: 'live' | 'test'; asset: string; chain: string; network: string; address: string; amount: string; fee: string; total: string; needs_approval: boolean };
-
-export type StoreCryptoWithdrawal = {
-  object: 'crypto_withdrawal';
-  id: string;
-  /** CW-000123. */
-  number: string;
-  mode: 'live' | 'test';
-  asset: string;
-  chain: string;
-  network: string;
-  address: string;
-  amount: string;
-  fee: string;
-  total: string;
-  status: 'awaiting_code' | 'review' | 'queued' | 'submitting' | 'broadcast' | 'completed' | 'failed' | 'rejected' | 'cancelled';
-  review_reason: string | null;
-  tx_hash: string | null;
-  confirmations: number;
-  created_at: string;
-  completed_at: string | null;
-};
+// -- Payouts to the customer's bank -------------------------------------------------------------------------------
 
 /** `GET /v1/store/cash`: withdrawable money (minor units): what can be paid out now, and what waits for the payout hold. */
 export type StoreP2pCash = { object: 'p2p_cash'; mode: 'live' | 'test'; currency: string; balance: number; held: number; available: number; hold_days: number; minimum: number };
@@ -828,17 +718,6 @@ export type StoreCustomerPayout = {
   created_at: string;
   completed_at: string | null;
 };
-
-export type StoreP2pProfile = { object: 'p2p_profile'; nickname: string; nickname_chosen: boolean; trades_30d: number; trades_total: number };
-
-/** A crypto amount for people: trailing zeros dropped, at least two places for stablecoins ("49.9", "0.0002"). */
-export function formatCrypto(amount: string, asset?: string) {
-  const [whole, fraction = ''] = amount.split('.');
-  let trimmed = fraction.replace(/0+$/, '');
-  if (asset && ['USDT', 'USDC'].includes(asset) && trimmed.length < 2) trimmed = trimmed.padEnd(2, '0');
-  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-  return `${grouped}${trimmed ? `.${trimmed}` : ''}${asset ? ` ${asset}` : ''}`;
-}
 
 // -- Spin and win ---------------------------------------------------------------------------------------------------
 
