@@ -5,12 +5,21 @@ import { test } from 'node:test';
 
 import { depositsPath, depositStatusWords } from '../src/lib/deposits.ts';
 import { canDispute, disputeOpen, disputeStatus } from '../src/lib/disputes.ts';
-import { allPages, cataloguePath, emailsCodes, faceValueOf, recipientField, recipientLines, recipientOf, storeProductPageSize, takesQuantity } from '../src/lib/products.ts';
+import { allPages, cataloguePath, emailsCodes, faceValueOf, nextOffset, recipientField, recipientLines, recipientOf, storeProductPageSize, takesQuantity } from '../src/lib/products.ts';
 
 test('catalogue requests stay within the production page limit', () => {
   assert.equal(storeProductPageSize, 60);
   assert.equal(cataloguePath('gift_cards', 'NG', 'NGN'), '/v1/store/products?category=gift_cards&market=NG&currency=NGN&limit=60&sort=popular');
   assert.equal(cataloguePath('pay_tv', 'GH'), '/v1/store/products?category=pay_tv&market=GH&limit=60&sort=popular');
+});
+
+test('catalogue pages search through the API and continue from what is loaded', () => {
+  assert.equal(cataloguePath('gift_cards', 'NG', 'NGN', { q: ' steam & co ', offset: 60 }), '/v1/store/products?category=gift_cards&market=NG&currency=NGN&q=steam%20%26%20co&limit=60&sort=popular&offset=60');
+  assert.equal(cataloguePath('vpn', 'NG', null, { q: '  ', offset: 0 }), '/v1/store/products?category=vpn&market=NG&limit=60&sort=popular');
+  const page = (n: number) => ({ data: Array.from({ length: n }, (_, i) => i) });
+  assert.equal(nextOffset({ ...page(60), has_more: true }, [page(60), page(60)]), 120);
+  assert.equal(nextOffset({ ...page(22), has_more: false }, [page(60), page(22)]), undefined);
+  assert.equal(nextOffset({ ...page(0), has_more: true }, [page(0)]), undefined, 'an empty page never asks again');
 });
 
 test('allPages reads every page, so a network listed last keeps all its plans', async () => {

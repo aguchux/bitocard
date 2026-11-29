@@ -5,13 +5,13 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { SkeletonTiles } from '@/components/skeleton';
 import { CardArt } from '@/components/brand-tile';
-import { Card, Field, inter, Notice, Page, Segmented, T, useTheme } from '@/components/ui';
+import { Button, Card, Field, inter, Notice, Page, Segmented, T, useTheme } from '@/components/ui';
 import { useAccount } from '@/lib/account';
 import { api } from '@/lib/api';
 import { saleStatusOf } from '@/lib/gift-cards';
 import { formatMoney } from '@/lib/money';
-import { cataloguePath } from '@/lib/products';
-import type { GiftCardSale, Page as List, StoreProduct } from '@/lib/types';
+import type { GiftCardSale } from '@/lib/types';
+import { useCatalogue } from '@/lib/use-catalogue';
 
 /**
  * Gift cards: Buy (the cards on sale, by brand) or Sell (the same cards; each opens what BitoCard pays for it, where it
@@ -29,13 +29,10 @@ export default function GiftCardsTab() {
   const mode = picked && picked.asked === asked ? picked.mode : asked;
   const setMode = (next: 'buy' | 'sell') => setPicked({ asked, mode: next });
   const [words, setWords] = useState('');
-  const products = useQuery({
-    queryKey: ['products', 'gift_cards', country, currency],
-    queryFn: () => api<List<StoreProduct>>(cataloguePath('gift_cards', country, currency)),
-  });
+  // 60 at a time with Show more, and searched by the API across every card (a market has about 1,700).
+  const catalogue = useCatalogue('gift_cards', country, currency, words);
   const sales = useQuery({ queryKey: ['gift-card-sales'], enabled: mode === 'sell', queryFn: () => api<{ data: GiftCardSale[] }>('/v1/store/gift-card-sales') });
-  const query = words.trim().toLowerCase();
-  const shown = (products.data?.data ?? []).filter(product => !query || product.name.toLowerCase().includes(query) || product.brand.name.toLowerCase().includes(query));
+  const shown = catalogue.products;
 
   return (
     <Page header={false}>
@@ -87,9 +84,9 @@ export default function GiftCardsTab() {
         </View>
       ) : null}
 
-      {products.isPending ? <SkeletonTiles count={6} label="Loading gift cards" /> : null}
-      {products.isError ? <Notice tone="bad">The gift cards could not be loaded. Check your connection.</Notice> : null}
-      {products.data && shown.length === 0 ? <T muted>No gift card matches.</T> : null}
+      {catalogue.pending ? <SkeletonTiles count={6} label="Loading gift cards" /> : null}
+      {catalogue.error && !catalogue.loaded ? <Notice tone="bad">The gift cards could not be loaded. Check your connection.</Notice> : null}
+      {catalogue.loaded && shown.length === 0 ? <T muted>No gift card matches.</T> : null}
       <View style={styles.grid}>
         {shown.map(product => (
           <Pressable
@@ -108,6 +105,7 @@ export default function GiftCardsTab() {
           </Pressable>
         ))}
       </View>
+      {catalogue.hasMore ? <Button kind="secondary" label="Show more gift cards" busy={catalogue.loadingMore} onPress={catalogue.more} icon={null} /> : null}
     </Page>
   );
 }

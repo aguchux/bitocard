@@ -21,17 +21,24 @@ export const categoryLabels: Record<string, string> = {
 /** Production accepts at most 60 storefront products per page. Keep every mobile catalogue request on that contract. */
 export const storeProductPageSize = 60;
 
-/** The first storefront page for one category in the customer's market. */
-export function cataloguePath(category: string, market: string, currency?: string | null) {
+/** A storefront page for one category in the customer's market: the first, or from `offset`, matching words `q`. */
+export function cataloguePath(category: string, market: string, currency?: string | null, more: { q?: string; offset?: number } = {}) {
+  const q = more.q?.trim().slice(0, 100);
   const params = [
     `category=${encodeURIComponent(category)}`,
     `market=${encodeURIComponent(market)}`,
     ...(currency ? [`currency=${encodeURIComponent(currency)}`] : []),
+    ...(q ? [`q=${encodeURIComponent(q)}`] : []),
     `limit=${storeProductPageSize}`,
     'sort=popular',
+    ...(more.offset ? [`offset=${more.offset}`] : []),
   ];
   return `/v1/store/products?${params.join('&')}`;
 }
+
+/** The offset of the next page after those loaded, or undefined when the last said there is no more. */
+export const nextOffset = (last: { data: unknown[]; has_more: boolean }, pages: { data: unknown[] }[]) =>
+  last.has_more && last.data.length ? pages.reduce((total, page) => total + page.data.length, 0) : undefined;
 
 /** Pages read at most by `allPages`: 20 × 60 products, far more than any market's airtime or data. */
 export const maxCataloguePages = 20;
