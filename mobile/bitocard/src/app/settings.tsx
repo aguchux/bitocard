@@ -7,9 +7,11 @@ import { StyleSheet, Switch, View } from 'react-native';
 import { fetchAppConfig } from '@/components/update-gate';
 import { Button, Card, Notice, Page, Segmented, T, useTheme } from '@/components/ui';
 import { api, ApiError } from '@/lib/api';
+import { lockChoices, type LockMinutes } from '@/lib/app-lock';
 import { appVersion } from '@/lib/config';
 import { chooseTheme, savedTheme, type ThemeChoice } from '@/lib/preferences';
 import { pushAllowed, registerPush } from '@/lib/push';
+import { chooseLockMinutes, phoneLocked, savedLockMinutes } from '@/lib/transaction-pin';
 import type { NoticePreference } from '@/lib/types';
 
 type List = { object: 'list'; data: NoticePreference[] };
@@ -26,8 +28,11 @@ export default function SettingsScreen() {
   const config = useQuery({ queryKey: ['app-config'], queryFn: fetchAppConfig, staleTime: 60 * 60_000 });
   const [look, setLook] = useState<ThemeChoice>('system');
   const [pushProblem, setPushProblem] = useState<string | null>(null);
+  const [lockAfter, setLockAfter] = useState<LockMinutes>(2);
+  const locked = useQuery({ queryKey: ['phone-locked'], queryFn: phoneLocked });
   useEffect(() => {
     void savedTheme().then(setLook);
+    void savedLockMinutes().then(setLockAfter);
   }, []);
 
   const turnOn = useMutation({
@@ -103,9 +108,26 @@ export default function SettingsScreen() {
       />
 
       <T kind="heading" accessibilityRole="header">
-        Payments
+        Security
       </T>
-      <T muted>Before money leaves your wallet, BitoCard names the amount and asks for Face ID, your fingerprint or your phone’s PIN.</T>
+      <T muted>
+        {locked.data === false
+          ? 'Your phone has no screen lock, so BitoCard asks for your transaction PIN to open it and before money leaves your wallet. Set a screen lock to use Face ID or your fingerprint instead.'
+          : 'BitoCard opens with Face ID, your fingerprint or your phone’s passcode, and asks for them again, naming the amount, before money leaves your wallet.'}
+      </T>
+      <Segmented
+        label="Lock BitoCard after"
+        value={String(lockAfter)}
+        onChange={value => {
+          const minutes = Number(value) as LockMinutes;
+          setLockAfter(minutes);
+          void chooseLockMinutes(minutes);
+        }}
+        options={lockChoices.map(minutes => ({ key: String(minutes), label: `${minutes} min` }))}
+      />
+      <T kind="small" muted>
+        Locked once you have not used it for this long, or this long after you leave or close it. Back sooner, it opens as you left it.
+      </T>
       <Button kind="secondary" label="Mobile numbers" onPress={() => router.push('/phones')} />
 
       <T kind="heading" accessibilityRole="header">

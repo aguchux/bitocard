@@ -1,17 +1,23 @@
 import { useCallback, useRef, useState } from 'react';
 
+import { unlockMethod } from '@/lib/app-lock';
 import { newIdempotencyKey } from '@/lib/api';
 import { keepKey } from '@/lib/money';
-import { activeTransactionPin, authenticateDevice, savedTransactionPin, setActiveTransactionPin } from '@/lib/transaction-pin';
+import { askForPin, authenticateDevice, phoneLocked, savedTransactionPin, setActiveTransactionPin } from '@/lib/transaction-pin';
 
 /**
- * Face ID, fingerprint or device passcode before money leaves the wallet. It fails closed. The server still checks the
- * transaction PIN; successful device authentication unlocks the encrypted copy saved when the customer set that PIN.
+ * Confirming a money step (or showing codes) every time, the way the phone allows: with a screen lock, Face ID,
+ * the fingerprint or the phone's passcode, which opens the PIN kept behind it; without one, BitoCard's PIN typed in
+ * (`askForPin`, checked with BitoCard). It fails closed. The server checks the PIN either way.
  */
 export async function confirmOnPhone(reason: string) {
-  if (activeTransactionPin()) return true;
-  if (!(await authenticateDevice(reason))) return false;
-  const pin = await savedTransactionPin();
+  const saved = (await phoneLocked()) ? await savedTransactionPin() : null;
+  if (unlockMethod(Boolean(saved), Boolean(saved)) === 'device') {
+    if (!(await authenticateDevice(reason))) return false;
+    setActiveTransactionPin(saved);
+    return true;
+  }
+  const pin = await askForPin(reason);
   if (!pin) return false;
   setActiveTransactionPin(pin);
   return true;

@@ -1,14 +1,30 @@
 import { useMutation } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { AppState, Image, StyleSheet } from 'react-native';
+import { AppState, Image, Modal, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button, Card, Field, Notice, T, useTheme } from '@/components/ui';
 import { useAccount } from '@/lib/account';
 import { api, ApiError } from '@/lib/api';
-import { authenticateDevice, rememberTransactionPin, savedTransactionPin, setActiveTransactionPin } from '@/lib/transaction-pin';
+import { lockDue, unlockMethod } from '@/lib/app-lock';
+import {
+  authenticateDevice,
+  lastSeen,
+  markSeen,
+  phoneLocked,
+  rememberTransactionPin,
+  savedLockMinutes,
+  savedTransactionPin,
+  setActiveTransactionPin,
+  setPinPrompt,
+} from '@/lib/transaction-pin';
 
-/** Locks a signed-in app on launch and whenever it leaves the foreground. Device authentication or the server PIN opens it. */
+/**
+ * Locks a signed-in app on launch, after the chosen minutes without a touch (two by default), and when it has been left
+ * (sent to the background or closed) for that long; coming back sooner opens it as it was. A phone with a screen lock
+ * opens it with Face ID, the fingerprint or its passcode, never asking for the PIN; a phone without one asks for
+ * BitoCard's PIN. Money steps ask the same way (`confirmOnPhone`); this draws their PIN box too.
+ */
 export function AppLock({ children }: { children: ReactNode }) {
   const { customer, refresh } = useAccount();
   const configured = Boolean(customer?.transaction_pin_set);
@@ -19,58 +35,162 @@ export function AppLock({ children }: { children: ReactNode }) {
   );
 }
 
+type Asking = { reason: string; resolve: (pin: string | null) => void };
+const pinDigits = (value: string) => value.replace(/\D/g, '').slice(0, 6);
+
 function AppLockSession({ children, configured, enrolling, refresh }: { children: ReactNode; configured: boolean; enrolling: boolean; refresh: () => Promise<unknown> }) {
   const theme = useTheme();
-  const [locked, setLocked] = useState(true);
+  // `checking` until the phone's lock and the last visit are read, so nothing flashes open or shut.
+  const [phase, setPhase] = useState<'checking' | 'locked' | 'open'>(configured ? 'checking' : 'open');
+  const [method, setMethod] = useState<'device' | 'pin'>('pin');
+  const [hasLock, setHasLock] = useState(false);
   const [pin, setPin] = useState('');
   const [pinAgain, setPinAgain] = useState('');
   const [code, setCode] = useState('');
+  const [asking, setAsking] = useState<Asking | null>(null);
+  const [askedPin, setAskedPin] = useState('');
   const trying = useRef(false);
+  const minutes = useRef(2);
+  const lastTouch = useRef(0);
+  const leftAt = useRef<number | null>(null);
+  const phaseRef = useRef(phase);
+  // Once opened, the app's screens stay mounted under the lock, so locking again never loses the page.
+  const [opened, setOpened] = useState(!configured);
+  useEffect(() => {
+    phaseRef.current = phase;
+  }, [phase]);
+
+  const open = useCallback(() => {
+    lastTouch.current = Date.now();
+    void markSeen(lastTouch.current);
+    setPin('');
+    phaseRef.current = 'open';
+    setOpened(true);
+    setPhase('open');
+  }, []);
+
+  const lock = useCallback(() => {
+    setActiveTransactionPin(null);
+    void markSeen(null);
+    phaseRef.current = 'locked';
+    setPhase('locked');
+  }, []);
+
+  /** Which way this phone unlocks, worked out again each time it locks (a screen lock may have been added or removed). */
+  const readMethod = useCallback(async () => {
+    const locked = await phoneLocked();
+    const kept = locked ? Boolean(await savedTransactionPin()) : false;
+    const way = unlockMethod(locked, kept);
+    setHasLock(locked);
+    setMethod(way);
+    return way;
+  }, []);
 
   const unlockDevice = useCallback(async () => {
     if (trying.current) return;
     trying.current = true;
     try {
-      if (!(await authenticateDevice('Unlock BitoCard'))) return;
-      const saved = await savedTransactionPin();
-      // A device challenge authenticates the device owner, but the server still
-      // requires the customer's PIN for every transaction. On a new device the
-      // customer must enter that PIN once before biometric unlock can be used.
-      if (!saved) return;
-      setActiveTransactionPin(saved);
-      setLocked(false);
+      if (await authenticateDevice('Unlock BitoCard')) open();
     } finally {
       trying.current = false;
     }
-  }, []);
+  }, [open]);
 
+  // Launch: open if the app was left less than the chosen minutes ago, else lock and ask the phone straight away.
   useEffect(() => {
-    if (configured) void unlockDevice();
-  }, [configured, unlockDevice]);
+    if (!configured) return;
+    let live = true;
+    void (async () => {
+      minutes.current = await savedLockMinutes();
+      const [seen, way] = await Promise.all([lastSeen(), readMethod()]);
+      if (!live) return;
+      if (!lockDue(seen, Date.now(), minutes.current)) return open();
+      lock();
+      if (way === 'device') void unlockDevice();
+    })();
+    return () => {
+      live = false;
+    };
+  }, [configured, lock, open, readMethod, unlockDevice]);
 
+  // Left and back: locked only when away for the chosen minutes. (Face ID's own prompt makes the app `inactive`, so
+  // only `background` counts as leaving.)
   useEffect(() => {
+    if (!configured) return;
     const subscription = AppState.addEventListener('change', state => {
-      if (state !== 'active' && configured) {
-        setActiveTransactionPin(null);
-        setLocked(true);
+      if (state === 'background') {
+        if (phaseRef.current === 'open') {
+          leftAt.current = Date.now();
+          void markSeen(leftAt.current);
+        }
+        return;
       }
+      if (state !== 'active') return;
+      void savedLockMinutes().then(chosen => {
+        minutes.current = chosen;
+        if (phaseRef.current === 'open' && leftAt.current !== null && lockDue(leftAt.current, Date.now(), chosen)) {
+          lock();
+          void readMethod().then(way => {
+            if (way === 'device') void unlockDevice();
+          });
+        } else if (phaseRef.current === 'open') {
+          lastTouch.current = Date.now();
+        }
+        leftAt.current = null;
+      });
     });
     return () => subscription.remove();
-  }, [configured]);
+  }, [configured, lock, readMethod, unlockDevice]);
+
+  // No touch for the chosen minutes while open: locked.
+  useEffect(() => {
+    if (!configured || phase !== 'open') return;
+    const timer = setInterval(() => {
+      if (AppState.currentState !== 'background' && lockDue(lastTouch.current, Date.now(), minutes.current)) {
+        lock();
+        void readMethod();
+      }
+    }, 15_000);
+    return () => clearInterval(timer);
+  }, [configured, phase, lock, readMethod]);
+
+  // Money steps on a phone without a screen lock ask for the PIN here.
+  useEffect(() => {
+    setPinPrompt(reason => new Promise(resolve => setAsking({ reason, resolve })));
+    return () => setPinPrompt(null);
+  }, []);
 
   const verify = useMutation({
-    mutationFn: () => api('/v1/store/account/transaction-pin/verify', { body: {}, transactionPin: pin }),
-    onSuccess: async () => {
-      await rememberTransactionPin(pin);
-      setPin('');
-      setLocked(false);
-    },
+    mutationFn: (typed: string) => api('/v1/store/account/transaction-pin/verify', { body: {}, transactionPin: typed }),
   });
+  const unlockWithPin = () =>
+    verify.mutate(pin, {
+      onSuccess: async () => {
+        await rememberTransactionPin(pin);
+        open();
+        void readMethod();
+      },
+    });
+  const answerPin = (typed: string | null) => {
+    const waiting = asking;
+    setAsking(null);
+    setAskedPin('');
+    verify.reset();
+    waiting?.resolve(typed);
+  };
+  const confirmAsked = () =>
+    verify.mutate(askedPin, {
+      onSuccess: async () => {
+        await rememberTransactionPin(askedPin);
+        answerPin(askedPin);
+      },
+    });
 
   const enroll = useMutation({
     mutationFn: () => api('/v1/store/account/transaction-pin', { body: { code, pin } }),
     onSuccess: async () => {
       await rememberTransactionPin(pin);
+      await markSeen(Date.now());
       await refresh();
     },
   });
@@ -86,9 +206,9 @@ function AppLockSession({ children, configured, enrolling, refresh }: { children
           <Button kind="secondary" label={sendCode.isSuccess ? 'Send a new email code' : 'Email me a code'} busy={sendCode.isPending} onPress={() => sendCode.mutate()} />
           {sendCode.isSuccess ? <Notice tone="good">Code sent to {sendCode.data.sent_to}. It expires in 30 minutes.</Notice> : null}
           {sendCode.isError ? <Notice tone="bad">{sendCode.error instanceof ApiError ? sendCode.error.message : 'Could not send the code. Try again.'}</Notice> : null}
-          <Field label="Email code" value={code} onChangeText={value => setCode(value.replace(/\D/g, '').slice(0, 6))} keyboardType="number-pad" autoComplete="one-time-code" textContentType="oneTimeCode" maxLength={6} />
-          <Field label="New transaction PIN" value={pin} onChangeText={value => setPin(value.replace(/\D/g, '').slice(0, 6))} keyboardType="number-pad" secureTextEntry maxLength={6} />
-          <Field label="New transaction PIN again" value={pinAgain} onChangeText={value => setPinAgain(value.replace(/\D/g, '').slice(0, 6))} keyboardType="number-pad" secureTextEntry maxLength={6} error={pinAgain.length > 0 && pinAgain !== pin ? 'The two PINs are not the same.' : null} />
+          <Field label="Email code" value={code} onChangeText={value => setCode(pinDigits(value))} keyboardType="number-pad" autoComplete="one-time-code" textContentType="oneTimeCode" maxLength={6} />
+          <Field label="New transaction PIN" value={pin} onChangeText={value => setPin(pinDigits(value))} keyboardType="number-pad" secureTextEntry maxLength={6} />
+          <Field label="New transaction PIN again" value={pinAgain} onChangeText={value => setPinAgain(pinDigits(value))} keyboardType="number-pad" secureTextEntry maxLength={6} error={pinAgain.length > 0 && pinAgain !== pin ? 'The two PINs are not the same.' : null} />
           {enroll.isError ? <Notice tone="bad">{enroll.error instanceof ApiError ? enroll.error.message : 'Could not secure BitoCard. Try again.'}</Notice> : null}
           <Button label="Set PIN and continue" busy={enroll.isPending} disabled={code.length !== 6 || pin.length !== 6 || pin !== pinAgain} onPress={() => enroll.mutate()} />
         </Card>
@@ -96,23 +216,61 @@ function AppLockSession({ children, configured, enrolling, refresh }: { children
     );
   }
 
-  if (!configured || !locked) return children;
+  const verifyError = verify.isError ? (verify.error instanceof ApiError ? verify.error.message : 'That PIN could not be checked. Try again.') : null;
+
   return (
-    <SafeAreaView style={[styles.page, { backgroundColor: theme.background }]}>
-      <Image source={require('@/assets/images/mark.png')} style={styles.mark} accessibilityIgnoresInvertColors />
-      <T kind="title" style={styles.centre} accessibilityRole="header">
-        Unlock BitoCard
-      </T>
-      <T muted style={styles.centre}>
-        Use Face ID, fingerprint, your device passcode, or your BitoCard transaction PIN.
-      </T>
-      <Card style={styles.card}>
-        <Field label="Transaction PIN" value={pin} onChangeText={value => setPin(value.replace(/\D/g, '').slice(0, 6))} keyboardType="number-pad" secureTextEntry maxLength={6} />
-        {verify.isError ? <Notice tone="bad">{verify.error instanceof ApiError ? verify.error.message : 'Could not unlock BitoCard.'}</Notice> : null}
-        <Button label="Unlock with PIN" busy={verify.isPending} disabled={pin.length !== 6} onPress={() => verify.mutate()} />
-        <Button kind="secondary" label="Use device security" onPress={() => void unlockDevice()} />
-      </Card>
-    </SafeAreaView>
+    <View
+      style={{ flex: 1 }}
+      // Any touch counts as use, keeping the app open.
+      onStartShouldSetResponderCapture={() => {
+        lastTouch.current = Date.now();
+        return false;
+      }}>
+      {opened ? children : null}
+      {phase !== 'open' ? (
+        <SafeAreaView style={[styles.page, StyleSheet.absoluteFill, { backgroundColor: theme.background }]}>
+          <Image source={require('@/assets/images/mark.png')} style={styles.mark} accessibilityIgnoresInvertColors />
+          <T kind="title" style={styles.centre} accessibilityRole="header">
+            Unlock BitoCard
+          </T>
+          {phase === 'checking' ? null : method === 'device' ? (
+            <>
+              <T muted style={styles.centre}>
+                Use Face ID, your fingerprint or your phone’s passcode.
+              </T>
+              <Card style={styles.card}>
+                <Button label="Unlock" onPress={() => void unlockDevice()} />
+              </Card>
+            </>
+          ) : (
+            <>
+              <T muted style={styles.centre}>
+                {hasLock ? 'Enter your transaction PIN once on this phone. After that, your phone’s lock opens BitoCard.' : 'Your phone has no screen lock, so BitoCard asks for your transaction PIN.'}
+              </T>
+              <Card style={styles.card}>
+                <Field label="Transaction PIN" value={pin} onChangeText={value => setPin(pinDigits(value))} keyboardType="number-pad" secureTextEntry maxLength={6} autoFocus />
+                {verifyError && !asking ? <Notice tone="bad">{verifyError}</Notice> : null}
+                <Button label="Unlock with PIN" busy={verify.isPending} disabled={pin.length !== 6} onPress={unlockWithPin} />
+              </Card>
+            </>
+          )}
+        </SafeAreaView>
+      ) : null}
+      <Modal visible={Boolean(asking)} transparent animationType="fade" onRequestClose={() => answerPin(null)}>
+        <View style={styles.scrim}>
+          <Card style={{ ...styles.card, backgroundColor: theme.background }}>
+            <T kind="heading" accessibilityRole="header">
+              {asking?.reason ?? 'Confirm'}
+            </T>
+            <T muted>Enter your transaction PIN to confirm.</T>
+            <Field label="Your transaction PIN" value={askedPin} onChangeText={value => setAskedPin(pinDigits(value))} keyboardType="number-pad" secureTextEntry maxLength={6} autoFocus />
+            {verifyError && asking ? <Notice tone="bad">{verifyError}</Notice> : null}
+            <Button label="Confirm" busy={verify.isPending} disabled={askedPin.length !== 6} onPress={confirmAsked} />
+            <Button kind="secondary" label="Cancel" onPress={() => answerPin(null)} />
+          </Card>
+        </View>
+      </Modal>
+    </View>
   );
 }
 
@@ -121,4 +279,5 @@ const styles = StyleSheet.create({
   mark: { width: 72, height: 72, resizeMode: 'contain' },
   centre: { textAlign: 'center' },
   card: { width: '100%', maxWidth: 440 },
+  scrim: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24, backgroundColor: 'rgba(0,0,0,0.5)' },
 });
