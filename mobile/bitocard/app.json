@@ -176,6 +176,12 @@
       ],
       "expo-secure-store",
       [
+        "expo-contacts",
+        {
+          "contactsPermission": "BitoCard reads your contacts' phone numbers when you choose one to top up, and marks those already on BitoCard."
+        }
+      ],
+      [
         "expo-notifications",
         {
           "icon": "./assets/images/notification-icon.png",

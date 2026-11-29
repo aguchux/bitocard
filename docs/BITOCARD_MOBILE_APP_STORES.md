@@ -49,6 +49,7 @@ advertising, none sold:
 | Messages (chat and questions with BitoCard) | Yes | Customer support | Yes |
 | App info and performance | No crash reporting is built in | | |
 | Device or other IDs (push token) | Yes, when notifications are allowed | App functionality (notifications) | Yes |
+| Contacts | Yes, processed ephemerally: only a SHA-256 of each of the country's numbers, when the customer chooses a number from their contacts; nothing stored | App functionality (marking contacts already on BitoCard) | Yes |
 | Location | No | | |
 
 Card numbers are entered on the payment provider's page, never in the app. Face ID and fingerprints are checked by
@@ -57,7 +58,8 @@ the phone; the app never receives them.
 ## Apple: App Privacy
 
 "Data Linked to You": Contact Info (name, email, phone), Financial Info (purchase history, other financial info),
-User Content (photos, customer support), Identifiers (user ID), Sensitive Info (identity check only). Purposes: App
+User Content (photos, customer support), Identifiers (user ID), Sensitive Info (identity check only), Contacts
+(hashed phone numbers only, when choosing a contact to top up; not stored). Purposes: App
 Functionality, Fraud Prevention. No tracking. No data used for advertising.
 
 - **Sign in with Apple** is not needed: the app offers only BitoCard's own email and password.

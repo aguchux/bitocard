@@ -32,6 +32,12 @@ jest.mock('expo-local-authentication', () => ({
   authenticateAsync: jest.fn(async () => ({ success: true })),
 }));
 jest.mock('expo-web-browser', () => ({ openBrowserAsync: jest.fn(async () => ({ type: 'opened' })) }));
+// The phone book: one Nigerian contact, permission granted (`Contact.getAllDetails` is the only read).
+jest.mock('expo-contacts', () => ({
+  ContactField: { FULL_NAME: 'fullName', PHONES: 'phones' },
+  requestPermissionsAsync: jest.fn(async () => ({ granted: true, canAskAgain: true })),
+  Contact: { getAllDetails: jest.fn(async () => [{ fullName: 'Ada Obi', phones: [{ number: '0806 857 3376' }] }]) },
+}));
 jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn(async () => true) }));
 jest.mock('expo-screen-capture', () => ({ usePreventScreenCapture: jest.fn() }));
 jest.mock('expo-image-picker', () => ({

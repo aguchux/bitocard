@@ -1,8 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
+import { BookUser } from 'lucide-react-native';
 import { StyleSheet, View } from 'react-native';
 
+import { ContactPicker } from '@/components/contact-picker';
 import { SkeletonChips } from '@/components/skeleton';
 import { BrandTile } from '@/components/brand-tile';
 import { Button, Chip, Field, Notice, Page, Segmented, T, useTheme } from '@/components/ui';
@@ -33,6 +35,7 @@ export default function MobileTab() {
   const kind = picked && picked.asked === asked ? picked.kind : asked;
   const setKind = (next: Kind) => setPicked({ asked, kind: next });
   const [phone, setPhone] = useState('');
+  const [picking, setPicking] = useState(false);
   const [chosenBrand, setBrand] = useState<string | null>(null);
   const [amount, setAmount] = useState('');
   const [plan, setPlan] = useState<{ id: string; value: number; name: string } | null>(null);
@@ -128,10 +131,23 @@ export default function MobileTab() {
           setBrand(null);
           setPlan(null);
         }}
+        action={{ label: 'Choose from your contacts', icon: BookUser, onPress: () => setPicking(true) }}
         keyboardType="phone-pad"
         autoComplete="tel"
         textContentType="telephoneNumber"
         placeholder="0806 000 0000"
+      />
+      <ContactPicker
+        visible={picking}
+        country={country}
+        onClose={() => setPicking(false)}
+        onPick={contact => {
+          // The contact's number in the field, looked up for its network as a typed one is.
+          setPicking(false);
+          setPhone(contact.national);
+          setBrand(null);
+          setPlan(null);
+        }}
       />
       {detected && brand === detected && detectedBrand ? (
         <View style={styles.detected}>

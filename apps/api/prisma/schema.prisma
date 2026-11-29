@@ -2552,6 +2552,7 @@ model Customer {
   sessions                     CustomerSession[]
   codes                        CustomerCode[]
   phones                       CustomerPhone[]
+  contactLookupDays            ContactLookupDay[]
   checkouts                    Checkout[]
   orders                       Order[]
   giftCardReviews              GiftCardReview[]
@@ -2682,6 +2683,18 @@ model CustomerPhone {
   @@unique([storeId, phone])
   @@index([customerId])
   @@map("customer_phones")
+}
+
+/// How many contact numbers a customer checked against BitoCard on a UTC day (the app's contact picker): only a count,
+/// never the numbers, kept two days to hold each customer to the daily limit.
+model ContactLookupDay {
+  customerId String   @map("customer_id") @db.Uuid
+  day        DateTime @db.Date
+  numbers    Int      @default(0)
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@id([customerId, day])
+  @@map("contact_lookup_days")
 }
 
 enum CustomerCodePurpose {

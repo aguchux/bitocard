@@ -12,6 +12,9 @@ import { ApiError } from '@/lib/api-core';
 
 import { answers, mockedApi, renderScreen } from './helpers';
 
+// Hashing stands in as a plain prefix, so the API's answer can name the number it matched.
+jest.mock('expo-crypto', () => ({ CryptoDigestAlgorithm: { SHA256: 'SHA-256' }, digestStringAsync: jest.fn(async (_algorithm: string, text: string) => `hash:${text}`) }));
+
 jest.mock('@/lib/account', () => ({ useAccount: () => ({ customer: { id: 'c1', name: 'Ada Obi', country: 'NG', currency: 'NGN', email_verified: true } }) }));
 
 const product = (id: string, slug: string, name: string, extra: object = {}) => ({
@@ -47,6 +50,23 @@ test('the number picks its network, the amount is checked, then Continue goes to
   await fireEvent.press(await screen.findByRole('radio', { name: '₦1,000' }));
   await fireEvent.press(screen.getByRole('button', { name: 'Continue' }));
   expect(router.push).toHaveBeenCalledWith({ pathname: '/pay', params: { product: 'p-mtn', face: '100000', phone: '0806 857 3376', name: 'MTN airtime' } });
+});
+
+test('a number is chosen from the contacts, those on BitoCard marked; only hashes are sent', async () => {
+  answers({
+    'GET /v1/store/products': { object: 'list', data: [product('p-mtn', 'mtn', 'MTN airtime')], has_more: false },
+    'POST /v1/store/contacts/match': { object: 'contact_matches', matches: ['hash:+2348068573376'] },
+    'GET /v1/store/network-detect': { object: 'network_detection', detected: true, brand: 'mtn', product: null },
+    'GET /v1/store/products/airtime%3ANG%3Amtn%3Atopup': { ...product('p-mtn', 'mtn', 'MTN airtime'), denominations: null, range: { min: 5000, max: 5000000 }, recipient_type: 'phone' },
+  });
+  await renderScreen(<MobileTab />);
+  await fireEvent.press(screen.getByRole('button', { name: 'Choose from your contacts' }));
+  const contact = await screen.findByRole('button', { name: 'Ada Obi, 0806 857 3376, on BitoCard' });
+  const sent = mockedApi.mock.calls.find(([path]) => path === '/v1/store/contacts/match');
+  expect(sent?.[1]).toEqual({ method: 'POST', body: { hashes: ['hash:+2348068573376'] } });
+  await fireEvent.press(contact);
+  expect(screen.getByLabelText('Mobile number').props.value).toBe('0806 857 3376');
+  expect(await screen.findByText('Looks like a MTN number')).toBeTruthy();
 });
 
 test('a network chosen by hand for one number is dropped when the number changes, so the new number’s network shows', async () => {

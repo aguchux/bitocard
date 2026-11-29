@@ -137,7 +137,8 @@ export function Button({ label, onPress, kind = 'primary', busy, disabled, icon 
 }
 
 /** A labelled text field; the label is its accessible name. */
-export function Field({ label, hint, error, secureTextEntry, style, onFocus, onBlur, ...input }: TextInputProps & { label: string; hint?: string; error?: string | null }) {
+/** A labelled text field; `action` puts a button inside its right edge (a contact picker beside a phone number). */
+export function Field({ label, hint, error, secureTextEntry, style, onFocus, onBlur, action, ...input }: TextInputProps & { label: string; hint?: string; error?: string | null; action?: { label: string; icon: LucideIcon; onPress: () => void } }) {
   const theme = useTheme();
   const reveal = useContext(RevealContext);
   const shell = useRef<HostInstance>(null);
@@ -164,7 +165,7 @@ export function Field({ label, hint, error, secureTextEntry, style, onFocus, onB
             setFocused(false);
             onBlur?.(event);
           }}
-          style={[styles.input, isPassword && styles.passwordInput, { borderColor: border, borderWidth: focused || error ? 2 : 1, paddingHorizontal: focused || error ? 13 : 14, color: theme.text, backgroundColor: theme.card }, style]}
+          style={[styles.input, (isPassword || action) && styles.passwordInput, { borderColor: border, borderWidth: focused || error ? 2 : 1, paddingHorizontal: focused || error ? 13 : 14, color: theme.text, backgroundColor: theme.card }, style]}
           {...input}
         />
         {isPassword ? (
@@ -175,6 +176,10 @@ export function Field({ label, hint, error, secureTextEntry, style, onFocus, onB
             onPress={() => setPasswordVisible(value => !value)}
             style={styles.passwordToggle}>
             {passwordVisible ? <EyeOff size={21} color={theme.textSecondary} /> : <Eye size={21} color={theme.textSecondary} />}
+          </Pressable>
+        ) : action ? (
+          <Pressable accessibilityRole="button" accessibilityLabel={action.label} hitSlop={8} onPress={action.onPress} style={styles.passwordToggle}>
+            <action.icon size={22} color={theme.pinkText} />
           </Pressable>
         ) : null}
       </View>
