@@ -86,11 +86,16 @@ export async function providerRequest<T>(
   try {
     body = text ? JSON.parse(text) : null;
   } catch {
+    // A refusal is a refusal whatever its body: some providers (Africa's Talking's 401) answer in plain text.
+    if (!res.ok) throw new ProviderError(provider, errorText(null, text, res.status), refused(res.status), res.status);
     throw new ProviderError(provider, `unreadable response (HTTP ${res.status})`, false, res.status);
   }
   if (!res.ok) {
     const message = errorText(body, text, res.status);
-    throw new ProviderError(provider, message, res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429, res.status);
+    throw new ProviderError(provider, message, refused(res.status), res.status);
   }
   return body as T;
 }
+
+/** A 4xx other than a timeout or rate limit: the provider clearly refused, so nothing was done. */
+const refused = (status: number) => status >= 400 && status < 500 && status !== 408 && status !== 429;

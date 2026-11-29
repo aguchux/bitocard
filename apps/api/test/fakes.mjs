@@ -859,7 +859,7 @@ export async function fakeAfricasTalking() {
   const service = await fakeService(({ method, url, headers, body, raw }) => {
     const [path, search = ''] = url.split('?');
     const query = new URLSearchParams(search);
-    if (headers.apikey !== 'at-key') return { status: 401, body: 'The supplied authentication is invalid', headers: { 'content-type': 'text/plain' } };
+    if (headers.apikey !== 'at-key' || state.refuseKey) return { status: 401, body: 'The supplied authentication is invalid', headers: { 'content-type': 'text/plain' } };
     if (method === 'GET' && path === '/version1/user') {
       return query.get('username') === 'bitocard' ? { body: { UserData: { balance: 'KES 12500.0000' } } } : { status: 401, body: { errorMessage: 'Invalid username' } };
     }

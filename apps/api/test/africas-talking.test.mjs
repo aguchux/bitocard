@@ -259,6 +259,22 @@ describe('Africa’s Talking orders', () => {
     assert.deepEqual([after.available, after.reserved], [before.available, 0]);
   });
 
+  test('a key Africa’s Talking refuses (a plain-text 401) fails the order at once instead of waiting', async () => {
+    const { browser } = await kenyaReseller();
+    const before = (await browser.get('/v1/wallet')).json;
+    at.state.refuseKey = true;
+    try {
+      const { order, row } = await buy(browser, 'airtime:KE:airtel:topup', 2000);
+      assert.equal(order.status, 'failed');
+      const attempt = await prisma.orderAttempt.findFirstOrThrow({ where: { orderId: row.id, action: 'place' } });
+      assert.match(attempt.detail ?? '', /HTTP 401: The supplied authentication is invalid/);
+    } finally {
+      at.state.refuseKey = false;
+    }
+    const after = (await browser.get('/v1/wallet')).json;
+    assert.deepEqual([after.available, after.reserved], [before.available, 0]);
+  });
+
   test('a data bundle goes to the Mobile Data product with our reference in its metadata; a failed bundle fails the order', async () => {
     const { browser } = await kenyaReseller();
     const { order, row, send } = await buy(browser, 'data:KE:safaricom:1gb-30-days', 29900);
