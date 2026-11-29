@@ -17,8 +17,22 @@ export async function detectNetwork(phone: string, country: string, category: "a
   return result.ok ? { detected: result.data.detected, product: result.data.product } : { detected: false, product: null };
 }
 
-/** Every product of a category and country, for the network picker (detection failed) and data's bundle picker. */
-export async function topUpProducts(category: "airtime" | "data", country: string, currency?: string): Promise<StoreProduct[]> {
-  const result = await storeApi<StoreList<StoreProduct>>(`/v1/store/products${query({ category, country, currency, limit: 48 })}`, { fresh: true });
-  return result.ok ? result.data.data : [];
+/** The API gives at most 60 products a page; at most this many pages are read (far more than any market's plans). */
+const pageSize = 60;
+const maxPages = 20;
+
+/**
+ * Every product of a category and country (one network's with `brand`), for the network picker (detection failed) and
+ * data's bundle picker. Every page is read: with only the first, a network listed last (MTN Nigeria's 29 data plans,
+ * after 59 of other networks) showed one plan.
+ */
+export async function topUpProducts(category: "airtime" | "data", country: string, currency?: string, brand?: string): Promise<StoreProduct[]> {
+  const products: StoreProduct[] = [];
+  for (let page = 0; page < maxPages; page += 1) {
+    const result = await storeApi<StoreList<StoreProduct>>(`/v1/store/products${query({ category, country, currency, brand, limit: pageSize, offset: products.length || undefined })}`, { fresh: true });
+    if (!result.ok) return products;
+    products.push(...result.data.data);
+    if (!result.data.has_more || !result.data.data.length) break;
+  }
+  return products;
 }

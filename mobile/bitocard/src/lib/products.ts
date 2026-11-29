@@ -33,6 +33,23 @@ export function cataloguePath(category: string, market: string, currency?: strin
   return `/v1/store/products?${params.join('&')}`;
 }
 
+/** Pages read at most by `allPages`: 20 × 60 products, far more than any market's airtime or data. */
+export const maxCataloguePages = 20;
+
+/**
+ * Every page of a storefront list (the API gives at most 60 a page), so a screen that groups products, such as data
+ * plans by network, never sees only the first page's (MTN Nigeria's 29 plans came after 59 other networks' on page one).
+ */
+export async function allPages<T>(path: string, load: (path: string) => Promise<{ data: T[]; has_more: boolean }>): Promise<{ data: T[]; has_more: boolean }> {
+  const data: T[] = [];
+  for (let page = 0; page < maxCataloguePages; page += 1) {
+    const result = await load(page ? `${path}&offset=${data.length}` : path);
+    data.push(...result.data);
+    if (!result.has_more || !result.data.length) return { data, has_more: false };
+  }
+  return { data, has_more: true };
+}
+
 /** Several at a time: gift cards and software licences (up to 10). */
 export const takesQuantity = (category: string) => category === 'gift_cards' || category === 'software';
 

@@ -5,12 +5,27 @@ import { test } from 'node:test';
 
 import { depositsPath, depositStatusWords } from '../src/lib/deposits.ts';
 import { canDispute, disputeOpen, disputeStatus } from '../src/lib/disputes.ts';
-import { cataloguePath, emailsCodes, faceValueOf, recipientField, recipientLines, recipientOf, storeProductPageSize, takesQuantity } from '../src/lib/products.ts';
+import { allPages, cataloguePath, emailsCodes, faceValueOf, recipientField, recipientLines, recipientOf, storeProductPageSize, takesQuantity } from '../src/lib/products.ts';
 
 test('catalogue requests stay within the production page limit', () => {
   assert.equal(storeProductPageSize, 60);
   assert.equal(cataloguePath('gift_cards', 'NG', 'NGN'), '/v1/store/products?category=gift_cards&market=NG&currency=NGN&limit=60&sort=popular');
   assert.equal(cataloguePath('pay_tv', 'GH'), '/v1/store/products?category=pay_tv&market=GH&limit=60&sort=popular');
+});
+
+test('allPages reads every page, so a network listed last keeps all its plans', async () => {
+  const items = Array.from({ length: 88 }, (_, i) => i);
+  const asked: string[] = [];
+  const load = async (path: string) => {
+    asked.push(path);
+    const offset = Number(/offset=(\d+)/.exec(path)?.[1] ?? 0);
+    return { data: items.slice(offset, offset + 60), has_more: offset + 60 < items.length };
+  };
+  const result = await allPages('/v1/store/products?category=data&market=NG&limit=60', load);
+  assert.equal(result.data.length, 88);
+  assert.equal(result.has_more, false);
+  assert.deepEqual(asked, ['/v1/store/products?category=data&market=NG&limit=60', '/v1/store/products?category=data&market=NG&limit=60&offset=60']);
+  assert.equal((await allPages('/x?limit=60', async () => ({ data: [1], has_more: false }))).data.length, 1, 'one page when there is no more');
 });
 
 test('who a product goes to', () => {

@@ -90,7 +90,7 @@ export function TopUpForm({ country, currency, wallet, signedIn, back, initial =
     const brand = (detected ? guess.product?.brand.slug : null) ?? manualProduct?.brand.slug;
     if (category !== "data" || !brand || dataBundles) return;
     startLoadingBundles(async () => {
-      const all = await topUpProducts("data", country, currency);
+      const all = await topUpProducts("data", country, currency, brand);
       setDataBundles(all.filter(item => item.brand.slug === brand));
     });
   }, [category, detected, guess.product, manualProduct, country, currency, dataBundles]);
