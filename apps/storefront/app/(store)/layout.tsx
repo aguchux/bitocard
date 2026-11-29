@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import type { StoreApp } from "@bitocard/api-client/storefront";
 import { InstallPrompt } from "@bitocard/ui/install-ui";
 import { ChatWidget } from "@/components/app/chat-widget";
+import { TransactionPinPrompt } from "@/components/store/account-forms";
 import { StoreFooter, StoreHeader } from "@/components/store/layout";
 import { storeApi } from "@/lib/api";
 import { currentCustomer } from "@/lib/customer";
@@ -77,6 +78,8 @@ export default async function StoreLayout({ children }: { children: React.ReactN
       <Suspense fallback={null}>
         <ChatWidget store={store && !store.house ? store.name : "BitoCard"} />
       </Suspense>
+      {/* A buy form refused for the transaction PIN offers it here, without leaving the page. */}
+      {customer ? <TransactionPinPrompt /> : null}
       {/* bitocard.com and its country stores ask to be installed as an app where an admin switched it on; resellers' stores never. */}
       <InstallPrompt enabled={app?.install_prompt === true} appName="BitoCard" />
     </div>

@@ -22,6 +22,7 @@ import {
   verifyTransactionPinCode,
 } from "@/lib/account-actions";
 import { iconForLabel } from "@/lib/button-icons";
+import { type PinPromptKind, pinPromptFor } from "@/lib/transaction-pin";
 import type { Market } from "@/lib/countries";
 import { PhoneInput } from "@bitocard/ui/phone-input";
 import { MoneyInput } from "@bitocard/ui/money-input";
@@ -399,7 +400,8 @@ function OtpInput({ value, onChange, invalid = false }: { value: string; onChang
   );
 }
 
-export function TransactionPinDialog({ configured, required = false, id }: { configured: boolean; required?: boolean; id: string }) {
+/** `required`: opens at once and cannot be closed. `autoOpen`: opens at once with no button of its own, and can be closed (`onClose`). */
+export function TransactionPinDialog({ configured, required = false, autoOpen = false, onClose, id }: { configured: boolean; required?: boolean; autoOpen?: boolean; onClose?: () => void; id: string }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const router = useRouter();
   const [state, action, pending] = useActionState(setTransactionPin, empty);
@@ -411,8 +413,8 @@ export function TransactionPinDialog({ configured, required = false, id }: { con
   const [again, setAgain] = useState("");
   const mismatch = again.length > 0 && again !== pin;
   useEffect(() => {
-    if (required && !dialog.current?.open) dialog.current?.showModal();
-  }, [required]);
+    if ((required || autoOpen) && !dialog.current?.open) dialog.current?.showModal();
+  }, [required, autoOpen]);
   useEffect(() => {
     if (!verified.notice) return;
     const advance = window.setTimeout(() => setStep("pin"), 0);
@@ -442,7 +444,7 @@ export function TransactionPinDialog({ configured, required = false, id }: { con
   };
   return (
     <>
-      {!required ? (
+      {!required && !autoOpen ? (
         <button type="button" aria-haspopup="dialog" aria-controls={id} onClick={open} className="inline-flex min-h-12 items-center gap-2 rounded-xl bg-brand-500 px-5 font-semibold text-white hover:bg-brand-600">
           <KeyRound className="size-5" aria-hidden="true" /> {configured ? "Change PIN" : "Create PIN"}
         </button>
@@ -455,6 +457,7 @@ export function TransactionPinDialog({ configured, required = false, id }: { con
         onCancel={event => {
           if (required) event.preventDefault();
         }}
+        onClose={onClose}
         onClick={event => {
           if (event.target === dialog.current) close();
         }}
@@ -521,6 +524,80 @@ function UnlockTransactionPinDialog() {
         </div>
       </dialog>
     </>
+  );
+}
+
+/**
+ * Offers the transaction PIN wherever a money form was refused for it (`pinPromptFor` on any `role="alert"` on the
+ * page, the words `customerApi` gives those refusals): entering it unlocks this browser, then the customer presses
+ * their button again. A customer without a PIN gets the create-PIN steps instead. Mounted once per signed-in layout.
+ */
+export function TransactionPinPrompt() {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [kind, setKind] = useState<PinPromptKind | null>(null);
+  const [round, setRound] = useState(0);
+  useEffect(() => {
+    const seen = new WeakMap<Element, string>();
+    const scan = () => {
+      for (const alert of document.querySelectorAll('[role="alert"]')) {
+        if (alert.closest("[data-pin-prompt]")) continue;
+        const text = alert.textContent ?? "";
+        if (seen.get(alert) === text) continue;
+        seen.set(alert, text);
+        const wanted = pinPromptFor(text);
+        if (wanted) {
+          setKind(wanted);
+          setRound(value => value + 1);
+        }
+      }
+    };
+    scan();
+    const observer = new MutationObserver(scan);
+    observer.observe(document.body, { subtree: true, childList: true, characterData: true });
+    return () => observer.disconnect();
+  }, []);
+  useEffect(() => {
+    if (kind === "unlock" && !dialog.current?.open) dialog.current?.showModal();
+  }, [kind, round]);
+  if (kind === "create") return <div data-pin-prompt><TransactionPinDialog key={round} configured={false} autoOpen onClose={() => setKind(null)} id="prompt-create-transaction-pin" /></div>;
+  return (
+    <dialog ref={dialog} data-pin-prompt aria-labelledby="prompt-pin-title" className={pinDialogClass} onClose={() => setKind(null)} onClick={event => event.target === dialog.current && dialog.current?.close()}>
+      {kind === "unlock" ? <UnlockPinBody key={round} onDone={() => dialog.current?.close()} /> : null}
+    </dialog>
+  );
+}
+
+function UnlockPinBody({ onDone }: { onDone: () => void }) {
+  const [unlocked, unlock, unlocking] = useActionState(unlockTransactionPin, empty);
+  return (
+    <div className="p-6 sm:p-8">
+      <div className="flex items-start justify-between gap-4">
+        <span className="grid size-12 place-items-center rounded-2xl bg-pink-50 text-brand-500"><KeyRound className="size-6" aria-hidden="true" /></span>
+        <button type="button" onClick={onDone} className="grid size-11 place-items-center rounded-full bg-slate-100 hover:bg-slate-200" aria-label="Close"><X className="size-5" aria-hidden="true" /></button>
+      </div>
+      <h2 id="prompt-pin-title" className="mt-5 text-2xl font-extrabold">Enter your transaction PIN</h2>
+      {unlocked.notice ? (
+        <div className="mt-4 space-y-5">
+          <p role="status" className="flex items-start gap-2 rounded-xl bg-emerald-50 px-3.5 py-3 text-sm text-emerald-800">
+            <CheckCircle2 className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            PIN accepted. Press your button again to finish.
+          </p>
+          <button type="button" autoFocus onClick={onDone} className="inline-flex min-h-12 w-full items-center justify-center rounded-xl bg-brand-500 px-5 font-semibold text-white hover:bg-brand-600">Continue</button>
+        </div>
+      ) : (
+        <>
+          <p className="mt-2 text-sm leading-6 text-slate-600">Your six-digit PIN approves payments from this browser for the next 12 hours.</p>
+          <form action={unlock} className="mt-6 space-y-4">
+            <FormMessage state={unlocked} />
+            <TextField label="Transaction PIN" name="pin" type="password" inputMode="numeric" autoComplete="off" autoFocus pattern="\d{6}" minLength={6} maxLength={6} required state={unlocked} />
+            <Submit pending={unlocking}>Approve with PIN</Submit>
+          </form>
+          <p className="mt-4 text-sm text-slate-600">
+            Forgot it? <Link href="/account/profile/security" onClick={onDone} className="font-semibold text-brand-600 hover:underline">Change it in Security</Link>
+          </p>
+        </>
+      )}
+    </div>
   );
 }
 

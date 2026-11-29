@@ -179,6 +179,8 @@ export async function sendTransactionPinCode(): Promise<FormState> {
 export async function unlockTransactionPin(_state: FormState, form: FormData): Promise<FormState> {
   const pin = text(form, "pin");
   const result = await customerApi<{ object: "transaction_pin_verified" }>("POST", "/v1/store/account/transaction-pin/verify", {}, { headers: { "bitocard-transaction-pin": pin } });
+  // Here the PIN was just typed, so a refusal is about that PIN, not one saved on this browser.
+  if (!result.ok && result.code === "transaction_pin_incorrect") return { error: "That transaction PIN is incorrect.", field: "pin" };
   if (!result.ok) return failed(result);
   return (await keepTransactionPin(pin)) ? { notice: "Transactions are unlocked on this device." } : { error: "The secure PIN cookie is not configured. Ask support to configure it." };
 }

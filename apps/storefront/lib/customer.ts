@@ -5,6 +5,7 @@ import { cookies, headers } from "next/headers";
 import { appUrl } from "@bitocard/ui/site";
 import { apiUrl } from "./api";
 import { customDomain, storeSubdomain } from "./store";
+import { pinMessageFor } from "./transaction-pin";
 
 /**
  * Store customers. The API gives a session token at sign-in; this server keeps it in its own first-party cookie and
@@ -92,7 +93,9 @@ export async function customerApi<T>(
   if (!res) return { ok: false, status: 0, code: null, message: "We could not reach the store. Try again shortly.", param: null };
   const json = (await res.json().catch(() => null)) as (T & { error?: { code?: string; message?: string; param?: string } }) | null;
   if (res.ok) return { ok: true, data: json as T };
-  return { ok: false, status: res.status, code: json?.error?.code ?? null, message: json?.error?.message ?? "Something went wrong. Try again.", param: json?.error?.param ?? null };
+  const code = json?.error?.code ?? null;
+  // PIN refusals in the words the page's PIN prompt recognises, so it can offer the PIN wherever the form shows them.
+  return { ok: false, status: res.status, code, message: pinMessageFor(code) ?? json?.error?.message ?? "Something went wrong. Try again.", param: json?.error?.param ?? null };
 }
 
 /** The signed-in customer, or null. Asked once per request. */

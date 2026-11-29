@@ -114,3 +114,27 @@ describe("transaction PIN cookie", () => {
     expect(headers.get("bitocard-transaction-pin")).toBeNull();
   });
 });
+
+describe("transaction PIN refusals", () => {
+  test("come back in the words the page's PIN prompt recognises, whatever the API wrote", async () => {
+    const { customerApi } = await import("@/lib/customer");
+    const { pinPromptFor, pinRequiredMessage, pinIncorrectMessage, pinSetupMessage } = await import("@/lib/transaction-pin");
+    setRequest({ host: "bitocard.com" }, { bc_customer: "bcc_session_one" });
+    for (const [code, message, prompt] of [
+      ["transaction_pin_required", pinRequiredMessage, "unlock"],
+      ["transaction_pin_incorrect", pinIncorrectMessage, "unlock"],
+      ["transaction_pin_setup_required", pinSetupMessage, "create"],
+    ] as const) {
+      vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ error: { code, message: "API words" } }), { status: 403 }));
+      const result = await customerApi("POST", "/v1/store/wallet/top-ups", {});
+      expect(result.ok).toBe(false);
+      expect(result.ok ? null : [result.code, result.message]).toEqual([code, message]);
+      expect(pinPromptFor(`Something: ${message}`)).toBe(prompt);
+    }
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ error: { code: "wallet_balance_low", message: "Add ₦500 more." } }), { status: 402 }));
+    const other = await customerApi("POST", "/v1/store/checkouts", {});
+    expect(other.ok ? null : other.message).toBe("Add ₦500 more.");
+    expect(pinPromptFor("Add ₦500 more.")).toBeNull();
+    expect(pinPromptFor(null)).toBeNull();
+  });
+});
