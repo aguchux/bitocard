@@ -297,6 +297,7 @@ export class CustomerWalletsService {
       mode: payment.mode,
       country: payment.reseller.country,
       store: customer.store.name,
+      house: customer.store.reseller.house,
       customer: { name: customer.name, email: customer.email },
       currency: payment.currency,
       amount: Number(payment.amountMinor),

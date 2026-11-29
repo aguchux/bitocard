@@ -119,7 +119,7 @@ describe('customer receipts', () => {
     assert.equal(receipt.json.kind, 'receipt');
     assert.equal(receipt.json.number, done.json.order.receipt_number);
     assert.deepEqual([receipt.json.customer.email, receipt.json.total, receipt.json.currency, receipt.json.items[0].description], [shopper.email, started.json.amount, started.json.currency, 'Amazon Receipt Card']);
-    assert.match(receipt.json.seller.name, /Golojan/, 'BitoCard’s regional entity sells it');
+    assert.deepEqual(receipt.json.seller, { name: 'Bitocard Digital Store', company_number: null, company_number_label: null, registered_address: null }, 'no company number or address');
     assert.doesNotMatch(JSON.stringify(receipt.json), /RECEIPT-CODE|cost|wholesale|supplier/i, 'never the codes, costs or suppliers');
 
     assert.ok(await isPdf(await shopper.raw(`/v1/store/checkouts/${id}/receipt.pdf`)));

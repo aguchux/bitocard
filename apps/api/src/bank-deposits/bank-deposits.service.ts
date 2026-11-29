@@ -157,6 +157,7 @@ export class BankDepositsService {
       mode: row.mode,
       country: row.country,
       store: customer.store.name,
+      house: customer.store.reseller.house,
       customer: { name: customer.name, email: customer.email },
       currency: row.currency,
       amount: Number(row.creditedAmountMinor),

@@ -1,10 +1,23 @@
+import { readFileSync } from 'node:fs';
 import PDFDocument from 'pdfkit';
-import { sellerFor } from '../orders/seller.js';
+
+/** BitoCard's "b" mark (a copy of the apps' `bitocard-mark.png`), drawn at the top of BitoCard's own stores' receipts. */
+let bitocardMark: Buffer | null | undefined;
+const markImage = () => {
+  if (bitocardMark === undefined) {
+    try {
+      bitocardMark = readFileSync(new URL('../../assets/bitocard-mark.png', import.meta.url));
+    } catch {
+      bitocardMark = null;
+    }
+  }
+  return bitocardMark;
+};
 
 /**
  * Customers' receipts. Every paid purchase has one, and every wallet top-up that was credited has a payment receipt:
- * - `receipt`: a delivered order, numbered from the order's receipt number, naming BitoCard's regional entity as the
- *   seller of record (or the store, for a reseller's own supplier) and the store it was sold through;
+ * - `receipt`: a delivered order, numbered from the order's receipt number, sold by Bitocard Digital Store (or the
+ *   store, for a reseller's own supplier), with no company number or address (the owner's choice);
  * - `payment_receipt`: money received but no delivered order to show (on its way, refunded after failing, or a top-up).
  * Only what the customer paid is shown: never wholesale, margins or suppliers.
  */
@@ -17,6 +30,8 @@ export type CustomerReceipt = {
   status: 'paid' | 'delivered' | 'refund_pending' | 'refunded' | 'credited';
   seller: { name: string; company_number: string | null; company_number_label: string | null; registered_address: string | null };
   sold_through: string;
+  /** `bitocard` on BitoCard's own stores (bitocard.com and the app), whose receipts carry BitoCard's logo; resellers' stores show their name. */
+  logo: 'bitocard' | null;
   customer: { name: string; email: string };
   items: Array<{ description: string; detail: string | null; quantity: number; unit_price: number; amount: number }>;
   currency: string;
@@ -29,11 +44,15 @@ export type CustomerReceipt = {
   for: { type: 'order' | 'top_up' | 'bank_deposit'; id: string };
 };
 
-export const sellerOfRecord = (country: string | null, own: { store: string } | null): CustomerReceipt['seller'] => {
-  if (own) return { name: own.store, company_number: null, company_number_label: null, registered_address: null };
-  const seller = sellerFor(country ?? 'NG');
-  return { name: seller.name, company_number: seller.companyNumber, company_number_label: seller.companyNumberLabel, registered_address: seller.registeredAddress };
-};
+/** Who the receipt says sold it: Bitocard Digital Store, or the store itself for its own supplier's products. */
+export const receiptSellerName = 'Bitocard Digital Store';
+
+export const sellerOfRecord = (own: { store: string } | null): CustomerReceipt['seller'] => ({
+  name: own ? own.store : receiptSellerName,
+  company_number: null,
+  company_number_label: null,
+  registered_address: null,
+});
 
 /** A payment receipt's number when there is no order receipt number: the record's own ID, short and readable. */
 export const paymentReceiptNumber = (prefix: string, id: string) => `${prefix}-${id.replaceAll('-', '').slice(0, 10).toUpperCase()}`;
@@ -76,7 +95,18 @@ export function receiptPdf(receipt: CustomerReceipt): Promise<Buffer> {
     const left = doc.page.margins.left;
     const width = doc.page.width - left - doc.page.margins.right;
 
-    doc.font('Helvetica-Bold').fontSize(18).fillColor(navy).text(receipt.sold_through, left, doc.y);
+    const mark = receipt.logo === 'bitocard' ? markImage() : null;
+    if (mark) {
+      // The logo lockup: the "b" mark, then "Bito" in navy and "card" in pink.
+      const top = doc.y;
+      doc.image(mark, left, top, { height: 34 });
+      doc.font('Helvetica-Bold').fontSize(22).fillColor(navy).text('Bito', left + 42, top + 6, { continued: true }).fillColor('#ff2382').text('card');
+      doc.font('Helvetica').fontSize(9).fillColor(muted).text(receiptSellerName, left + 42, doc.y);
+      doc.x = left;
+      doc.y = Math.max(doc.y, top + 40);
+    } else {
+      doc.font('Helvetica-Bold').fontSize(18).fillColor(navy).text(receipt.sold_through, left, doc.y);
+    }
     if (receipt.mode === 'test') doc.font('Helvetica-Bold').fontSize(10).fillColor('#b45309').text('SANDBOX: no money was taken');
     doc.moveDown(0.8);
     doc.font('Helvetica-Bold').fontSize(14).fillColor(navy).text(receipt.kind === 'receipt' ? 'Receipt' : 'Payment receipt');
@@ -91,7 +121,6 @@ export function receiptPdf(receipt: CustomerReceipt): Promise<Buffer> {
     doc.font('Helvetica').fontSize(10).fillColor('#333').text(receipt.seller.name, left, doc.y, { width: width / 2 - 10 });
     if (receipt.seller.company_number) doc.text(`${receipt.seller.company_number_label} ${receipt.seller.company_number}`, { width: width / 2 - 10 });
     if (receipt.seller.registered_address) doc.text(receipt.seller.registered_address, { width: width / 2 - 10 });
-    if (receipt.seller.name !== receipt.sold_through) doc.text(`Sold through ${receipt.sold_through}`, { width: width / 2 - 10 });
     const leftBottom = doc.y;
     doc.font('Helvetica-Bold').fontSize(9).fillColor(muted).text('BILLED TO', left + width / 2, columnTop);
     doc.font('Helvetica').fontSize(10).fillColor('#333').text(receipt.customer.name, left + width / 2, doc.y, { width: width / 2 });
@@ -164,6 +193,8 @@ export function walletReceipt(input: {
   mode: 'test' | 'live';
   country: string | null;
   store: string;
+  /** Sold on one of BitoCard's own stores: its receipt carries BitoCard's logo. */
+  house: boolean;
   customer: { name: string; email: string };
   currency: string;
   amount: number;
@@ -180,8 +211,9 @@ export function walletReceipt(input: {
     issued_at: input.paidAt.toISOString(),
     mode: input.mode,
     status: 'credited',
-    seller: sellerOfRecord(input.country, null),
+    seller: sellerOfRecord(null),
     sold_through: input.store,
+    logo: input.house ? 'bitocard' : null,
     customer: input.customer,
     items: [{ description, detail: null, quantity: 1, unit_price: input.amount, amount: input.amount }],
     currency: input.currency,

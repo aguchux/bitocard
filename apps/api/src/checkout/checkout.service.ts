@@ -589,7 +589,7 @@ export class CheckoutService implements OnModuleInit {
     }
     const [store, reseller] = await Promise.all([
       this.prisma.store.findUniqueOrThrow({ where: { id: checkout.storeId }, select: { name: true } }),
-      this.prisma.reseller.findUniqueOrThrow({ where: { id: checkout.resellerId }, select: { country: true } }),
+      this.prisma.reseller.findUniqueOrThrow({ where: { id: checkout.resellerId }, select: { house: true } }),
     ]);
     const order = checkout.order;
     const delivered = order?.status === 'completed' && order.receiptNumber !== null && checkout.status === 'completed';
@@ -608,8 +608,9 @@ export class CheckoutService implements OnModuleInit {
       issued_at: (delivered ? (order!.completedAt ?? order!.updatedAt) : checkout.refundedAt ?? checkout.payment?.completedAt ?? checkout.createdAt).toISOString(),
       mode: checkout.mode,
       status: checkout.status === 'completed' ? 'delivered' : checkout.status === 'paid' ? 'paid' : checkout.status === 'refund_pending' ? 'refund_pending' : 'refunded',
-      seller: sellerOfRecord(reseller.country, order?.source === 'own' ? { store: store.name } : null),
+      seller: sellerOfRecord(order?.source === 'own' ? { store: store.name } : null),
       sold_through: store.name,
+      logo: reseller.house ? 'bitocard' : null,
       customer: { name: customer.name, email: customer.email },
       items: [
         {
