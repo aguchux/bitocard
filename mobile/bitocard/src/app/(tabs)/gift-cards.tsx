@@ -1,15 +1,18 @@
 import { useQuery } from '@tanstack/react-query';
 import { router, useLocalSearchParams } from 'expo-router';
+import { SlidersHorizontal, X } from 'lucide-react-native';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { SkeletonTiles } from '@/components/skeleton';
 import { CardArt } from '@/components/brand-tile';
+import { filterLabels, GiftCardFilters, useGiftCardFacets } from '@/components/gift-card-filters';
 import { Button, Card, Field, inter, Notice, Page, Segmented, T, useTheme } from '@/components/ui';
 import { useAccount } from '@/lib/account';
 import { api } from '@/lib/api';
 import { saleStatusOf } from '@/lib/gift-cards';
 import { formatMoney } from '@/lib/money';
+import { filterCount, type CatalogueFilters } from '@/lib/products';
 import type { GiftCardSale } from '@/lib/types';
 import { useCatalogue } from '@/lib/use-catalogue';
 
@@ -29,8 +32,13 @@ export default function GiftCardsTab() {
   const mode = picked && picked.asked === asked ? picked.mode : asked;
   const setMode = (next: 'buy' | 'sell') => setPicked({ asked, mode: next });
   const [words, setWords] = useState('');
-  // 60 at a time with Show more, and searched by the API across every card (a market has about 1,700).
-  const catalogue = useCatalogue('gift_cards', country, currency, words);
+  const [filters, setFilters] = useState<CatalogueFilters>({});
+  const [filtering, setFiltering] = useState(false);
+  const { facets, countries } = useGiftCardFacets(country);
+  const chips = filterLabels(filters, facets, countries);
+  const count = filterCount(filters);
+  // 60 at a time with Show more, and searched and filtered by the API across every card (a market has about 1,700).
+  const catalogue = useCatalogue('gift_cards', country, currency, words, true, filters);
   const sales = useQuery({ queryKey: ['gift-card-sales'], enabled: mode === 'sell', queryFn: () => api<{ data: GiftCardSale[] }>('/v1/store/gift-card-sales') });
   const shown = catalogue.products;
 
@@ -48,7 +56,41 @@ export default function GiftCardsTab() {
           { key: 'sell', label: 'Sell' },
         ]}
       />
-      <Field label="Find a gift card" value={words} onChangeText={setWords} placeholder="Amazon, Apple, Steam…" autoCorrect={false} />
+      <Field
+        label="Find a gift card"
+        value={words}
+        onChangeText={setWords}
+        placeholder="Amazon, Apple, Steam…"
+        autoCorrect={false}
+        action={{ label: count ? `Filters, ${count} on` : 'Filters', icon: SlidersHorizontal, onPress: () => setFiltering(true) }}
+      />
+      {chips.length ? (
+        <View style={styles.chips}>
+          {chips.map(chip => (
+            <Pressable key={chip.key} accessibilityRole="button" accessibilityLabel={`Remove filter ${chip.label}`} onPress={() => setFilters(current => ({ ...current, [chip.key]: undefined }))} style={[styles.chip, { backgroundColor: theme.pinkSoft }]}>
+              <T kind="small" color={theme.pinkText} style={{ fontFamily: inter.semibold }}>
+                {chip.label}
+              </T>
+              <X size={14} color={theme.pinkText} />
+            </Pressable>
+          ))}
+          <Pressable accessibilityRole="button" onPress={() => setFilters({})} style={styles.chip} hitSlop={6}>
+            <T kind="small" color={theme.textSecondary} style={{ fontFamily: inter.semibold }}>
+              Clear all
+            </T>
+          </Pressable>
+        </View>
+      ) : null}
+      <GiftCardFilters
+        visible={filtering}
+        value={filters}
+        market={country}
+        onClose={() => setFiltering(false)}
+        onApply={next => {
+          setFilters(next);
+          setFiltering(false);
+        }}
+      />
       <T kind="small" muted>
         {mode === 'buy' ? 'Codes are delivered in the app and by email, usually in seconds.' : 'Sell an unused card for money in your wallet. Paid once the card is checked and accepted.'}
       </T>
@@ -86,7 +128,7 @@ export default function GiftCardsTab() {
 
       {catalogue.pending ? <SkeletonTiles count={6} label="Loading gift cards" /> : null}
       {catalogue.error && !catalogue.loaded ? <Notice tone="bad">The gift cards could not be loaded. Check your connection.</Notice> : null}
-      {catalogue.loaded && shown.length === 0 ? <T muted>No gift card matches.</T> : null}
+      {catalogue.loaded && shown.length === 0 ? <T muted>{count || words.trim() ? 'No gift card matches. Try fewer filters.' : 'No gift card matches.'}</T> : null}
       <View style={styles.grid}>
         {shown.map(product => (
           <Pressable
@@ -112,5 +154,7 @@ export default function GiftCardsTab() {
 
 const styles = StyleSheet.create({
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: -8 },
+  chip: { minHeight: 34, borderRadius: 17, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 6 },
   card: { width: '47%', flexGrow: 1, maxWidth: '50%', borderRadius: 18, borderWidth: 1, padding: 10, gap: 8 },
 });

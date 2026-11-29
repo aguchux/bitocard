@@ -21,16 +21,29 @@ export const categoryLabels: Record<string, string> = {
 /** Production accepts at most 60 storefront products per page. Keep every mobile catalogue request on that contract. */
 export const storeProductPageSize = 60;
 
-/** A storefront page for one category in the customer's market: the first, or from `offset`, matching words `q`. */
-export function cataloguePath(category: string, market: string, currency?: string | null, more: { q?: string; offset?: number } = {}) {
+/**
+ * bitocard.com's gift card filters (`apps/storefront/components/store/catalogue.tsx`): the card's country (or `global`,
+ * usable anywhere), its kind, how it is redeemed, its least rating, and the order.
+ */
+export type CatalogueFilters = { country?: string; gift_category?: string; redeemable?: string; rating_min?: number; sort?: 'name' | 'new' | 'rating' };
+
+/** How many filters are on (the order is not counted). */
+export const filterCount = (filters: CatalogueFilters) => [filters.country, filters.gift_category, filters.redeemable, filters.rating_min].filter(Boolean).length;
+
+/** A storefront page for one category in the customer's market: the first, or from `offset`, matching words `q` and the filters. */
+export function cataloguePath(category: string, market: string, currency?: string | null, more: { q?: string; offset?: number } & CatalogueFilters = {}) {
   const q = more.q?.trim().slice(0, 100);
   const params = [
     `category=${encodeURIComponent(category)}`,
     `market=${encodeURIComponent(market)}`,
     ...(currency ? [`currency=${encodeURIComponent(currency)}`] : []),
     ...(q ? [`q=${encodeURIComponent(q)}`] : []),
+    ...(more.country ? [`country=${encodeURIComponent(more.country.toLowerCase())}`] : []),
+    ...(more.gift_category ? [`gift_category=${encodeURIComponent(more.gift_category)}`] : []),
+    ...(more.redeemable ? [`redeemable=${encodeURIComponent(more.redeemable)}`] : []),
+    ...(more.rating_min ? [`rating_min=${more.rating_min}`] : []),
     `limit=${storeProductPageSize}`,
-    'sort=popular',
+    `sort=${more.sort ?? 'popular'}`,
     ...(more.offset ? [`offset=${more.offset}`] : []),
   ];
   return `/v1/store/products?${params.join('&')}`;
