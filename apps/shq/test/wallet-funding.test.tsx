@@ -37,6 +37,7 @@ beforeEach(() => {
         return Response.json({ data: [
           { id: "stripe", label: "Card", description: "Visa and Mastercard" },
           { id: "paystack", label: "Card, bank or USSD", description: "Card and bank transfers" },
+          { id: "paypal", label: "PayPal", description: "PayPal balance or a card" },
         ] });
       case "/v1/wallet/top-ups":
         if (request.method === "POST") {
@@ -62,6 +63,8 @@ it("shows branded gateways and sends the chosen gateway with the top-up", async 
   page();
   expect(await screen.findByRole("radio", { name: /Stripe/ })).toBeTruthy();
   expect(document.querySelector('img[src="/payment-gateways/paystack.svg"]')).toBeTruthy();
+  expect(document.querySelector('img[src="/payment-gateways/paypal.svg"]')).toBeTruthy();
+  expect(screen.getByRole("radio", { name: /PayPal/ })).toBeTruthy();
   fireEvent.click(screen.getByRole("radio", { name: /Paystack/ }));
   fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "5000" } });
   fireEvent.click(screen.getByRole("button", { name: "Create test top-up" }));

@@ -206,6 +206,85 @@ export async function fakePaystack() {
   return { ...service, state, env: { PAYSTACK_SECRET_KEY: 'sk_live_fake', PAYSTACK_API_URL: service.url } };
 }
 
+/**
+ * PayPal (OAuth and Orders v2). `state.orders` maps order ID to { id, status, body, captureStatus, fee }: CREATED until a
+ * test sets it APPROVED (the payer approved it); capturing makes it COMPLETED with a capture (`captureStatus`, default
+ * COMPLETED; `state.declineNext` refuses the next capture with INSTRUMENT_DECLINED). Creates, captures and refunds
+ * repeated with the same PayPal-Request-Id answer the first. `state.webhookValid` decides verify-webhook-signature.
+ */
+export async function fakePaypal() {
+  const state = { orders: {}, refunds: {}, requests: {}, captures: 0, refundStatus: 'COMPLETED', next: 7000, declineNext: false, webhookValid: true, verifyCalls: [] };
+  const error = (status, name, issue) => ({ status, body: { name, message: 'The requested action could not be performed.', details: issue ? [{ issue, description: issue.toLowerCase() }] : [] } });
+  const view = order => {
+    const unit = { custom_id: order.body.purchase_units[0].custom_id, invoice_id: order.body.purchase_units[0].invoice_id, amount: order.body.purchase_units[0].amount };
+    if (order.capture) unit.payments = { captures: [order.capture] };
+    return { id: order.id, status: order.status, purchase_units: [unit], links: [{ rel: 'payer-action', href: `https://www.paypal.com/checkoutnow?token=${order.id}` }] };
+  };
+  const service = await fakeService(({ method, url, headers, body }) => {
+    const path = url.split('?')[0];
+    if (method === 'POST' && path === '/v1/oauth2/token') {
+      const basic = Buffer.from(String(headers.authorization ?? '').replace(/^Basic /, ''), 'base64').toString();
+      if (basic !== 'client-fake:secret-fake') return { status: 401, body: { error: 'invalid_client', error_description: 'Client Authentication failed' } };
+      return { body: { access_token: 'A21-token', token_type: 'Bearer', expires_in: 32400 } };
+    }
+    if (headers.authorization !== 'Bearer A21-token') return { status: 401, body: { name: 'AUTHENTICATION_FAILURE', message: 'Authentication failed' } };
+    const requestId = headers['paypal-request-id'];
+    const remembered = requestId && state.requests[`${path}:${requestId}`];
+    if (method === 'POST' && remembered) return remembered;
+    const answer = reply => {
+      if (requestId) state.requests[`${path}:${requestId}`] = reply;
+      return reply;
+    };
+    if (method === 'POST' && path === '/v2/checkout/orders') {
+      const currency = body.purchase_units[0].amount.currency_code;
+      if (!['USD', 'EUR', 'GBP'].includes(currency)) return error(422, 'UNPROCESSABLE_ENTITY', 'CURRENCY_NOT_SUPPORTED');
+      const id = `ORD${(state.next += 1)}`;
+      state.orders[id] = { id, status: 'CREATED', body, captureStatus: 'COMPLETED', fee: null };
+      return answer({ status: 201, body: view(state.orders[id]) });
+    }
+    const capture = /^\/v2\/checkout\/orders\/([^/]+)\/capture$/.exec(path);
+    if (method === 'POST' && capture) {
+      const order = state.orders[capture[1]];
+      if (!order) return error(404, 'RESOURCE_NOT_FOUND', 'INVALID_RESOURCE_ID');
+      if (order.status === 'COMPLETED') return error(422, 'UNPROCESSABLE_ENTITY', 'ORDER_ALREADY_CAPTURED');
+      if (order.status !== 'APPROVED') return error(422, 'UNPROCESSABLE_ENTITY', 'ORDER_NOT_APPROVED');
+      if (state.declineNext) {
+        state.declineNext = false;
+        order.status = 'CREATED';
+        return error(422, 'UNPROCESSABLE_ENTITY', 'INSTRUMENT_DECLINED');
+      }
+      state.captures += 1;
+      const unit = order.body.purchase_units[0];
+      order.status = 'COMPLETED';
+      order.capture = {
+        id: `CAP${(state.next += 1)}`,
+        status: order.captureStatus,
+        amount: unit.amount,
+        custom_id: unit.custom_id,
+        invoice_id: unit.invoice_id,
+        ...(order.fee ? { seller_receivable_breakdown: { paypal_fee: { currency_code: unit.amount.currency_code, value: order.fee } } } : {}),
+      };
+      return answer({ status: 201, body: view(order) });
+    }
+    const read = /^\/v2\/checkout\/orders\/([^/]+)$/.exec(path);
+    if (method === 'GET' && read) return state.orders[read[1]] ? { body: view(state.orders[read[1]]) } : error(404, 'RESOURCE_NOT_FOUND', 'INVALID_RESOURCE_ID');
+    const refund = /^\/v2\/payments\/captures\/([^/]+)\/refund$/.exec(path);
+    if (method === 'POST' && refund) {
+      const id = `REF${(state.next += 1)}`;
+      state.refunds[id] = { id, capture: refund[1], amount: body.amount, status: state.refundStatus };
+      return answer({ status: 201, body: state.refunds[id] });
+    }
+    const readRefund = /^\/v2\/payments\/refunds\/([^/]+)$/.exec(path);
+    if (method === 'GET' && readRefund) return state.refunds[readRefund[1]] ? { body: state.refunds[readRefund[1]] } : error(404, 'RESOURCE_NOT_FOUND');
+    if (method === 'POST' && path === '/v1/notifications/verify-webhook-signature') {
+      state.verifyCalls.push(body);
+      return { body: { verification_status: state.webhookValid && body.webhook_id === 'WH-fake' ? 'SUCCESS' : 'FAILURE' } };
+    }
+    return error(404, 'NOT_FOUND');
+  });
+  return { ...service, state, env: { PAYPAL_CLIENT_ID: 'client-fake', PAYPAL_CLIENT_SECRET: 'secret-fake', PAYPAL_WEBHOOK_ID: 'WH-fake', PAYPAL_API_URL: service.url } };
+}
+
 /** Open Exchange Rates latest.json. `state.rates` maps currency to units per USD. */
 export async function fakeOpenExchangeRates() {
   const state = { rates: {}, down: false };

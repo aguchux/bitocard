@@ -12,6 +12,7 @@ const gatewayBrands: Record<string, GatewayBrand> = {
   paystack: { name: 'Paystack', logo: require('../../assets/payment-gateways/paystack.svg') },
   flutterwave: { name: 'Flutterwave', logo: require('../../assets/payment-gateways/flutterwave.svg') },
   monnify: { name: 'Monnify', logo: require('../../assets/payment-gateways/monnify.svg') },
+  paypal: { name: 'PayPal', logo: require('../../assets/payment-gateways/paypal.svg') },
   pawapay: { name: 'pawaPay', logo: require('../../assets/payment-gateways/pawapay.svg'), wide: true },
 };
 

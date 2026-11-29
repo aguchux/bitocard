@@ -67,10 +67,11 @@ describe("Add funds", () => {
   test("one amount, then branded gateways and bank deposit; the first gateway is chosen", () => {
     const paystack = { ...card, id: "paystack", label: "Card, bank or USSD", description: "Cards and bank transfer" };
     const flutterwave = { ...card, id: "flutterwave", label: "Card, bank or mobile money", description: "Cards and mobile money" };
-    const html = renderToStaticMarkup(createElement(AddFunds, { wallet: wallet([card, paystack, flutterwave]), bankDeposits: options }));
+    const paypal = { ...card, id: "paypal", label: "PayPal", description: "Pay with your PayPal balance, or a card through PayPal" };
+    const html = renderToStaticMarkup(createElement(AddFunds, { wallet: wallet([card, paystack, flutterwave, paypal]), bankDeposits: options }));
     expect(html.match(/name="amount"/g)).toHaveLength(1);
     expect(html).toContain('checked="" value="stripe"');
-    for (const [id, name] of [["stripe", "Stripe"], ["paystack", "Paystack"], ["flutterwave", "Flutterwave"]]) {
+    for (const [id, name] of [["stripe", "Stripe"], ["paystack", "Paystack"], ["flutterwave", "Flutterwave"], ["paypal", "PayPal"]]) {
       expect(html).toContain(`value="${id}"`);
       expect(html).toContain(`src="/payment-gateways/${id}.svg"`);
       expect(html).toContain(`>${name}</span>`);

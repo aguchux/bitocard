@@ -73,7 +73,7 @@ export function presentTopUp(payment: Payment) {
     source: payment.purpose === 'reserved_account_deposit' ? ('bank_transfer' as const) : ('checkout' as const),
     amount: minor(payment.amountMinor),
     currency: payment.currency,
-    /** The gateway the payer used (`stripe`, `flutterwave`, `monnify`, `pawapay`, `paystack`; `sandbox` in test mode); bank transfers name the account's provider. */
+    /** The gateway the payer used (`stripe`, `flutterwave`, `monnify`, `pawapay`, `paystack`, `paypal`; `sandbox` in test mode); bank transfers name the account's provider. */
     method: payment.provider,
     checkout_url: payment.status === 'pending' ? payment.checkoutUrl : null,
     failure_reason: payment.failureReason,
@@ -1080,7 +1080,7 @@ export class PaymentsService {
     if (payment.unmatchedAt || payment.provider === 'sandbox') return;
     const provider = await this.providerFor(payment);
     if (!provider) return;
-    const result = await provider.verify(paymentRef(payment));
+    const result = await provider.verify(paymentRef(payment), { closed: true });
     if (result?.status === 'succeeded' && result.reference === payment.reference) await this.unmatched(payment, result, 'late');
   }
 

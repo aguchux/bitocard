@@ -7,6 +7,7 @@ const gatewayNames = new Map([
   ["flutterwave", "Flutterwave"],
   ["monnify", "Monnify"],
   ["pawapay", "pawaPay"],
+  ["paypal", "PayPal"],
 ]);
 
 /** Present the gateway by name while keeping the method ID and its supported channels separate. */

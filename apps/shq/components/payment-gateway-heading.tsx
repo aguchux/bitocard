@@ -7,6 +7,7 @@ const gatewayNames = {
   flutterwave: "Flutterwave",
   monnify: "Monnify",
   pawapay: "pawaPay",
+  paypal: "PayPal",
 } satisfies Record<PaymentGateway, string>;
 
 export function PaymentGatewayHeading({ gateway }: { gateway: PaymentGateway }) {

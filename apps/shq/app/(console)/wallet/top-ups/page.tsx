@@ -22,6 +22,7 @@ const paidWith: Record<TopUp["method"], string> = {
   flutterwave: "Card, bank or mobile money",
   monnify: "Bank transfer or card",
   paystack: "Card, bank or USSD",
+  paypal: "PayPal",
   pawapay: "Mobile money",
   sandbox: "Sandbox",
 };

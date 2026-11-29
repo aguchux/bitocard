@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
 import { adminClient, adminCode, lastEmailCode, resellerClient, startApp } from './helpers.mjs';
-import { fakeFlutterwave, fakeMonnify, fakePawapay, fakePaystack, fakeStripe } from './fakes.mjs';
+import { fakeFlutterwave, fakeMonnify, fakePawapay, fakePaypal, fakePaystack, fakeStripe } from './fakes.mjs';
 
 const { EmailService } = await import('../dist/notifications/email.service.js');
 
@@ -17,10 +17,11 @@ let pawapay;
 let monnify;
 let flw;
 let paystack;
+let paypal;
 
 before(async () => {
-  [stripe, pawapay, monnify, flw, paystack] = await Promise.all([fakeStripe(), fakePawapay(), fakeMonnify(), fakeFlutterwave(), fakePaystack()]);
-  server = await startApp({ env: { ...stripe.env, ...pawapay.env, ...monnify.env, ...flw.env, ...paystack.env, CRON_SECRET: 'cron-secret' } });
+  [stripe, pawapay, monnify, flw, paystack, paypal] = await Promise.all([fakeStripe(), fakePawapay(), fakeMonnify(), fakeFlutterwave(), fakePaystack(), fakePaypal()]);
+  server = await startApp({ env: { ...stripe.env, ...pawapay.env, ...monnify.env, ...flw.env, ...paystack.env, ...paypal.env, CRON_SECRET: 'cron-secret' } });
   prisma = server.app.get((await import('../dist/database/prisma.service.js')).PrismaService);
   // Paying at checkout (customer wallets, on by default, are tested in customer-wallets.test.mjs).
   await prisma.featureSwitch.create({ data: { key: 'customer_wallets', enabled: false } });
@@ -37,7 +38,7 @@ before(async () => {
 
 after(async () => {
   await server?.close();
-  await Promise.all([stripe?.close(), pawapay?.close(), monnify?.close(), flw?.close(), paystack?.close()]);
+  await Promise.all([stripe?.close(), pawapay?.close(), monnify?.close(), flw?.close(), paystack?.close(), paypal?.close()]);
 });
 
 async function verifiedReseller(options) {
@@ -83,7 +84,7 @@ describe('payment methods per market', () => {
 
     const refused = await reseller.browser.post('/v1/wallet/top-ups', { amount: 500000, method: 'pawapay' });
     assert.deepEqual([refused.status, refused.json.error.code, refused.json.error.param], [400, 'payment_method_unavailable', 'method']);
-    const unknown = await setMethods('NG', 'wallet_top_up', ['paypal']);
+    const unknown = await setMethods('NG', 'wallet_top_up', ['venmo']);
     assert.equal(unknown.status, 400);
     const audit = await prisma.auditLog.findFirst({ where: { action: 'country.payment_methods_changed', targetId: 'NG' }, orderBy: { createdAt: 'desc' } });
     assert.deepEqual(audit.after, { purpose: 'wallet_top_up', enabled: ['stripe', 'flutterwave', 'monnify'] });

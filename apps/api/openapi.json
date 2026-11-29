@@ -33518,7 +33518,8 @@
               "flutterwave",
               "monnify",
               "pawapay",
-              "paystack"
+              "paystack",
+              "paypal"
             ]
           },
           "return_url": {
@@ -34735,13 +34736,14 @@
           },
           "method": {
             "type": "string",
-            "description": "How it was paid: `stripe` (card), `flutterwave` (card, bank or mobile money), `monnify` (bank transfer or card), `pawapay` (mobile money), `paystack` (card, bank transfer or USSD), or `sandbox` in test mode. Bank transfers into a reserved account name the account’s provider.",
+            "description": "How it was paid: `stripe` (card), `flutterwave` (card, bank or mobile money), `monnify` (bank transfer or card), `pawapay` (mobile money), `paystack` (card, bank transfer or USSD), `paypal` (PayPal balance or a card through PayPal), or `sandbox` in test mode. Bank transfers into a reserved account name the account’s provider.",
             "enum": [
               "stripe",
               "flutterwave",
               "monnify",
               "pawapay",
               "paystack",
+              "paypal",
               "sandbox"
             ]
           },
@@ -39594,7 +39596,8 @@
               "flutterwave",
               "monnify",
               "pawapay",
-              "paystack"
+              "paystack",
+              "paypal"
             ]
           },
           "label": {
@@ -46267,7 +46270,8 @@
               "flutterwave",
               "stripe",
               "monnify",
-              "paystack"
+              "paystack",
+              "paypal"
             ]
           },
           "kind": {
@@ -46416,7 +46420,8 @@
               "flutterwave",
               "stripe",
               "monnify",
-              "paystack"
+              "paystack",
+              "paypal"
             ]
           },
           "mode": {

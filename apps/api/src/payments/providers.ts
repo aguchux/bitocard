@@ -66,8 +66,11 @@ export interface CheckoutProvider {
    * (Stripe's session, pawaPay's deposit, Monnify's transaction), stored so checks and notifications find the payment.
    */
   createCheckout(input: CheckoutInput): Promise<{ checkoutUrl: string; providerTransactionId?: string }>;
-  /** Null when the provider has no transaction for it yet (the payer has not paid). */
-  verify(payment: PaymentRef): Promise<ChargeResult | null>;
+  /**
+   * Null when the provider has no transaction for it yet (the payer has not paid). `closed`: the payment was already
+   * given up on, so a gateway that takes the money only when asked (PayPal's capture) leaves an approval to lapse.
+   */
+  verify(payment: PaymentRef, options?: { closed?: boolean }): Promise<ChargeResult | null>;
   /**
    * Closes an unpaid payment page so it can no longer be paid (the payer cancelled). Gateways without one leave the page
    * open; money paid on it after the payment is closed is refunded. Throws a definite ProviderError if it was paid.

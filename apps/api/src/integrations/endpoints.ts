@@ -34,6 +34,7 @@ const addresses: Record<string, Address[]> = {
   stripe: [{ key: 'STRIPE_API_URL', live: 'https://api.stripe.com', sandbox: 'https://api.stripe.com' }],
   // Paystack test keys (sk_test_...) use the live address too.
   paystack: [{ key: 'PAYSTACK_API_URL', live: 'https://api.paystack.co', sandbox: 'https://api.paystack.co' }],
+  paypal: [{ key: 'PAYPAL_API_URL', live: 'https://api-m.paypal.com', sandbox: 'https://api-m.sandbox.paypal.com' }],
 };
 
 /** Each integration's Sandbox switch. */
@@ -49,6 +50,7 @@ export const sandboxSwitches = {
   flutterwave: 'FLUTTERWAVE_SANDBOX',
   stripe: 'STRIPE_SANDBOX',
   paystack: 'PAYSTACK_SANDBOX',
+  paypal: 'PAYPAL_SANDBOX',
 } as const satisfies Record<string, keyof AppConfig>;
 
 type Config = Partial<Record<keyof AppConfig, unknown>>;

@@ -17,7 +17,7 @@ export type ConnectableField = {
 };
 
 /** The provider addresses checks use, already resolved for live or sandbox (`urlsFor`; tests point them at fakes). */
-type Urls = Pick<AppConfig, 'RELOADLY_AUTH_URL' | 'RELOADLY_TOPUPS_URL' | 'VTPASS_API_URL' | 'ZENDIT_API_URL' | 'PAWAPAY_API_URL' | 'REMITA_API_URL' | 'AFRICAS_TALKING_API_URL' | 'AFRICAS_TALKING_DATA_URL' | 'FLUTTERWAVE_API_URL' | 'MONNIFY_API_URL' | 'STRIPE_API_URL' | 'PAYSTACK_API_URL'>;
+type Urls = Pick<AppConfig, 'RELOADLY_AUTH_URL' | 'RELOADLY_TOPUPS_URL' | 'VTPASS_API_URL' | 'ZENDIT_API_URL' | 'PAWAPAY_API_URL' | 'REMITA_API_URL' | 'AFRICAS_TALKING_API_URL' | 'AFRICAS_TALKING_DATA_URL' | 'FLUTTERWAVE_API_URL' | 'MONNIFY_API_URL' | 'STRIPE_API_URL' | 'PAYSTACK_API_URL' | 'PAYPAL_API_URL'>;
 
 export type ConnectableIntegration = {
   /** Matches the platform integration group's id, so admins find both in one place. */
@@ -222,6 +222,28 @@ export const connectableIntegrations: ConnectableIntegration[] = [
       if (result?.status !== true) throw refused('paystack');
     },
     fromSettings: config => ({ secret_key: config.PAYSTACK_SECRET_KEY }),
+  },
+  {
+    id: 'paypal',
+    kind: 'payment_gateway',
+    name: 'PayPal',
+    description: 'PayPal balance and card checkout on PayPal, paid into your own PayPal business account (in US dollars where PayPal does not take your currency).',
+    fields: [
+      field('client_id', 'Client ID', { help: 'PayPal developer dashboard > Apps & Credentials. A Sandbox app’s credentials are for the sandbox, a Live app’s for live.' }),
+      secret('client_secret', 'Secret'),
+      field('webhook_id', 'Webhook ID', { required: false, help: 'Optional: the app’s webhook ID, from its Webhooks list.' }),
+    ],
+    // PayPal's sandbox and live are separate apps at separate addresses: the address follows the environment checked.
+    check: async (values, urls) => {
+      const basic = Buffer.from(`${values.client_id}:${values.client_secret}`).toString('base64');
+      const token = await providerRequest<{ access_token?: string }>('paypal', `${urls.PAYPAL_API_URL}/v1/oauth2/token`, {
+        method: 'POST',
+        headers: { authorization: `Basic ${basic}` },
+        form: { grant_type: 'client_credentials' },
+      });
+      if (!token?.access_token) throw refused('paypal');
+    },
+    fromSettings: config => ({ client_id: config.PAYPAL_CLIENT_ID, client_secret: config.PAYPAL_CLIENT_SECRET, webhook_id: config.PAYPAL_WEBHOOK_ID }),
   },
 ];
 

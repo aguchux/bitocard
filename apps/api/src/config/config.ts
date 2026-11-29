@@ -197,6 +197,15 @@ export const configSchema = z.object({
   PAYSTACK_API_URL: z.string().url().default('https://api.paystack.co'),
   /** on: the test secret key (sk_test_…) for checks only; Paystack is never used for live payments. */
   PAYSTACK_SANDBOX: flag.prefault('off'),
+  /** PayPal (Orders v2): payment pages paid with a PayPal balance or a card. Sandbox and live are separate apps and addresses. */
+  PAYPAL_CLIENT_ID: z.string().optional(),
+  PAYPAL_CLIENT_SECRET: z.string().optional(),
+  /** The webhook's ID from the PayPal app's Webhooks list: notifications are checked with PayPal under it. */
+  PAYPAL_WEBHOOK_ID: z.string().optional(),
+  /** Leave at the default to follow PAYPAL_SANDBOX; any other value overrides it. */
+  PAYPAL_API_URL: z.string().url().default('https://api-m.paypal.com'),
+  /** on: the sandbox app's credentials at PayPal's sandbox, for Test connection only; PayPal is never used for live payments. */
+  PAYPAL_SANDBOX: flag.prefault('off'),
   /** Where the payment page sends the payer back to when the caller gives no return_url. */
   PAYMENT_RETURN_URL: z.string().url().default('https://shq.bitocard.com/wallet'),
   /**

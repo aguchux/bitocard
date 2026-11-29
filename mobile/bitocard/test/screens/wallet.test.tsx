@@ -16,6 +16,7 @@ const wallet = {
   top_up_methods: [
     { object: 'payment_method', id: 'paystack', label: 'Card, bank or USSD', description: 'Pay on Paystack', networks: ['Visa', 'USSD'] },
     { object: 'payment_method', id: 'flutterwave', label: 'Card, bank or mobile money', description: 'Pay on Flutterwave', networks: ['Visa', 'Mobile money'] },
+    { object: 'payment_method', id: 'paypal', label: 'PayPal', description: 'Pay with your PayPal balance, or a card through PayPal', networks: [] },
   ],
   reserved_accounts: [], reserved_accounts_available: true, reserved_account_needs_bvn: true,
   wallets: [{ currency: 'NGN', primary: true, balance: 4825000, removable: false }, { currency: 'USD', primary: false, balance: 1240, removable: false }],
@@ -60,6 +61,7 @@ test('Add funds opens the provider’s page and follows the top-up until it is c
   });
   await renderScreen(<AddFunds />);
   expect(await screen.findByText('Paystack')).toBeTruthy();
+  expect(screen.getByText('PayPal')).toBeTruthy();
   expect(screen.getByText('Flutterwave')).toBeTruthy();
   await fireEvent.press(screen.getByRole('radio', { name: /Flutterwave/ }));
   await fireEvent.changeText(screen.getByLabelText('Amount (NGN)'), '20,000');

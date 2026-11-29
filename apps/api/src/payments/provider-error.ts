@@ -27,6 +27,9 @@ type ErrorReply = {
   failureReason?: { failureCode?: string; failureMessage?: string };
   /** Cloudflare's shape. */
   errors?: Array<{ message?: string }>;
+  /** PayPal's: the general `message`, then what is wrong in `details` (`issue` codes such as INSTRUMENT_DECLINED). */
+  details?: Array<{ issue?: string; description?: string }>;
+  error_description?: string;
 };
 
 /**
@@ -51,7 +54,8 @@ export function errorText(body: unknown, text: string, status: number) {
   const failure = reply.failureReason ? [reply.failureReason.failureCode, reply.failureReason.failureMessage].filter(Boolean).join(': ') : '';
   const found =
     reply.message ?? reply.responseMessage ?? reply.errorMessage ?? (typeof reply.error === 'string' ? reply.error : reply.error?.message) ?? (failure || reply.errorCode) ?? (Array.isArray(reply.errors) ? reply.errors.map(error => error?.message).filter(Boolean).join('; ') || undefined : undefined);
-  if (found) return clip(found, 300);
+  const details = Array.isArray(reply.details) ? reply.details.map(item => [item?.issue, item?.description].filter(Boolean).join(': ')).filter(Boolean).join('; ') : '';
+  if (found) return clip(details ? `${found} (${details})` : reply.error_description ? `${found}: ${reply.error_description}` : found, 300);
   const excerpt = text.replace(/\s+/g, ' ').trim().slice(0, 200);
   return excerpt ? `HTTP ${status}: ${excerpt}` : `HTTP ${status}`;
 }

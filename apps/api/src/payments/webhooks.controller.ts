@@ -9,6 +9,7 @@ import { PayoutsService } from '../payouts/payouts.service.js';
 import { ChargebacksService } from './chargebacks.service.js';
 import { PaymentProviders } from './payment-providers.js';
 import { PaymentsService } from './payments.service.js';
+import { paypalOrderOf } from './paypal.provider.js';
 import { fromPaystackReference } from './paystack.provider.js';
 
 const untrusted = () => new ApiError(HttpStatus.UNAUTHORIZED, 'authentication_error', 'signature_invalid', 'Webhook signature is missing or wrong.');
@@ -20,6 +21,8 @@ type MonnifyEvent = { eventType?: string; eventData?: { transactionReference?: s
 type StripeEvent = { type?: string; data?: { object?: { id?: string; object?: string } } };
 
 type PawapayDeposit = { depositId?: string };
+
+type PaypalEvent = { event_type?: string; resource?: { id?: string; supplementary_data?: { related_ids?: { order_id?: string } } } };
 
 type PaystackEvent = { event?: string; data?: { reference?: string; channel?: string; authorization?: { channel?: string } } };
 
@@ -107,5 +110,20 @@ export class ProviderWebhooksController {
       return { received: true, ...(await this.payments.paymentNotice('paystack', { reference: fromPaystackReference(body.data.reference) })) };
     }
     return { received: true };
+  }
+
+  /**
+   * PayPal: an order approved or a capture completed, pending, denied or declined, checked with PayPal under the webhook's
+   * ID; the order named is then read back (and captured once approved) before any money moves.
+   */
+  @Post('paypal')
+  @HttpCode(HttpStatus.OK)
+  async paypal(@Req() req: Request & { rawBody?: Buffer }, @Body() body: PaypalEvent) {
+    const paypal = this.providers.paypal;
+    const headers = Object.fromEntries(['paypal-auth-algo', 'paypal-cert-url', 'paypal-transmission-id', 'paypal-transmission-sig', 'paypal-transmission-time'].map(name => [name, req.get(name)]));
+    if (!paypal || !(await paypal.webhookTrusted(headers, req.rawBody))) throw untrusted();
+    const order = paypalOrderOf(body);
+    if (!order) return { received: true };
+    return { received: true, ...(await this.payments.paymentNotice('paypal', { providerTransactionId: order })) };
   }
 }

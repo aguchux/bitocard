@@ -6,6 +6,7 @@ import type { LedgerMode } from '../generated/prisma/client.js';
 import { FlutterwaveProvider } from './flutterwave.provider.js';
 import { MonnifyProvider } from './monnify.provider.js';
 import { PawapayPaymentsProvider } from './pawapay.provider.js';
+import { PaypalProvider } from './paypal.provider.js';
 import { PaystackProvider } from './paystack.provider.js';
 import type { CheckoutProvider, ReservedAccountProvider, TransferProvider } from './providers.js';
 import { SandboxProvider } from './sandbox.provider.js';
@@ -19,6 +20,7 @@ export const paymentGateways = {
   monnify: { name: 'Monnify', label: 'Bank transfer or card', description: 'Nigerian bank transfer, USSD or card' },
   pawapay: { name: 'pawaPay', label: 'Mobile money', description: 'Approve the payment on your phone with your mobile money provider' },
   paystack: { name: 'Paystack', label: 'Card, bank or USSD', description: 'Cards, bank transfer, USSD and mobile money where available' },
+  paypal: { name: 'PayPal', label: 'PayPal', description: 'Pay with your PayPal balance, or a card through PayPal' },
 } as const;
 export type PaymentGateway = keyof typeof paymentGateways;
 export const isPaymentGateway = (value: string): value is PaymentGateway => Object.hasOwn(paymentGateways, value);
@@ -40,6 +42,7 @@ export class PaymentProviders {
     stripe: StripeProvider | null;
     pawapay: PawapayPaymentsProvider | null;
     paystack: PaystackProvider | null;
+    paypal: PaypalProvider | null;
   };
 
   constructor(private readonly integrations: IntegrationsService) {
@@ -58,6 +61,11 @@ export class PaymentProviders {
         stripe: config.STRIPE_SECRET_KEY && !inSandbox(settings, 'stripe') && this.liveKey('stripe', config.STRIPE_SECRET_KEY) ? new StripeProvider(config.STRIPE_SECRET_KEY, config.STRIPE_API_URL, config.STRIPE_WEBHOOK_SECRET, config.STRIPE_TAX_CODE) : null,
         pawapay: config.PAWAPAY_API_TOKEN && !inSandbox(settings, 'pawapay') ? new PawapayPaymentsProvider(config.PAWAPAY_API_TOKEN, config.PAWAPAY_API_URL, config.PAWAPAY_CALLBACK_TOKEN) : null,
         paystack: config.PAYSTACK_SECRET_KEY && !inSandbox(settings, 'paystack') && this.liveKey('paystack', config.PAYSTACK_SECRET_KEY) ? new PaystackProvider(config.PAYSTACK_SECRET_KEY, config.PAYSTACK_API_URL) : null,
+        // PayPal's sandbox is its own app at its own address: with the switch on, its credentials are only tested.
+        paypal:
+          config.PAYPAL_CLIENT_ID && config.PAYPAL_CLIENT_SECRET && !inSandbox(settings, 'paypal')
+            ? new PaypalProvider(config.PAYPAL_CLIENT_ID, config.PAYPAL_CLIENT_SECRET, config.PAYPAL_API_URL, config.PAYPAL_WEBHOOK_ID)
+            : null,
       };
     });
   }
@@ -94,6 +102,10 @@ export class PaymentProviders {
     return this.clients().paystack;
   }
 
+  get paypal() {
+    return this.clients().paypal;
+  }
+
   /** A gateway set up for live payments (credentials set, not switched to its sandbox), or null. */
   live(gateway: string): CheckoutProvider | null {
     if (!isPaymentGateway(gateway)) return null;
@@ -114,6 +126,9 @@ export class PaymentProviders {
     if (gateway === 'stripe' && credentials.secret_key) return new StripeProvider(credentials.secret_key, config.STRIPE_API_URL, credentials.webhook_secret || undefined);
     if (gateway === 'flutterwave' && credentials.secret_key) return new FlutterwaveProvider(credentials.secret_key, config.FLUTTERWAVE_API_URL, credentials.webhook_hash || undefined);
     if (gateway === 'paystack' && credentials.secret_key) return new PaystackProvider(credentials.secret_key, config.PAYSTACK_API_URL);
+    if (gateway === 'paypal' && credentials.client_id && credentials.client_secret) {
+      return new PaypalProvider(credentials.client_id, credentials.client_secret, config.PAYPAL_API_URL, credentials.webhook_id || undefined);
+    }
     if (gateway === 'monnify' && credentials.api_key && credentials.secret_key && credentials.contract_code) {
       return new MonnifyProvider(credentials.api_key, credentials.secret_key, credentials.contract_code, config.MONNIFY_API_URL);
     }

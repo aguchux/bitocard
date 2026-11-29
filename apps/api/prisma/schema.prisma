@@ -2493,7 +2493,7 @@ enum PaymentMethodPurpose {
 model PaymentMethod {
   countryCode String               @map("country_code") @db.Char(2)
   purpose     PaymentMethodPurpose
-  /// stripe, flutterwave, monnify, pawapay or paystack.
+  /// stripe, flutterwave, monnify, pawapay, paystack or paypal.
   gateway     String
   enabled     Boolean              @default(true)
   /// Lower first; the first offered is the default.
