@@ -8,11 +8,13 @@ export const resellerMfaMethods: readonly MfaMethod[] = ['authenticator', 'email
 export const twoStepSwitch = 'reseller_two_step' as const;
 
 /** Every SHQ account requires two-step sign-in. The old feature switch remains readable for migration compatibility. */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- kept for callers until the old switch is removed
 export async function twoStepRequired(_prisma: PrismaService, _userId: string) {
   return true;
 }
 
 /** SHQ permits only an authenticator app or codes sent to the account's email. */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- kept for callers until the old switch is removed
 export async function twoStepAllowed(_prisma: PrismaService, _userId: string): Promise<MfaMethod[]> {
   return [...resellerMfaMethods];
 }

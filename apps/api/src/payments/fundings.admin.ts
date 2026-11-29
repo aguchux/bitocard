@@ -4,7 +4,7 @@ import { Type } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Max, Min } from 'class-validator';
 import { AdminRoles, RealmOnly } from '../auth/caller.js';
 import { PrismaService } from '../database/prisma.service.js';
-import type { LedgerMode, Prisma } from '../generated/prisma/client.js';
+import type { LedgerMode } from '../generated/prisma/client.js';
 
 const sources = ['gateway', 'static_account', 'manual', 'bank_deposit'] as const;
 const outcomes = ['pending', 'succeeded', 'failed'] as const;
