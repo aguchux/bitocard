@@ -78,9 +78,13 @@ describe('payment methods per market', () => {
     const set = await setMethods('NG', 'wallet_top_up', ['stripe', 'flutterwave', 'monnify']);
     assert.equal(set.status, 200, JSON.stringify(set.json));
     assert.deepEqual(set.json.wallet_top_up.filter(row => row.enabled).map(row => row.gateway), ['stripe', 'flutterwave', 'monnify']);
+    // The naira wallet is paid through the local gateways only; the US dollar wallet through Stripe (and PayPal) only.
     const methods = (await reseller.browser.get('/v1/wallet/payment-methods')).json.data;
-    assert.deepEqual(methods.map(method => [method.id, method.label]), [['stripe', 'Card'], ['flutterwave', 'Card, bank or mobile money'], ['monnify', 'Bank transfer or card']]);
-    assert.ok(!JSON.stringify(methods).includes('Stripe'), 'payers see what they pay with, not the provider');
+    assert.deepEqual(methods.map(method => [method.id, method.label]), [['flutterwave', 'Card, bank or mobile money'], ['monnify', 'Bank transfer or card']]);
+    assert.ok(!JSON.stringify(methods).includes('Flutterwave'), 'payers see what they pay with, not the provider');
+    assert.deepEqual((await reseller.browser.get('/v1/wallet/payment-methods?currency=USD')).json.data.map(method => method.id), ['stripe']);
+    const local = await reseller.browser.post('/v1/wallet/top-ups', { amount: 500000, method: 'stripe' });
+    assert.deepEqual([local.status, local.json.error?.code], [400, 'payment_method_unavailable'], 'not Stripe for naira while a local gateway is on');
 
     const refused = await reseller.browser.post('/v1/wallet/top-ups', { amount: 500000, method: 'pawapay' });
     assert.deepEqual([refused.status, refused.json.error.code, refused.json.error.param], [400, 'payment_method_unavailable', 'method']);
@@ -97,12 +101,23 @@ describe('payment methods per market', () => {
     const code = await adminCode(server, admin);
     assert.equal((await admin.put('/v1/admin/integrations/monnify', { values: { MONNIFY_SANDBOX: true }, code })).status, 200);
     const reseller = await verifiedReseller();
-    assert.deepEqual((await reseller.browser.get('/v1/wallet/payment-methods')).json.data.map(method => method.id), ['stripe', 'flutterwave']);
+    assert.deepEqual((await reseller.browser.get('/v1/wallet/payment-methods')).json.data.map(method => method.id), ['flutterwave']);
     const sandbox = await reseller.browser.get('/v1/wallet/payment-methods', { 'bitocard-mode': 'test' });
-    assert.deepEqual(sandbox.json.data.map(method => method.id), ['stripe', 'flutterwave', 'monnify'], 'the sandbox stands in for every method switched on');
+    assert.deepEqual(sandbox.json.data.map(method => method.id), ['flutterwave', 'monnify'], 'the sandbox stands in for every local method switched on');
     assert.equal((await admin.put('/v1/admin/integrations/monnify', { values: { MONNIFY_SANDBOX: false }, code: await adminCode(server, admin) })).status, 200);
   });
 });
+
+/** Runs `fn` with Nigeria's top-ups through Stripe alone: Stripe takes naira only where no local gateway is on. */
+async function stripeOnlyInNigeria(fn) {
+  const before = (await admin.get('/v1/admin/countries/NG/payment-methods')).json.wallet_top_up.filter(row => row.enabled).map(row => row.gateway);
+  assert.equal((await setMethods('NG', 'wallet_top_up', ['stripe'])).status, 200);
+  try {
+    await fn();
+  } finally {
+    await setMethods('NG', 'wallet_top_up', before);
+  }
+}
 
 describe('wallet top-ups through each gateway', () => {
   test('Stripe cannot take the currency: charged in US dollars, credited in the local amount, and remembered', async () => {
@@ -187,7 +202,7 @@ describe('wallet top-ups through each gateway', () => {
     }
   });
 
-  test('Stripe: a Checkout page, credited once when the signed notification is confirmed with Stripe', async () => {
+  test('Stripe: a Checkout page, credited once when the signed notification is confirmed with Stripe', () => stripeOnlyInNigeria(async () => {
     const reseller = await verifiedReseller();
     const created = await reseller.browser.post('/v1/wallet/top-ups', { amount: 500000, method: 'stripe' });
     assert.equal(created.status, 201, JSON.stringify(created.json));
@@ -211,9 +226,9 @@ describe('wallet top-ups through each gateway', () => {
     assert.equal((await reseller.browser.get('/v1/wallet')).json.available, 500000, 'credited once, in full');
     const fee = await prisma.ledgerAccount.findFirst({ where: { kind: 'processing_fees', ownerKey: 'provider:stripe', mode: 'live', currency: 'NGN' } });
     assert.equal(fee.balanceMinor, 7500n, 'Stripe’s fee is BitoCard’s cost');
-  });
+  }));
 
-  test('the payer cancels an unpaid top-up: Stripe’s page is expired and the top-up closed; one paid after all is credited instead', async () => {
+  test('the payer cancels an unpaid top-up: Stripe’s page is expired and the top-up closed; one paid after all is credited instead', () => stripeOnlyInNigeria(async () => {
     const reseller = await verifiedReseller();
     const open = async amount => {
       const created = await reseller.browser.post('/v1/wallet/top-ups', { amount, method: 'stripe' });
@@ -245,7 +260,7 @@ describe('wallet top-ups through each gateway', () => {
 
     const other = await verifiedReseller();
     assert.equal((await other.browser.post(`/v1/wallet/top-ups/${settling.payment.id}/cancel`, {})).status, 404, 'only your own');
-  });
+  }));
 
   test('admins set how long a payment page may stay unpaid: past it, live and sandbox payments close as not completed', async () => {
     const setTimeoutMinutes = async minutes => (await admin.put('/v1/admin/integrations/checkout', { values: { PAYMENT_TIMEOUT_MINUTES: minutes }, code: await adminCode(server, admin) })).status;
@@ -265,7 +280,8 @@ describe('wallet top-ups through each gateway', () => {
       }
       assert.equal((await prisma.payment.findUniqueOrThrow({ where: { id: fresh.json.id } })).status, 'pending', 'still within the timeout');
 
-      const stripePage = await reseller.browser.post('/v1/wallet/top-ups', { amount: 50_000, method: 'stripe' });
+      // Stripe takes the US dollar wallet's top-ups (naira goes through the local gateways switched on).
+      const stripePage = await reseller.browser.post('/v1/wallet/top-ups', { amount: 50_000, method: 'stripe', currency: 'USD' });
       const payment = await prisma.payment.findUniqueOrThrow({ where: { id: stripePage.json.id } });
       const expiresAt = Number(stripe.state.sessions[payment.providerTransactionId].fields.expires_at);
       assert.ok(expiresAt >= Math.floor(Date.now() / 1000) + 30 * 60, 'never sooner than Stripe’s 30-minute minimum');
@@ -312,7 +328,7 @@ describe('wallet top-ups through each gateway', () => {
     assert.deepEqual([method.id, method.networks], ['pawapay', ['MTN']], 'the networks open for deposits there (Telecel is closed)');
     await setMethods('GH', 'checkout', ['stripe', 'pawapay']);
     const store = (await fetch(`${server.base}/v1/store/payment-methods?country=GH`).then(res => res.json())).data;
-    assert.deepEqual(store.map(item => [item.id, item.networks]), [['stripe', []], ['pawapay', ['MTN']]], 'bitocard.com customers see card and mobile money, with its networks');
+    assert.deepEqual(store.map(item => [item.id, item.networks]), [['pawapay', ['MTN']]], 'bitocard.com customers paying in cedis see mobile money with its networks; Stripe only where no local gateway is on');
     await setMethods('GH', 'checkout', []);
 
     pawapay.state.noDeposits.add('GHA');

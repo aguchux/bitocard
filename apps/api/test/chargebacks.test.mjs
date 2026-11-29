@@ -23,7 +23,8 @@ before(async () => {
   wallets = server.app.get((await import('../dist/ledger/wallet.service.js')).WalletService);
   admin = await adminClient(server);
   check = await responseChecker(server.app);
-  assert.equal((await admin.put('/v1/admin/countries/NG/payment-methods', { purpose: 'wallet_top_up', enabled: ['stripe', 'flutterwave'] })).status, 200);
+  // Stripe alone, so it takes naira top-ups (local gateways come first wherever one is on); Flutterwave's own test switches.
+  assert.equal((await admin.put('/v1/admin/countries/NG/payment-methods', { purpose: 'wallet_top_up', enabled: ['stripe'] })).status, 200);
 });
 
 after(async () => {
@@ -210,6 +211,7 @@ describe('chargebacks recorded by finance', () => {
   test('finance records another gateway’s chargeback and decides it; other admins cannot', async () => {
     const reseller = await resellerClient(server);
     await prisma.reseller.update({ where: { id: reseller.resellerId }, data: { status: 'active' } });
+    assert.equal((await admin.put('/v1/admin/countries/NG/payment-methods', { purpose: 'wallet_top_up', enabled: ['flutterwave'] })).status, 200);
     const created = await reseller.browser.post('/v1/wallet/top-ups', { amount: 200_000, method: 'flutterwave' });
     const reference = flw.calls.findLast(c => c.url === '/payments').body.tx_ref;
     flw.state.charges[reference] = { id: 7701, status: 'successful', amount: 2000, currency: 'NGN', app_fee: 0 };

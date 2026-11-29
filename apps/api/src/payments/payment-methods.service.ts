@@ -20,6 +20,22 @@ const unknownCountry = () => new ApiError(HttpStatus.NOT_FOUND, 'not_found_error
  * gateway set up (credentials saved, not switched to its sandbox) and able to take that country and currency. In test
  * mode every switched-on method is offered, and the sandbox stands in for all of them.
  */
+/** Gateways that take cards and wallets from anywhere, charging US dollars where they cannot take the local currency. */
+export const internationalGateways: ReadonlySet<PaymentGateway> = new Set<PaymentGateway>(['stripe', 'paypal']);
+
+/**
+ * Which of the gateways offered fit the currency paid in (the owner's rule, 29 November 2026): a local currency (NGN,
+ * GHS, KES…) is paid through local gateways only, and through Stripe or PayPal only when no local one is available
+ * (or the payer funds their US dollar wallet and converts); US dollars only through Stripe and PayPal, never Paystack
+ * or Flutterwave. Order is kept.
+ */
+export function byCurrency(offered: PaymentGateway[], currency: string): PaymentGateway[] {
+  const international = offered.filter(gateway => internationalGateways.has(gateway));
+  if (currency.toUpperCase() === 'USD') return international;
+  const local = offered.filter(gateway => !internationalGateways.has(gateway));
+  return local.length ? local : international;
+}
+
 @Injectable()
 export class PaymentMethodsService {
   constructor(
@@ -35,14 +51,18 @@ export class PaymentMethodsService {
     return presentMethod(gateway, networks);
   }
 
-  /** The gateways a payer in this country can use now, best first. */
+  /**
+   * The gateways a payer in this country can use now, best first, for the currency paid in: a local currency's own
+   * gateways (Paystack, Flutterwave, Monnify, pawaPay) and only those, with Stripe and PayPal only where none of them
+   * is available; US dollars only through Stripe and PayPal (`byCurrency`).
+   */
   async offered(purpose: PaymentMethodPurpose, country: { code: string; currency: string }, mode: LedgerMode): Promise<PaymentGateway[]> {
     const rows = await this.prisma.paymentMethod.findMany({ where: { countryCode: country.code, purpose, enabled: true }, orderBy: [{ position: 'asc' }, { gateway: 'asc' }] });
     const offered: PaymentGateway[] = [];
     for (const gateway of rows.map(row => row.gateway).filter(isPaymentGateway)) {
       if (mode === 'test' || (await this.providers.live(gateway)?.supportsCheckout(country.code, country.currency))) offered.push(gateway);
     }
-    return offered;
+    return byCurrency(offered, country.currency);
   }
 
   /**
