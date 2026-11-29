@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 
 import { SkeletonList } from '@/components/skeleton';
-import { Button, Card, Notice as Banner, T, useTheme } from '@/components/ui';
+import { Button, Card, Notice as Banner, T, useBottomSpace, useTheme } from '@/components/ui';
 import { api, ApiError } from '@/lib/api';
 import { appLink } from '@/lib/links';
 import { pushAllowed, registerPush } from '@/lib/push';
@@ -18,6 +18,7 @@ const pageSize = 30;
  */
 export default function NotificationsScreen() {
   const theme = useTheme();
+  const bottom = useBottomSpace(24);
   const queries = useQueryClient();
   const list = useInfiniteQuery({
     queryKey: ['notices'],
@@ -52,7 +53,7 @@ export default function NotificationsScreen() {
   return (
     <FlatList
       style={{ backgroundColor: theme.background }}
-      contentContainerStyle={styles.page}
+      contentContainerStyle={[styles.page, { paddingBottom: bottom }]}
       data={notices}
       keyExtractor={item => item.id}
       refreshControl={<RefreshControl refreshing={list.isRefetching} onRefresh={() => void list.refetch()} />}

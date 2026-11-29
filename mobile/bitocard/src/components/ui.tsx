@@ -1,7 +1,8 @@
 import { Eye, EyeOff, type LucideIcon } from 'lucide-react-native';
 import { createContext, createElement, type ReactNode, useCallback, useContext, useRef, useState } from 'react';
 import { ActivityIndicator, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useColorScheme, View, type HostInstance, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollViewInstance, type TextInputProps, type TextProps, type ViewStyle } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { BottomTabBarHeightContext } from 'expo-router/js-tabs';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { iconForLabel } from '@/components/button-icons';
 import { darkPalette, lightPalette, type Palette } from '@/lib/palette';
@@ -39,6 +40,16 @@ const keyboardGap = 24;
 const RevealContext = createContext<((field: HostInstance | null) => void) | null>(null);
 
 /**
+ * Room to leave below a screen's last content: the phone's bottom inset (Android's navigation bar, the iPhone's home
+ * indicator), which edge-to-edge screens otherwise draw under. Inside the tabs the tab bar already keeps clear of it.
+ */
+export function useBottomSpace(extra = 40) {
+  const insets = useSafeAreaInsets();
+  const inTabs = useContext(BottomTabBarHeightContext) !== undefined;
+  return extra + (inTabs ? 0 : insets.bottom);
+}
+
+/**
  * A screen's scrolling page, inside the phone's safe area (the top edge only where there is no header). The field
  * being typed in is always kept above the keyboard: iOS insets the scroll view by the keyboard
  * (`automaticallyAdjustKeyboardInsets`), Android pads it (edge-to-edge no longer resizes the window), and the focused
@@ -46,6 +57,7 @@ const RevealContext = createContext<((field: HostInstance | null) => void) | nul
  */
 export function Page({ children, header = true, style }: { children: ReactNode; header?: boolean; style?: ViewStyle }) {
   const theme = useTheme();
+  const bottom = useBottomSpace();
   const scroll = useRef<ScrollViewInstance>(null);
   const offset = useRef(0);
   const onScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -77,10 +89,11 @@ export function Page({ children, header = true, style }: { children: ReactNode; 
   const body = (
     <ScrollView
       ref={scroll}
+      testID="page"
       onScroll={onScroll}
       scrollEventThrottle={32}
       automaticallyAdjustKeyboardInsets
-      contentContainerStyle={[styles.page, style]}
+      contentContainerStyle={[styles.page, { paddingBottom: bottom }, style]}
       keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
       keyboardShouldPersistTaps="handled">
       {children}

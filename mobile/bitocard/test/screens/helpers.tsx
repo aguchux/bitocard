@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { api } from '@/lib/api';
 import { ApiError } from '@/lib/api-core';
@@ -23,5 +24,11 @@ export const refused = (status: number, code: string, message: string, param?: s
 
 export async function renderScreen(element: ReactElement) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false } } });
-  return await render(<QueryClientProvider client={client}>{element}</QueryClientProvider>);
+  // As the app's root does: a phone with a 48-point navigation bar at the bottom.
+  const metrics = { frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 47, left: 0, right: 0, bottom: 48 } };
+  return await render(
+    <SafeAreaProvider initialMetrics={metrics}>
+      <QueryClientProvider client={client}>{element}</QueryClientProvider>
+    </SafeAreaProvider>,
+  );
 }
