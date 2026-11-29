@@ -7,7 +7,7 @@ import { Linking, Share } from 'react-native';
 
 import ReferralsScreen from '@/app/referrals';
 import SignUp from '@/app/signup';
-import { InviteCard } from '@/components/invite';
+import { InviteButton, InviteCard } from '@/components/invite';
 import { keepReferralCode } from '@/lib/referral-code';
 
 import { answers, mockedApi, renderScreen } from './helpers';
@@ -45,6 +45,27 @@ test("Home's invite card shares the link through the phone's share sheet and ope
   expect(share).toHaveBeenCalledWith({ message: referrals.share_text, url: referrals.link });
   await fireEvent.press(screen.getByRole('button', { name: /Invite friends, earn/ }));
   expect(router.push).toHaveBeenCalledWith('/referrals');
+});
+
+test("the Invite button beside Home's greeting shares the link at once; held, it opens Invite friends", async () => {
+  answers({ 'GET /v1/store/promotions': promotions, 'GET /v1/store/account/referrals': referrals });
+  const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
+  await renderScreen(<InviteButton country="NG" />);
+  const button = await screen.findByRole('button', { name: 'Invite friends, earn $3.00' });
+  await waitFor(() => expect(mockedApi).toHaveBeenCalledWith('/v1/store/account/referrals'));
+  await waitFor(async () => {
+    await fireEvent.press(button);
+    expect(share).toHaveBeenCalledWith({ message: referrals.share_text, url: referrals.link });
+  });
+  await fireEvent(button, 'longPress');
+  expect(router.push).toHaveBeenCalledWith('/referrals');
+});
+
+test('no Invite button while referral bonuses are not running in the market', async () => {
+  answers({ 'GET /v1/store/promotions': { ...promotions, referral: null } });
+  await renderScreen(<InviteButton country="NG" />);
+  await waitFor(() => expect(mockedApi).toHaveBeenCalled());
+  expect(screen.queryByRole('button', { name: /Invite friends/ })).toBeNull();
 });
 
 test('no invite card while referral bonuses are not running in the market', async () => {

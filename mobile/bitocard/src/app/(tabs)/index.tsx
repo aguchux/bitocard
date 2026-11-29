@@ -3,7 +3,7 @@ import { router, type Href } from 'expo-router';
 import { ArrowUpRight, Bell, Gift, KeyRound, LayoutGrid, RefreshCw, Search, Server, ShieldCheck, Smartphone, Sparkles, Tv, Wallet as WalletIcon, Wifi, Zap } from 'lucide-react-native';
 import { Image, Pressable, StyleSheet, useColorScheme, View } from 'react-native';
 
-import { InviteCard } from '@/components/invite';
+import { InviteButton, InviteCard } from '@/components/invite';
 import { SkeletonText } from '@/components/skeleton';
 import { Card, inter, Notice, Page, T, useTheme } from '@/components/ui';
 import { WalletCards } from '@/components/wallet-cards';
@@ -89,9 +89,14 @@ export default function Home() {
         <T muted>Search gift cards, airtime and more</T>
       </Pressable>
 
-      <View>
-        <T muted>Hello,</T>
-        <T kind="title">{firstName}</T>
+      <View style={styles.greeting}>
+        <View style={{ flex: 1 }}>
+          <T muted>Hello,</T>
+          <T kind="title" numberOfLines={1}>
+            {firstName}
+          </T>
+        </View>
+        <InviteButton country={customer?.country} />
       </View>
 
       <WalletCards wallet={wallet.data} spins={spins.data} loading={wallet.isPending} />
@@ -152,6 +157,7 @@ export default function Home() {
 
 const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  greeting: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   mark: { width: 30, height: 30, resizeMode: 'contain' },
   wordmark: { flex: 1, fontFamily: inter.extrabold, fontSize: 22, lineHeight: 28 },
   bell: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
