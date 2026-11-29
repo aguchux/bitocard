@@ -72,11 +72,13 @@ describe("the account app's sub menus as sliding tabs across the top on phones a
     expect(currentLink(tabs("/account/catalog", "group=mobile"))).toContain("Mobile");
   });
 
-  test("the Account screens, the current screen marked, Soon kept", () => {
+  test("the Account screens, the current screen marked, every one built", () => {
     const html = tabs("/account/profile/security");
     expect(html).toContain('aria-label="Account menu"');
     expect(currentLink(html)).toContain("Security");
-    expect(html).toContain("Soon");
+    expect(html).toContain("/account/profile/referrals");
+    expect(html).toContain("/account/profile/notifications");
+    expect(html).not.toContain("Soon");
     expect(html).not.toContain("bg-brand-500");
   });
 
