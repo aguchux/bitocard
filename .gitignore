@@ -65,3 +65,6 @@ deploy/k8s/*/env/*
 terraform/
 *.kubeconfig
 *-kubeconfig.yaml
+
+# Afrippa, ejected into its own repository (moved out of this monorepo)
+/afrippa/
