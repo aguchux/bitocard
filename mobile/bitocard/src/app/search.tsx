@@ -7,9 +7,13 @@ import { BrandTile } from '@/components/brand-tile';
 import { Card, Field, Notice, Page, T } from '@/components/ui';
 import { useAccount } from '@/lib/account';
 import { api, ApiError } from '@/lib/api';
-import { productRoute } from '@/lib/links';
+import { categoryRoute, productRoute } from '@/lib/links';
 import { formatMoney } from '@/lib/money';
+import { categoryLabels } from '@/lib/products';
 import type { StoreSearch } from '@/lib/types';
+
+/** Everything BitoCard sells, to browse before anything is typed (the Home tile "All products" opens here). */
+const browseCategories = ['gift_cards', 'airtime', 'data', 'bills', 'pay_tv', 'software', 'vpn', 'rdp'];
 
 /**
  * Search everything on sale in the customer's market (`GET /v1/store/search`), as they type. Gift cards and top-ups
@@ -39,6 +43,20 @@ export default function SearchScreen() {
       <Field label="Search" value={text} onChangeText={setText} placeholder="Amazon, MTN data, Steam…" autoFocus returnKeyType="search" autoCorrect={false} />
       {results.isError ? <Notice tone="bad">{results.error instanceof ApiError ? results.error.message : 'Search is not answering. Try again.'}</Notice> : null}
       {words.length >= 2 && results.data && products.length === 0 ? <T muted>Nothing matches “{words}”.</T> : null}
+      {words.length < 2 ? (
+        <View style={{ gap: 10 }}>
+          <T kind="heading" accessibilityRole="header">
+            Browse
+          </T>
+          {browseCategories.map(category => (
+            <Pressable key={category} accessibilityRole="button" accessibilityLabel={categoryLabels[category]} onPress={() => router.push(categoryRoute(category) as Href)}>
+              <Card>
+                <T kind="label">{categoryLabels[category]}</T>
+              </Card>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
       {products.map(product => {
         const to = productRoute(product);
         return (

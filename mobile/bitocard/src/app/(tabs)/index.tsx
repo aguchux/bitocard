@@ -1,27 +1,33 @@
 import { useQuery } from '@tanstack/react-query';
 import { router, type Href } from 'expo-router';
-import { ArrowUpRight, Bell, Gift, KeyRound, RefreshCw, Search, ShieldCheck, Smartphone, Sparkles, Wallet as WalletIcon, Wifi, Zap } from 'lucide-react-native';
+import { ArrowUpRight, Bell, Gift, KeyRound, LayoutGrid, RefreshCw, Search, Server, ShieldCheck, Smartphone, Sparkles, Tv, Wallet as WalletIcon, Wifi, Zap } from 'lucide-react-native';
 import { Image, Pressable, StyleSheet, useColorScheme, View } from 'react-native';
 
 import { InviteCard } from '@/components/invite';
 import { SkeletonText } from '@/components/skeleton';
 import { Card, inter, Notice, Page, T, useTheme } from '@/components/ui';
+import { WalletCards } from '@/components/wallet-cards';
 import { useAccount } from '@/lib/account';
 import { api } from '@/lib/api';
-import { formatMoney } from '@/lib/money';
-import type { AccountSummary, SpinRewards, StoreNavigation, Wallet } from '@/lib/types';
+import type { AccountSummary, SpinRewards, Wallet } from '@/lib/types';
 
-/** What the "I want to" tiles open. */
-const actions: { label: string; href: Href; Icon: typeof Gift; tint: 'pink' | 'blue' | 'amber' | 'violet' | 'green' | 'sky'; categories?: string[] }[] = [
+/**
+ * What the "I want to" tiles open: every product BitoCard sells, always shown (as bitocard.com's menu lists every
+ * group), a category with nothing on sale in the customer's market saying so on its own screen.
+ */
+const actions: { label: string; href: Href; Icon: typeof Gift; tint: 'pink' | 'blue' | 'amber' | 'violet' | 'green' | 'sky' }[] = [
   { label: 'Buy airtime', href: { pathname: '/mobile', params: { kind: 'airtime' } }, Icon: Smartphone, tint: 'pink' },
   { label: 'Buy data', href: { pathname: '/mobile', params: { kind: 'data' } }, Icon: Wifi, tint: 'blue' },
   { label: 'Sell airtime', href: '/airtime/sell', Icon: ArrowUpRight, tint: 'amber' },
   { label: 'Buy gift cards', href: { pathname: '/gift-cards', params: { mode: 'buy' } }, Icon: Gift, tint: 'violet' },
   { label: 'Sell gift cards', href: { pathname: '/gift-cards', params: { mode: 'sell' } }, Icon: WalletIcon, tint: 'green' },
   { label: 'Buy unused airtime', href: '/airtime/buy', Icon: RefreshCw, tint: 'sky' },
-  { label: 'Pay bills and TV', href: { pathname: '/browse', params: { category: 'bills' } }, Icon: Zap, tint: 'amber', categories: ['bills', 'pay_tv'] },
-  { label: 'Software', href: { pathname: '/browse', params: { category: 'software' } }, Icon: KeyRound, tint: 'violet', categories: ['software'] },
-  { label: 'VPN', href: { pathname: '/browse', params: { category: 'vpn' } }, Icon: ShieldCheck, tint: 'blue', categories: ['vpn'] },
+  { label: 'Pay bills', href: { pathname: '/browse', params: { category: 'bills' } }, Icon: Zap, tint: 'amber' },
+  { label: 'Pay TV', href: { pathname: '/browse', params: { category: 'pay_tv' } }, Icon: Tv, tint: 'pink' },
+  { label: 'Software', href: { pathname: '/browse', params: { category: 'software' } }, Icon: KeyRound, tint: 'violet' },
+  { label: 'VPN', href: { pathname: '/browse', params: { category: 'vpn' } }, Icon: ShieldCheck, tint: 'blue' },
+  { label: 'RDP', href: { pathname: '/browse', params: { category: 'rdp' } }, Icon: Server, tint: 'green' },
+  { label: 'All products', href: '/search', Icon: LayoutGrid, tint: 'sky' },
 ];
 
 /** Each action's icon tile, light and dark (the light tints glare on the dark page). */
@@ -52,16 +58,6 @@ export default function Home() {
   const summary = useQuery({ queryKey: ['account-summary'], queryFn: () => api<AccountSummary>('/v1/store/account/summary') });
   const unread = useQuery({ queryKey: ['notices-unread'], queryFn: () => api<{ unread_count: number }>('/v1/store/account/notifications/unread-count'), refetchInterval: 60_000 });
   const spins = useQuery({ queryKey: ['spins'], queryFn: () => api<SpinRewards>('/v1/store/spins') });
-  // What is on sale in the customer's market: the bills, software and VPN tiles show only where something is.
-  const navigation = useQuery({
-    queryKey: ['navigation', customer?.country],
-    enabled: Boolean(customer?.country),
-    queryFn: () => api<StoreNavigation>(`/v1/store/navigation?market=${customer!.country}`),
-    staleTime: 10 * 60_000,
-  });
-  const onSale = new Set(navigation.data?.groups.flatMap(group => group.categories.filter(item => item.on_sale).map(item => item.category)) ?? []);
-  const shownActions = actions.filter(action => !action.categories || action.categories.some(category => onSale.has(category)));
-  const usd = wallet.data?.wallets.find(item => item.currency === 'USD' && !item.primary);
   const firstName = customer?.name.split(/\s+/)[0] ?? '';
 
   return (
@@ -98,26 +94,7 @@ export default function Home() {
         <T kind="title">{firstName}</T>
       </View>
 
-      <View style={[styles.wallet, { backgroundColor: theme.navy }]} accessible accessibilityLabel={wallet.data ? `Wallet balance ${formatMoney(wallet.data.balance, wallet.data.currency)}` : 'Wallet'}>
-        <View style={styles.row}>
-          <T kind="label" color={theme.onNavySecondary} style={{ flex: 1 }}>
-            {wallet.data ? `${wallet.data.currency} wallet` : 'Your wallet'}
-          </T>
-          {usd ? (
-            <T kind="label" color="#ffffff">
-              {formatMoney(usd.balance, 'USD')}
-            </T>
-          ) : null}
-        </View>
-        <T kind="amount" color="#ffffff">
-          {wallet.data ? formatMoney(wallet.data.balance, wallet.data.currency) : wallet.isError ? '—' : '…'}
-        </T>
-        <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/add-funds', params: wallet.data ? { currency: wallet.data.currency } : {} })} style={[styles.walletButton, { backgroundColor: theme.pink }]}>
-          <T kind="label" color="#ffffff" style={{ fontFamily: inter.bold }}>
-            Add funds
-          </T>
-        </Pressable>
-      </View>
+      <WalletCards wallet={wallet.data} spins={spins.data} loading={wallet.isPending} />
       {wallet.isError ? <Notice tone="bad">Your wallet could not be read. Pull down or try again shortly.</Notice> : null}
 
       <View style={{ gap: 12 }}>
@@ -125,7 +102,7 @@ export default function Home() {
           I want to
         </T>
         <View style={styles.grid}>
-          {shownActions.map(({ label, href, Icon, tint }) => (
+          {actions.map(({ label, href, Icon, tint }) => (
             <Pressable key={label} accessibilityRole="button" accessibilityLabel={label} onPress={() => router.push(href)} style={[styles.tile, { backgroundColor: theme.card, borderColor: theme.line }]}>
               <View style={[styles.tileIcon, { backgroundColor: tileTints[tint][0] }]}>
                 <Icon color={tileTints[tint][1]} size={22} />
@@ -182,9 +159,6 @@ const styles = StyleSheet.create({
   search: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, borderRadius: 14, borderWidth: 1, paddingHorizontal: 14 },
   spin: { flexDirection: 'row', alignItems: 'center', gap: 14, borderRadius: 18, padding: 16 },
   avatar: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
-  row: { flexDirection: 'row', alignItems: 'center' },
-  wallet: { borderRadius: 22, padding: 20, gap: 14 },
-  walletButton: { minHeight: 46, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   tile: { width: '31%', flexGrow: 1, minHeight: 104, borderRadius: 18, borderWidth: 1, padding: 10, alignItems: 'center', justifyContent: 'center', gap: 10 },
   tileIcon: { width: 42, height: 42, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
