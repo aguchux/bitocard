@@ -1,8 +1,6 @@
 import { AirtimeExchangeService } from '../airtime/airtime.service.js';
 import { BankDepositsService } from '../bank-deposits/bank-deposits.service.js';
 import { GiftCardSalesService } from '../gift-card-sales/gift-card-sales.service.js';
-import { P2pMerchantsService } from '../afrippa/merchants.service.js';
-import { P2pOrdersService } from '../afrippa/orders.service.js';
 import { ListingsService } from '../classifieds/listings.service.js';
 import { ListingMediaService } from '../classifieds/media.service.js';
 import { ConversationsService } from '../classifieds/conversations.service.js';
@@ -37,9 +35,6 @@ import { InboxService } from '../notifications/inbox.service.js';
 import { PushService } from '../notifications/push.service.js';
 import { MediaService } from '../media/media.service.js';
 import { VpnService } from '../vpn/vpn.service.js';
-import { CryptoDepositsService, depositBudgetMs } from '../crypto/chains/deposits.service.js';
-import { CryptoReconciliationService } from '../crypto/custody/reconciliation.service.js';
-import { CryptoWithdrawalsService } from '../crypto/withdrawals.service.js';
 import { BotsService } from '../support/bots.service.js';
 import { ChatsService } from '../support/chats.service.js';
 import { RepliesService } from '../support/replies.service.js';
@@ -60,8 +55,6 @@ export class CronController {
 
   constructor(
     @Inject(APP_CONFIG) private readonly config: AppConfig,
-    p2pOrders: P2pOrdersService,
-    merchants: P2pMerchantsService,
     fx: FxService,
     payments: PaymentsService,
     payouts: PayoutsService,
@@ -77,10 +70,7 @@ export class CronController {
     push: PushService,
     media: MediaService,
     checkout: CheckoutService,
-    deposits: CryptoDepositsService,
-    withdrawals: CryptoWithdrawalsService,
     customerPayouts: CustomerPayoutsService,
-    reconciliation: CryptoReconciliationService,
     domains: DomainsService,
     storeHosts: StoreHostsService,
     storeVisits: StoreVisitsService,
@@ -163,29 +153,12 @@ export class CronController {
       push: () => push.runDue(),
       /** Daily: delete in-app notifications older than 90 days (and their pushes). */
       'notifications-cleanup': () => inbox.purge(),
-      /**
-       * Every 2 minutes: crypto withdrawals (sent, checked on chain, settled), then deposits (pending ones settled, then
-       * customers' addresses scanned, re-read, credited once confirmed) within a deadline, so the run ends inside the
-       * function's 300 seconds and a slow scan never stops withdrawals or settlement.
-       */
-      crypto: async () => {
-        const deadline = Date.now() + depositBudgetMs;
-        const sent = await withdrawals.job();
-        return { deposits: await deposits.job({ deadline }), withdrawals: sent };
-      },
-      /** Every minute: Afrippa's P2P orders left unpaid past their window expire (their coins back to the seller), then the deadline reminders. */
-      'p2p-orders': () => p2pOrders.job(),
-      'p2p-merchants': () => merchants.check(),
       /** Every 15 minutes: the gift cards Prestmit buys (every 6 hours) and customers' sales due a check. */
       'gift-card-sales': () => giftCardSales.job(),
       /** Every 5 minutes: airtime trades past their hour expire or are refunded, and sellers' credits past their hold are paid. */
       airtime: () => airtime.job(),
       /** Hourly: bank deposit requests nobody said they paid within their window expire. */
       'bank-deposits': () => bankDeposits.job(),
-      /** Every 15 minutes: every blockchain provider's latest block (Crypto > Chains health). */
-      'chain-health': () => deposits.checkAll(),
-      /** Daily: each asset's crypto_custody against what the signer's wallets hold (live; the sandbox only with a test signer). */
-      'crypto-reconcile': async () => ({ live: await reconciliation.run('live'), test: await reconciliation.run('test') }),
       /**
        * Every 15 minutes: BitoCard Shop listings past their time expire, videos stuck processing fail, open offers past
        * their time expire, unread messages are emailed, chats a year old are deleted, and Safe pay orders past a deadline

@@ -1,6 +1,5 @@
 // 2-step verification is each BitoCard admin's own choice: off until they set it up, "Not now" at the first sign-in
-// (email and password alone), turned on later from Your account. Once on, it is asked at every sign-in. Afrippa's admins
-// must still set it up, and step-up for sensitive and money actions always needs it.
+// (email and password alone), turned on later from Your account. Once on, it is asked at every sign-in, and step-up for sensitive and money actions always needs it.
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { Secret, TOTP } from 'otpauth';
@@ -70,17 +69,10 @@ describe("a BitoCard admin's 2-step verification", () => {
     assert.equal(signedIn.status, 200, JSON.stringify(signedIn.json));
   });
 
-  test("skipping needs the password first, and Afrippa's admins must still set it up", async () => {
+  test('skipping needs the password first', async () => {
     const strangers = client(server.base, { autoIdempotency: true });
     assert.equal((await strangers.post('/v1/admin/auth/mfa/skip', { challenge_token: `${'0'.repeat(36)}.${'x'.repeat(43)}` })).json.error.code, 'challenge_invalid');
 
-    const email = `afrippa-admin${Date.now()}@afrippa.com`;
-    await auth.createAdmin({ email, name: 'Afrippa Admin', password, roles: ['support'], realm: 'afrippa_admin' });
-    const afrippa = client(server.base, { autoIdempotency: true, origin: 'https://admin.afrippa.com' });
-    const challenge = (await afrippa.post('/v1/afrippa/admin/auth/signin', { email, password })).json;
-    assert.deepEqual([challenge.mfa_setup_required, challenge.mfa_optional], [true, false]);
-    const skipped = await afrippa.post('/v1/afrippa/admin/auth/mfa/skip', { challenge_token: challenge.challenge_token });
-    assert.deepEqual([skipped.status, skipped.json.error.code], [403, 'mfa_required']);
 
     const usual = await adminClient(server, ['operations']);
     const session = (await usual.get('/v1/admin/auth/session')).json.admin;

@@ -61,7 +61,7 @@ export type AssistantContext = {
   ai: AiChoices;
   realm: MediaRealm;
   avatarPurpose: MediaPurpose;
-  /** Whose assistant and AI it is, in the copy (default BitoCard; Afrippa's admin says Afrippa). */
+  /** Whose assistant and AI it is, in the copy (default the product's own name). */
   brand?: string;
   /** Whether the knowledge can be updated section by section from the store (BitoCard's stores); else generated again. */
   refresh?: boolean;

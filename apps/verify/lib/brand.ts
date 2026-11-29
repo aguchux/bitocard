@@ -1,11 +1,10 @@
 /**
  * Which product this deployment of Verify serves, fixed at build time by `NEXT_PUBLIC_VERIFY_BRAND` (so server and
- * browser agree): BitoCard's (verify.bitocard.com, the default), Afrippa's (verify.afrippa.com) or Udozo's
- * (verify.udozo.com), each its own Vercel project. The same capture, liveness and documents; each product's own name,
- * API, session cookie, icons and privacy notice. Afrippa's and Udozo's checks are reviewed only in their own admins, so
- * their deployments have no review console.
+ * browser agree): BitoCard's (verify.bitocard.com, the default) or Udozo's (verify.udozo.com), each its own Vercel
+ * project. The same capture, liveness and documents; each product's own name, API, session cookie, icons and privacy
+ * notice. Udozo's checks are reviewed only in its own admin, so its deployment has no review console.
  */
-export type VerifyBrandKey = "bitocard" | "afrippa" | "udozo";
+export type VerifyBrandKey = "bitocard" | "udozo";
 
 export type VerifyBrand = {
   key: VerifyBrandKey;
@@ -25,11 +24,11 @@ export type VerifyBrand = {
   cookie: string;
   /** Resellers review their customers' checks here (BitoCard's only). */
   review: boolean;
-  /** The privacy notice the consent links to; null until the product publishes one (Afrippa's comes with step 5). */
+  /** The privacy notice the consent links to; null until the product publishes one . */
   privacyUrl: string | null;
   /** The product's own sites a lost applicant may have come from (their host names). */
   hosts: string[];
-  /** The logo: the mark beside the name, "Bito" + "card", "Afri" + "ppa" or "Udo" + "zo". */
+  /** The logo: the mark beside the name, "Bito" + "card" or "Udo" + "zo". */
   mark: string;
   wordmark: [string, string];
 };
@@ -49,21 +48,6 @@ export const verifyBrands: Record<VerifyBrandKey, VerifyBrand> = {
     mark: "/bitocard-mark.png",
     wordmark: ["Bito", "card"],
   },
-  afrippa: {
-    key: "afrippa",
-    name: "Afrippa",
-    product: "Afrippa Verify",
-    description: "Check your identity to trade on Afrippa.",
-    apiPrefix: "/v1/afrippa/kyc",
-    apiDefault: "https://api.afrippa.com",
-    cookie: "afr_kyc",
-    review: false,
-    // Afrippa's privacy notice on afrippa.com (a draft for lawyers' review until checks go live).
-    privacyUrl: "https://afrippa.com/legal/privacy",
-    hosts: ["afrippa.com"],
-    mark: "/afrippa/afrippa-mark.png",
-    wordmark: ["Afri", "ppa"],
-  },
   udozo: {
     key: "udozo",
     name: "Udozo",
@@ -82,13 +66,13 @@ export const verifyBrands: Record<VerifyBrandKey, VerifyBrand> = {
   },
 };
 
-export const brandKey = (value: string | undefined): VerifyBrandKey => (value === "afrippa" || value === "udozo" ? value : "bitocard");
+export const brandKey = (value: string | undefined): VerifyBrandKey => (value === "udozo" ? value : "bitocard");
 
 /** This deployment's brand. */
 export const brand: VerifyBrand = verifyBrands[brandKey(process.env.NEXT_PUBLIC_VERIFY_BRAND)];
 
 /**
- * A second brand's icons (public/afrippa/ or public/udozo/), served at the usual addresses on its deployment
+ * A second brand's icons (public/udozo/), served at the usual addresses on its deployment
  * (next.config.ts), so pages stay static.
  */
 export const brandIconFiles = ["favicon.ico", "icon.svg", "icon1.png", "apple-icon.png", "icon-192.png", "icon-512.png", "icon-maskable-512.png"] as const;

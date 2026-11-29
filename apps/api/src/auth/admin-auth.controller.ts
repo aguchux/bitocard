@@ -74,9 +74,8 @@ class CompletePasswordLinkDto extends PasswordLinkDto {
 }
 
 /**
- * Admin sign-in, two steps: password, then an authenticator code every time one is set up (BitoCard's admins may skip
- * setting it up and turn it on later; Afrippa's must use it). The same routes serve both admin realms
- * (below), each only for its own accounts.
+ * Admin sign-in, two steps: password, then an authenticator code every time one is set up (admins may skip
+ * setting it up and turn it on later).
  */
 @Injectable()
 abstract class AdminAuthRoutes {
@@ -132,7 +131,7 @@ abstract class AdminAuthRoutes {
 
   /**
    * "Not now" on the first sign-in's authenticator step: an admin who need not use one is signed in with email and
-   * password only (Afrippa's admins must set it up).
+   * password only.
    */
   @Public()
   @Post('mfa/skip')
@@ -201,17 +200,4 @@ abstract class AdminAuthRoutes {
 @Controller('admin/auth')
 export class AdminAuthController extends AdminAuthRoutes {
   protected readonly realm = 'admin';
-}
-
-/**
- * Afrippa's admins (admin.afrippa.com, their own realm; docs/CRYPTO_SPINOFF_PLAN.md): `@afrippa.com` addresses
- * (`AFRIPPA_ADMIN_EMAIL_DOMAINS`), set up and reset only for `AFRIPPA_ADMIN_SETUP_EMAILS`, their own session cookie
- * (`afr_admin_session`), step-up and audit trail. BitoCard's admins cannot use these routes, nor they BitoCard's.
- */
-@ApiExcludeController()
-@RealmOnly('afrippa_admin')
-@SkipIdempotency()
-@Controller('afrippa/admin/auth')
-export class AfrippaAdminAuthController extends AdminAuthRoutes {
-  protected readonly realm = 'afrippa_admin';
 }

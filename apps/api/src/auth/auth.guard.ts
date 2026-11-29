@@ -63,12 +63,7 @@ export class AuthGuard implements CanActivate {
 
     if (caller?.kind === 'session' && !safeMethods.has(req.method)) {
       const origin = req.get('origin');
-      // Afrippa's admins change things only from their own app, and nothing of BitoCard's is changed from it.
-      const afrippaAdmin = new URL(this.config.AFRIPPA_ADMIN_APP_URL).origin;
-      const allowed = caller.realm === 'afrippa_admin' ? origin === afrippaAdmin : Boolean(origin) && origin !== afrippaAdmin && originAllowed(origin!, this.config.ALLOWED_ORIGINS);
-      if (!allowed) {
-        throw forbidden(caller.realm === 'afrippa_admin' ? 'This request must come from Afrippa\'s admin app.' : 'This request must come from a BitoCard app.');
-      }
+      if (!origin || !originAllowed(origin, this.config.ALLOWED_ORIGINS)) throw forbidden('This request must come from a BitoCard app.');
     }
 
     // Signed in with a password (or Google) but not yet with the second step: only finishing it is allowed. Public routes

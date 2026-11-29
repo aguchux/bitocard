@@ -33,21 +33,6 @@
       "product": "bitocard"
     },
     {
-      "job": "crypto",
-      "schedule": "*/2 * * * *",
-      "product": "bitocard"
-    },
-    {
-      "job": "crypto-reconcile",
-      "schedule": "40 5 * * *",
-      "product": "bitocard"
-    },
-    {
-      "job": "chain-health",
-      "schedule": "*/15 * * * *",
-      "product": "bitocard"
-    },
-    {
       "job": "domains",
       "schedule": "*/15 * * * *"
     },
@@ -102,16 +87,6 @@
       "job": "classifieds",
       "schedule": "*/15 * * * *",
       "product": "udozo"
-    },
-    {
-      "job": "p2p-orders",
-      "schedule": "* * * * *",
-      "product": "bitocard"
-    },
-    {
-      "job": "p2p-merchants",
-      "schedule": "25 4 * * *",
-      "product": "bitocard"
     },
     {
       "job": "gift-card-sales",

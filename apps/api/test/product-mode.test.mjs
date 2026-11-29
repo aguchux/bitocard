@@ -102,10 +102,8 @@ describe('routes', () => {
     }
   });
 
-  test("every Afrippa route belongs to BitoCard's instance, so Udozo's never serves one", () => {
-    const afrippa = ownedRoutes(udozo.app).filter(route => route.path.startsWith('/v1/afrippa/') || route.path === '/v1/afrippa');
-    assert.ok(afrippa.length > 40, `found ${afrippa.length} Afrippa routes`);
-    assert.deepEqual(afrippa.filter(route => route.owner !== 'bitocard').map(route => `${route.method} ${route.path} (${route.where})`), []);
+  test('Afrippa has left: no instance serves a /v1/afrippa route', () => {
+    for (const server of [bitocard, udozo]) assert.deepEqual(ownedRoutes(server.app).filter(route => route.path.startsWith('/v1/afrippa')).map(route => route.path), []);
   });
 
   test('the shared routes and each product its own answer as before', async () => {
@@ -114,7 +112,6 @@ describe('routes', () => {
     assert.equal((await fetch(`${bitocard.base}/v1/classifieds/markets`)).status, 404);
     assert.equal((await fetch(`${bitocard.base}/v1/catalogue/products`)).status, 401, "BitoCard's catalogue still wants a caller");
     assert.equal((await fetch(`${udozo.base}/v1/catalogue/products`)).status, 404);
-    assert.equal((await fetch(`${udozo.base}/v1/afrippa/markets`)).status, 404, 'Afrippa lives inside BitoCard');
   });
 
   test("each OpenAPI document describes its own product's routes only", async () => {

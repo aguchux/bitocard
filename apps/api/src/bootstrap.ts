@@ -3,7 +3,7 @@ import cookieParser from 'cookie-parser';
 import { ModulesContainer, NestFactory } from '@nestjs/core';
 import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants.js';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { json, raw, type NextFunction, type Request, type Response } from 'express';
+import { raw, type NextFunction, type Request, type Response } from 'express';
 import { DocumentBuilder, SwaggerModule, type OpenAPIObject } from '@nestjs/swagger';
 import { Logger } from 'nestjs-pino';
 import { AppModule, type AppOptions } from './app.module.js';
@@ -19,24 +19,10 @@ import { PRODUCT_ONLY, productOf } from './products/product.js';
 const unversioned = ['/', 'health', 'robots.txt'];
 
 /**
- * Files sent from Afrippa's site (an order's room, a trader's chat with Afrippa): a JSON body (so Afrippa's server signs
- * the file with the request) up to 6 MB, read before Nest's 100 KB parser, its raw bytes kept for the signature check.
- */
-export const isOrderRoomUpload = (url: string | undefined) =>
-  /^\/v1\/afrippa\/(?:p2p\/orders\/[^/?#]+\/attachments|account\/support\/chat\/attachments)(?:[?#]|$)/.test(url ?? '');
-const orderRoomJson = json({
-  limit: '6mb',
-  verify: (req, _res, bytes) => {
-    (req as Request & { rawBody?: Buffer }).rawBody = Buffer.from(bytes);
-  },
-});
-
-/**
- * A file sent through the API to its pending upload (`POST /v1/admin/media/:id/content`, Afrippa's admins' and resellers'
- * the same, and Udozo's people's profile photos), read as raw bytes up to 6 MB whatever its type, before Nest's parsers.
+ * A file sent through the API to its pending upload (`POST /v1/admin/media/:id/content`, resellers' the same, and Udozo's people's profile photos), read as raw bytes up to 6 MB whatever its type, before Nest's parsers.
  */
 export const isMediaContent = (url: string | undefined) =>
-  /^\/v1\/(?:(?:afrippa\/)?admin\/)?(?:media\/[^/?#]+|auth\/avatar\/uploads\/[^/?#]+)\/content(?:[?#]|$)/.test(url ?? '');
+  /^\/v1\/(?:admin\/)?(?:media\/[^/?#]+|auth\/avatar\/uploads\/[^/?#]+)\/content(?:[?#]|$)/.test(url ?? '');
 const mediaContent = raw({ type: () => true, limit: '6mb' });
 
 /** BitoCard Shop's listing video uploads, sent by the seller's browser with a signed link (no cookies). */
@@ -54,14 +40,11 @@ export async function createApp(options: AppOptions = {}) {
   app.set('trust proxy', app.get<AppConfig>(APP_CONFIG).TRUST_PROXY);
   app.use(securityHeaders);
   app.use(cookieParser());
-  app.use((req: Request, res: Response, next: NextFunction) => (isOrderRoomUpload(req.originalUrl) ? orderRoomJson(req, res, next) : next()));
   app.use((req: Request, res: Response, next: NextFunction) => (req.method === 'POST' && isMediaContent(req.originalUrl) ? mediaContent(req, res, next) : next()));
   const config = app.get<AppConfig>(APP_CONFIG);
-  // Browsers on BitoCard apps, and Afrippa's admin app, may call the API with cookies; anything else uses API keys and
-  // needs no CORS.
-  const afrippaAdmin = new URL(config.AFRIPPA_ADMIN_APP_URL).origin;
+  // Browsers on BitoCard apps may call the API with cookies; anything else uses API keys and needs no CORS.
   const cors = {
-    origin: (origin: string | undefined, done: (error: Error | null, allow?: boolean) => void) => done(null, !origin || origin === afrippaAdmin || originAllowed(origin, config.ALLOWED_ORIGINS)),
+    origin: (origin: string | undefined, done: (error: Error | null, allow?: boolean) => void) => done(null, !origin || originAllowed(origin, config.ALLOWED_ORIGINS)),
     credentials: true,
     // `authorization`: the docs send a short-lived "Try it" token (never a stored API key) from the browser.
     allowedHeaders: ['authorization', 'content-type', 'idempotency-key', 'bitocard-reseller', 'bitocard-mode', 'x-request-id'],

@@ -29,13 +29,7 @@ export type TicketSource = (typeof ticketSources)[number];
 type Audience = 'customer' | 'reseller' | 'admin';
 type TicketWithMessages = SupportTicket & { messages: SupportTicketMessage[] };
 type TicketEvent = Extract<EventType, `support_ticket.${string}`>;
-export type TicketAuthor = { kind: 'customer' | 'reseller' | 'bitocard' | 'afrippa' | 'bot' | 'system'; id: string | null; name: string | null; avatar?: string | null };
-/** Whose admins answer: BitoCard's (its queues) or Afrippa's (`afrippa`, its traders' tickets alone). */
-export type TicketPlatform = 'bitocard' | 'afrippa';
-/** Afrippa's traders' tickets: answered by Afrippa's admins only, never seen by BitoCard's or any reseller. */
-export const afrippaQueue = 'afrippa';
-/** Which tickets each product's admins reach. */
-const adminScope = (platform: TicketPlatform): Prisma.SupportTicketWhereInput => (platform === 'afrippa' ? { queue: afrippaQueue } : { queue: { not: afrippaQueue } });
+export type TicketAuthor = { kind: 'customer' | 'reseller' | 'bitocard' | 'bot' | 'system'; id: string | null; name: string | null; avatar?: string | null };
 
 /** At most this many unresolved tickets per customer, so a store's queue cannot be flooded. */
 export const maxOpenCustomerTickets = 10;
@@ -175,16 +169,14 @@ export class TicketsService {
     const open = await this.prisma.supportTicket.count({ where: { customerId: customer.id, status: { not: 'resolved' } } });
     if (open >= maxOpenCustomerTickets) throw conflict('too_many_tickets', `You have ${open} tickets still open. Reply on one of them, or wait for an answer, before opening another.`);
     const house = customer.store.reseller.house;
-    // An Afrippa trader asks Afrippa: its own queue, under its operator's account.
-    const afrippa = customer.store.platform === 'afrippa';
     const resellerId = checkout?.resellerId ?? (house ? (customer.country ? (await this.house.resellerFor(customer.country)).id : houseRootId) : customer.store.resellerId);
     const ticket = await this.create(
       {
         resellerId,
         mode: checkout?.mode ?? this.sellers.mode(customer.store),
         requester: 'customer',
-        // At BitoCard's own store, BitoCard is the store; at Afrippa's, Afrippa.
-        queue: afrippa ? afrippaQueue : house ? 'bitocard' : 'reseller',
+        // At BitoCard's own store, BitoCard is the store.
+        queue: house ? 'bitocard' : 'reseller',
         category: input.category,
         subject: input.subject,
         storeId: customer.storeId,
@@ -196,8 +188,7 @@ export class TicketsService {
       author ?? { kind: 'customer', id: customer.id, name: customer.name },
       input.message,
     );
-    if (afrippa) await this.tellAfrippa(ticket, 'admin.afrippa.ticket_created', `${ticketReference(ticket.number)}: ${ticket.subject}`);
-    else if (house) await this.tellAdmins(ticket, 'admin.support.ticket_created', `${ticketReference(ticket.number)}: ${ticket.subject}`);
+    if (house) await this.tellAdmins(ticket, 'admin.support.ticket_created', `${ticketReference(ticket.number)}: ${ticket.subject}`);
     else await this.tellReseller(ticket, 'support.ticket_created', 'A customer opened a support ticket', `${ticketReference(ticket.number)}: ${ticket.subject}`);
     this.requesterListener?.(ticket);
     return presentTicket(ticket, 'customer');
@@ -360,37 +351,36 @@ export class TicketsService {
 
   // -- BitoCard ----------------------------------------------------------------------------------------------------
 
-  /** A product's admins' queue: BitoCard's (its `bitocard` queue by default, or the stores'), or Afrippa's own. */
-  async listForAdmin(filter: Page & { status?: TicketStatus; queue?: TicketQueue; reseller_id?: string; requester?: 'customer' | 'reseller' }, platform: TicketPlatform = 'bitocard') {
-    const queue = platform === 'afrippa' ? afrippaQueue : (filter.queue ?? 'bitocard');
-    return this.page({ status: filter.status, queue, resellerId: platform === 'afrippa' ? undefined : filter.reseller_id, requester: filter.requester }, filter, 'admin', [{ lastMessageAt: 'asc' }, { id: 'asc' }]);
+  /** BitoCard's admins' queue: its `bitocard` queue by default, or the stores'. */
+  async listForAdmin(filter: Page & { status?: TicketStatus; queue?: TicketQueue; reseller_id?: string; requester?: 'customer' | 'reseller' }) {
+    const queue = filter.queue ?? 'bitocard';
+    return this.page({ status: filter.status, queue, resellerId: filter.reseller_id, requester: filter.requester }, filter, 'admin', [{ lastMessageAt: 'asc' }, { id: 'asc' }]);
   }
 
-  async getForAdmin(id: string, platform: TicketPlatform = 'bitocard') {
-    const ticket = await this.load({ id, ...adminScope(platform) });
+  async getForAdmin(id: string) {
+    const ticket = await this.load({ id });
     if (!ticket) throw notFound();
     return presentTicket(ticket, 'admin');
   }
 
   /** BitoCard answers (`all`: the requester's turn next on its own queue) or adds a note only BitoCard and, on customers' tickets, the store see. */
-  async replyAsAdmin(id: string, author: TicketAuthor, input: { body: MessageBody; visibility?: TicketVisibility }, platform: TicketPlatform = 'bitocard') {
-    const ticket = await this.load({ id, ...adminScope(platform) });
+  async replyAsAdmin(id: string, author: TicketAuthor, input: { body: MessageBody; visibility?: TicketVisibility }) {
+    const ticket = await this.load({ id });
     if (!ticket) throw notFound();
     if (ticket.status === 'resolved') throw conflict('ticket_resolved', 'This ticket is resolved. It reopens when the requester replies.');
     const visibility = input.visibility ?? 'all';
-    const afrippa = ticket.queue === afrippaQueue;
-    await this.staffReplied(ticket, author, input.body, visibility, ticket.queue === 'bitocard' || afrippa, !afrippa);
+    await this.staffReplied(ticket, author, input.body, visibility, ticket.queue === 'bitocard', true);
     if (visibility === 'all') {
       if (ticket.requester === 'customer') await this.tellCustomer(ticket, 'customer.support.ticket_replied', 'Your ticket has a reply');
       else await this.tellReseller(ticket, 'support.ticket_replied', 'BitoCard replied to your ticket', `${ticketReference(ticket.number)}: ${ticket.subject}`);
     }
-    if (ticket.requester === 'customer' && !afrippa) await this.tellReseller(ticket, 'support.ticket_replied', 'BitoCard wrote on a customer’s ticket', `${ticketReference(ticket.number)}: ${ticket.subject}`);
+    if (ticket.requester === 'customer') await this.tellReseller(ticket, 'support.ticket_replied', 'BitoCard wrote on a customer’s ticket', `${ticketReference(ticket.number)}: ${ticket.subject}`);
     return presentTicket((await this.load({ id }))!, 'admin');
   }
 
   /** BitoCard sends a customer's ticket back to the store to answer, with a note on why. */
   async returnToReseller(actorId: string | null, id: string, author: TicketAuthor, note: MessageBody) {
-    const before = await this.load({ id, ...adminScope('bitocard') });
+    const before = await this.load({ id });
     if (!before) throw notFound();
     const seller = await this.prisma.reseller.findUnique({ where: { id: before.resellerId }, select: { house: true } });
     if (before.requester !== 'customer' || before.queue !== 'bitocard' || seller?.house) throw conflict('ticket_not_returnable', 'Only a customer’s ticket a store passed to BitoCard can be sent back.');
@@ -402,28 +392,28 @@ export class TicketsService {
     return presentTicket(after, 'admin');
   }
 
-  async resolveAsAdmin(actorId: string | null, id: string, author: TicketAuthor, input: { note?: MessageBody }, platform: TicketPlatform = 'bitocard') {
-    const before = await this.load({ id, ...adminScope(platform) });
+  async resolveAsAdmin(actorId: string | null, id: string, author: TicketAuthor, input: { note?: MessageBody }) {
+    const before = await this.load({ id });
     if (!before) throw notFound();
     const message = input.note && textOf(input.note).trim() ? { author, body: input.note, visibility: 'all' as const } : undefined;
     const claimed = await this.transition(id, { status: { not: 'resolved' } }, { status: 'resolved', resolvedAt: new Date() }, ['support_ticket.updated'], message);
     if (!claimed) throw conflict('ticket_resolved', 'This ticket is already resolved.');
     const after = (await this.load({ id }))!;
-    await this.audit.record({ actorId, action: 'support_ticket.resolved', targetType: 'support_ticket', targetId: id, before: presentTicketSummary(before, 'admin'), after: presentTicketSummary(after, 'admin'), platform });
+    await this.audit.record({ actorId, action: 'support_ticket.resolved', targetType: 'support_ticket', targetId: id, before: presentTicketSummary(before, 'admin'), after: presentTicketSummary(after, 'admin') });
     if (after.requester === 'customer') await this.tellCustomer(after, 'customer.support.ticket_resolved', 'Your support ticket is resolved');
-    if (platform === 'bitocard') await this.tellReseller(after, 'support.ticket_updated', `BitoCard resolved ${ticketReference(after.number)}`, after.subject);
+    await this.tellReseller(after, 'support.ticket_updated', `BitoCard resolved ${ticketReference(after.number)}`, after.subject);
     return presentTicket(after, 'admin');
   }
 
   /** Priority and the admin it is assigned to (tickets on BitoCard's queue). */
-  async updateAsAdmin(id: string, input: { priority?: TicketPriority; assignee_id?: string | null }, platform: TicketPlatform = 'bitocard') {
-    const ticket = await this.load({ id, ...adminScope(platform) });
+  async updateAsAdmin(id: string, input: { priority?: TicketPriority; assignee_id?: string | null }) {
+    const ticket = await this.load({ id });
     if (!ticket) throw notFound();
     if (input.assignee_id) {
       // Assigned to one of that product's own admins.
-      const admin = await this.prisma.user.findFirst({ where: { id: input.assignee_id, realm: platform === 'afrippa' ? 'afrippa_admin' : 'admin' } });
+      const admin = await this.prisma.user.findFirst({ where: { id: input.assignee_id, realm: 'admin' } });
       if (!admin) throw invalid('parameter_invalid', 'Assign it to an admin.', 'assignee_id');
-      if (ticket.queue !== 'bitocard' && ticket.queue !== afrippaQueue) throw conflict('ticket_not_yours', 'Only tickets with BitoCard are assigned to admins.');
+      if (ticket.queue !== 'bitocard') throw conflict('ticket_not_yours', 'Only tickets with BitoCard are assigned to admins.');
     }
     await this.prisma.supportTicket.update({ where: { id }, data: { priority: input.priority, assigneeId: input.assignee_id } });
     return presentTicket((await this.load({ id }))!, 'admin');
@@ -453,8 +443,7 @@ export class TicketsService {
       system,
       input.transcript,
     );
-    if (ticket.queue === afrippaQueue) await this.tellAfrippa(ticket, 'admin.afrippa.ticket_created', `From a chat: ${ticketReference(ticket.number)}: ${ticket.subject}`);
-    else if (ticket.queue === 'bitocard') await this.tellAdmins(ticket, 'admin.support.ticket_created', `From a chat: ${ticketReference(ticket.number)}: ${ticket.subject}`);
+    if (ticket.queue === 'bitocard') await this.tellAdmins(ticket, 'admin.support.ticket_created', `From a chat: ${ticketReference(ticket.number)}: ${ticket.subject}`);
     else await this.tellReseller(ticket, 'support.ticket_created', 'A chat became a support ticket', `${ticketReference(ticket.number)}: ${ticket.subject}`);
     return ticket;
   }
@@ -474,8 +463,7 @@ export class TicketsService {
     if (ticket.requester === 'customer') types.push('support_ticket.message_received');
     if (reopen) types.push('support_ticket.updated');
     await this.transition(ticket.id, {}, reopen ? { status: 'open', resolvedAt: null } : {}, types, { author, body, visibility: 'all' });
-    if (ticket.queue === afrippaQueue) await this.tellAfrippa(ticket, 'admin.afrippa.ticket_replied', `${ticketReference(ticket.number)} has a reply`);
-    else if (ticket.queue === 'bitocard') await this.tellAdmins(ticket, 'admin.support.ticket_replied', `${ticketReference(ticket.number)} has a reply`);
+    if (ticket.queue === 'bitocard') await this.tellAdmins(ticket, 'admin.support.ticket_replied', `${ticketReference(ticket.number)} has a reply`);
     else await this.tellReseller(ticket, 'support.ticket_replied', 'A customer replied to a ticket', `${ticketReference(ticket.number)}: ${ticket.subject}`);
     this.requesterListener?.({ ...ticket, status: 'open' });
   }
@@ -574,8 +562,6 @@ export class TicketsService {
 
   private async recordEvent(tx: Tx, id: string, type: TicketEvent) {
     const ticket = await tx.supportTicket.findUniqueOrThrow({ where: { id } });
-    // Afrippa's tickets are no reseller's business: no webhook events for its operator's account.
-    if (ticket.queue === afrippaQueue) return;
     await this.events.record(tx, { resellerId: ticket.resellerId, storeId: ticket.storeId, mode: ticket.mode, type, object: presentTicketSummary(ticket, 'reseller') });
   }
 
@@ -605,18 +591,8 @@ export class TicketsService {
       subject: `${ticket.id}:${Date.now()}`,
       title,
       body: `${ticketReference(ticket.number)}: ${ticket.subject}`,
-      // Afrippa's site keeps help at /help; stores at the account's Help & support.
-      link: ticket.queue === afrippaQueue ? `/help/${ticket.id}` : `/account/support/${ticket.id}`,
+      link: `/account/support/${ticket.id}`,
     });
   }
 
-  private tellAfrippa(ticket: SupportTicket, type: 'admin.afrippa.ticket_created' | 'admin.afrippa.ticket_replied', body: string) {
-    return this.inbox.afrippaAdmins(type, {
-      subject: `${ticket.id}:${Date.now()}`,
-      title: type === 'admin.afrippa.ticket_created' ? 'A trader needs help' : 'A trader replied to a ticket',
-      body,
-      link: `/support/${ticket.id}`,
-      mode: ticket.mode,
-    });
-  }
 }

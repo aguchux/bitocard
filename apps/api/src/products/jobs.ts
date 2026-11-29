@@ -12,14 +12,9 @@ export const jobOwners: Readonly<Record<string, Product>> = {
   'supplier-webhooks': 'bitocard',
   vpn: 'bitocard',
   'vpn-reconcile': 'bitocard',
-  crypto: 'bitocard',
-  'p2p-orders': 'bitocard',
-  'p2p-merchants': 'bitocard',
   'gift-card-sales': 'bitocard',
   airtime: 'bitocard',
   'bank-deposits': 'bitocard',
-  'chain-health': 'bitocard',
-  'crypto-reconcile': 'bitocard',
   classifieds: 'udozo',
 };
 

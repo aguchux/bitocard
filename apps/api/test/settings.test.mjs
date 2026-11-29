@@ -100,7 +100,7 @@ describe('feature switches', () => {
     assert.equal((await admin.put('/v1/admin/switches/reserved_accounts', { country_code: 'ZZ', enabled: true })).status, 404);
     const listed = await admin.get('/v1/admin/switches');
     assert.ok(listed.json.definitions.reserved_accounts);
-    // Crypto's switches are Afrippa's: never listed in BitoCard, even once set, and never set by BitoCard's admins.
+    // Crypto's old switches are gone (Afrippa has left): never listed, even with a row left, and never set.
     for (const key of ['crypto_wallets', 'p2p_trading', 'crypto_global', 'store_template_crypto_desk']) {
       const refused = await admin.put(`/v1/admin/switches/${key}`, { enabled: true });
       assert.deepEqual([refused.status, refused.json.error.code], [404, 'resource_missing'], key);

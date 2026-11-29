@@ -17,7 +17,7 @@ const kindList = (kinds: string[]) => Prisma.join(kinds);
 const retailMargin = 'retail_margin';
 type ReportLine = AccountKind | typeof retailMargin;
 
-/** Revenue BitoCard keeps for itself, in money (never the crypto-denominated kinds: no fiat price feed behind them here). */
+/** Revenue BitoCard keeps for itself. */
 const revenueLines: ReportLine[] = ['platform_revenue', retailMargin, 'platform_fees', 'domain_revenue', 'classifieds_revenue'];
 /** What suppliers charge BitoCard for fulfilled orders. */
 const costOfSalesLines: ReportLine[] = ['cost_of_sales'];
@@ -54,8 +54,7 @@ export type ReportMetric = 'gross_sales' | 'orders' | 'platform_revenue' | 'new_
 /**
  * Platform-wide financial reporting: a P&L for a date range (every currency rolled into one via `FxService`'s
  * reference rates, or one market's own currency), growth with a simple linear-trend projection, and the flat,
- * dated ledger rows behind a P&L (the "statement"), for the CSV and PDF exports. Money only: postings in a crypto
- * asset's units (a seized coin goes to `adjustments`) are left out.
+ * dated ledger rows behind a P&L (the "statement"), for the CSV and PDF exports.
  */
 @Injectable()
 export class ReportsService {
@@ -184,14 +183,13 @@ export class ReportsService {
 
   /**
    * The postings a P&L counts: BitoCard's own revenue and expense accounts, and the house accounts' earnings (the
-   * retail margin), in money only and in BitoCard's books only (never Afrippa's).
+   * retail margin), in BitoCard's books.
    */
   private reportedPostings() {
     return Prisma.sql`(
         (a.kind::text IN (${kindList(ledgerKinds)}))
         OR (r.house AND a.kind::text IN (${kindList(houseEarningKinds)}) AND e.type IN (${kindList(houseEarningTypes)}))
       )
-      AND a.currency NOT IN (SELECT code FROM crypto_assets)
       AND a.platform = 'bitocard'`;
   }
 

@@ -233,15 +233,6 @@ describe("BitoCard's own stores and adjustments", () => {
           { account: { kind: 'reseller_funding', currency: 'USD', resellerId }, credit: 300n },
         ],
       },
-      {
-        // Seized crypto lands in `adjustments` in the coin's units: never money, never priced here.
-        type: 'crypto_seize',
-        reference: 'reports_test:seize',
-        lines: [
-          { account: { kind: 'crypto_custody', currency: 'USDT' }, debit: 5_000_000n },
-          { account: { kind: 'adjustments', currency: 'USDT' }, credit: 5_000_000n },
-        ],
-      },
     ];
     for (const post of posts) {
       await ledger.post({ mode: 'live', description: post.reference, ...post });
@@ -256,17 +247,15 @@ describe("BitoCard's own stores and adjustments", () => {
       const byKind = Object.fromEntries(result.json.breakdown.map(row => [row.kind, row.amount]));
       assert.deepEqual([result.json.revenue, result.json.operating_expenses, result.json.net_profit], [700, 300, 400], currency ?? 'every market');
       assert.deepEqual([byKind.retail_margin, byKind.adjustments], [700, 300]);
-      assert.deepEqual(result.json.unconverted, [], 'a crypto asset is never a currency to convert');
     }
   });
 
-  test('the statement and growth count the retail margin too, and never a crypto posting', async () => {
+  test('the statement and growth count the retail margin too', async () => {
     const statement = await admin.get(`/v1/admin/reports/statement?mode=live&from=${augFrom}&to=${augTo}`);
     assert.equal(statement.status, 200, JSON.stringify(statement.json));
     const margin = statement.json.data.find(row => row.reference === 'reports_test:house_margin');
     assert.deepEqual([margin.kind, margin.label, margin.credit], ['retail_margin', "Retail margin on BitoCard's own stores", 700]);
     assert.ok(!statement.json.data.some(row => row.reference === 'reports_test:reseller_margin'), "a reseller's earnings are not BitoCard's");
-    assert.ok(!statement.json.data.some(row => row.currency === 'USDT'), 'crypto postings are left out');
 
     const growth = await admin.get(`/v1/admin/reports/growth?mode=live&from=${augFrom}&to=${augTo}&metric=platform_revenue`);
     assert.deepEqual(growth.json.points.filter(point => !point.projected).map(point => point.value), [7, 0, 0]);

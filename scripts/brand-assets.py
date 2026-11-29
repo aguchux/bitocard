@@ -1,10 +1,10 @@
 """Generates every logo file from each brand's master artwork: BitoCard's assets/logo.png (the lowercase "b" mark) for
-BitoCard's apps, Udozo's logo (assets/udozo/logo.png: the "u" cut out of a blue disc, one colour on transparency) for its apps, and Afrippa's approved mark (the small "a", assets/afrippa/drafts/mark-c-single.png until its vector
-master arrives) for apps/afrippa.
+BitoCard's apps, and Udozo's logo (assets/udozo/logo.png: the "u" cut out of a blue disc, one colour on transparency) for
+its apps.
 
 Run from the repository root after the logo changes: python scripts/brand-assets.py (needs Pillow and NumPy).
 
-Writes to each Next.js app's public/ folder (`<brand>` is bitocard or afrippa):
+Writes to each Next.js app's public/ folder (`<brand>` is bitocard or udozo):
   <brand>-mark.png          the mark, tightly cropped, navy and pink (Udozo: its blue): beside the name on light backgrounds
   <brand>-mark-light.png    the same with the navy in white (the pink kept; Udozo: all white), for navy and dark backgrounds
   <brand>-logo.png          the mark centred in a square with room around it: favicons, app icons, push notifications
@@ -30,13 +30,12 @@ ROOT = Path(__file__).resolve().parent.parent
 # Each brand: its master artwork and the apps that wear it.
 BRANDS = [
     ("bitocard", ROOT / "assets" / "logo.png", ["storefront", "docs", "legals", "admin", "shq", "verify"]),
-    ("afrippa", ROOT / "assets" / "afrippa" / "drafts" / "mark-c-single.png", ["afrippa", "afrippa-admin"]),
     ("udozo", ROOT / "assets" / "udozo" / "logo.png", ["udozo", "udozo-shq", "udozo-admin", "udozo-connect", "udozo-pos"]),
 ]
 
 # Apps deployed a second time in another brand: that brand's whole set (marks, favicons, app and manifest icons) goes in
 # one folder of the app's public/, served at the usual addresses by that deployment (apps/verify/next.config.ts).
-SECOND_BRAND = {"afrippa": [ROOT / "apps" / "verify" / "public" / "afrippa"], "udozo": [ROOT / "apps" / "verify" / "public" / "udozo"]}
+SECOND_BRAND = {"udozo": [ROOT / "apps" / "verify" / "public" / "udozo"]}
 
 # Desktop apps of a brand (Tauri shells): the executable's and window's icons in src-tauri/icons, and the tiles their
 # Microsoft Store package (MSIX) shows in msix/Assets.

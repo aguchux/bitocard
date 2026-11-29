@@ -108,11 +108,11 @@ export class CustomersService {
   ) {}
 
   /** The customer signed in with this token, or null (ended, expired or suspended). */
-  async resolve(token: string): Promise<{ customer: CustomerWithStore; sessionId: string; mfaVerifiedAt: Date | null; mfaReconfirmedAt: Date | null } | null> {
+  async resolve(token: string): Promise<{ customer: CustomerWithStore; sessionId: string } | null> {
     const session = await this.prisma.customerSession.findUnique({ where: { tokenHash: sha256(token) }, include: { customer: { include: { store: { include: { reseller: { select: { house: true } } } }, market: true } } } });
     if (!session || session.revokedAt || session.expiresAt <= new Date() || session.customer.status !== 'active' || session.customer.deletedAt) return null;
     if (Date.now() - session.lastSeenAt.getTime() > touchEveryMs) await this.prisma.customerSession.update({ where: { id: session.id }, data: { lastSeenAt: new Date() } });
-    return { customer: session.customer, sessionId: session.id, mfaVerifiedAt: session.mfaVerifiedAt, mfaReconfirmedAt: session.mfaReconfirmedAt };
+    return { customer: session.customer, sessionId: session.id };
   }
 
   /** The customer of a live session found by its ID (a signed link naming it), with the same checks as `resolve`. */
@@ -160,8 +160,7 @@ export class CustomersService {
    * store the reseller's (whatever was sent).
    */
   private async signupCountry(store: Store & { reseller: { house: boolean } }, asked: string | undefined) {
-    // Afrippa's traders choose their country too: its markets are the same countries.
-    if (!store.reseller.house && store.platform !== 'afrippa') {
+    if (!store.reseller.house) {
       const reseller = await this.prisma.reseller.findUniqueOrThrow({ where: { id: store.resellerId }, select: { country: true } });
       return reseller.country;
     }
@@ -263,7 +262,7 @@ export class CustomersService {
 
   /** Needs the current password (wrong ones count towards the sign-in lockout); signs out the customer's other sessions. */
   async changePassword(customer: Customer, sessionId: string, input: { current_password: string; password: string }) {
-    // Afrippa's Google-only traders have none until Forgot password sets one.
+    // An account without a password sets one with "Forgot password" first.
     if (!customer.passwordHash) {
       throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'password_not_set', 'Your account has no password yet. Set one with "Forgot password" first.');
     }
@@ -296,9 +295,7 @@ export class CustomersService {
     ]);
     try {
       const message = customerCodeEmail(customer.email, { store: store.name, code, purpose });
-      // Afrippa's traders hear from Afrippa, through its own email account.
-      if (store.platform === 'afrippa') await this.email.sendFor('afrippa', message);
-      else await this.email.send(message, { resellerId: store.resellerId, name: store.name });
+      await this.email.send(message, { resellerId: store.resellerId, name: store.name });
     } catch (error) {
       // Not sent: cancel it so another can be asked for at once.
       await this.prisma.customerCode.updateMany({ where: { customerId: customer.id, purpose, consumedAt: null }, data: { consumedAt: new Date() } });
@@ -369,9 +366,7 @@ export class CustomersService {
       this.prisma.customerCode.create({ data: { customerId: customer.id, purpose, target: phone, codeHash: digest(customer.id, purpose, code), expiresAt: new Date(Date.now() + codeLifetimeMs) } }),
     ]);
     try {
-      // Afrippa's traders get Afrippa's text, through Afrippa's own SMS account.
-      const afrippa = customer.store?.platform === 'afrippa';
-      await this.sms.sendForCountry(customer.country, { to: phone, text: `Your ${afrippa ? 'Afrippa' : 'BitoCard'} code is ${code}. It expires in 30 minutes. Never share it.` }, afrippa ? 'afrippa' : 'bitocard');
+      await this.sms.sendForCountry(customer.country, { to: phone, text: `Your BitoCard code is ${code}. It expires in 30 minutes. Never share it.` });
     } catch (error) {
       await this.prisma.customerCode.updateMany({ where: { customerId: customer.id, purpose, consumedAt: null }, data: { consumedAt: new Date() } });
       if (error instanceof ApiError) throw error;

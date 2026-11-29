@@ -88,8 +88,7 @@ export class AdminSettingsController {
   @StepUp()
   @Put('switches/:key')
   setSwitch(@CurrentCaller() caller: Caller, @Param('key') key: string, @Body() body: SwitchDto) {
-    // Afrippa's switches are its own admins' (`/v1/afrippa/admin/markets`), and the other product's are not this
-    // instance's: unknown here, as in the list.
+    // The other product's switches are not this instance's: unknown here, as in the list.
     if (!(this.settings.shownSwitches() as readonly string[]).includes(key)) throw new ApiError(HttpStatus.NOT_FOUND, 'not_found_error', 'resource_missing', 'No such setting.', 'key');
     return this.settings.setSwitch(adminId(caller), key, { countryCode: body.country_code, resellerId: body.reseller_id }, body.enabled);
   }

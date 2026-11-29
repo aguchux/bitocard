@@ -47,14 +47,6 @@ export const switchDefinitions = {
     description:
       "Customers of other countries may add a wallet in this market's currency (beside their US dollar and own country's wallets), top it up with this market's methods and move money into it. Off until holding the currency for others is cleared.",
   },
-  crypto_wallets: {
-    scopes: ['global', 'country', 'reseller'],
-    description: "Store customers hold crypto (USDT, USDC, BTC, ETH, BNB) in BitoCard wallets. Off until crypto is cleared to operate in the market.",
-  },
-  p2p_trading: {
-    scopes: ['global', 'country', 'reseller'],
-    description: "Store customers buy and sell crypto with each other on the P2P market, paid from their BitoCard wallets. Needs crypto wallets on too.",
-  },
   gift_card_selling: {
     scopes: ['global', 'country'],
     description:
@@ -83,23 +75,6 @@ export const switchDefinitions = {
   spin_rewards: {
     scopes: ['global', 'country', 'reseller'],
     description: "Spin and win: each store customer (one per person across every store) wins $1 in all, a random amount each spin and a few spins a day (admins may reset those who reached it), paid by BitoCard into their spin rewards and moved into their store wallet in US dollars or their own currency. Off until the promotion's terms are cleared.",
-  },
-  crypto_app: {
-    scopes: ['global', 'country'],
-    description: "BitoCard Crypto (crypto.bitocard.com) shows this country's market. Its residents and its ID documents are allowed in BitoCard Crypto only where it, or global trading, is on.",
-  },
-  crypto_global: {
-    scopes: ['global', 'country', 'reseller'],
-    description:
-      "BitoCard Crypto's global market: one P2P market in US dollars across countries. Global opens the market itself; each country must be switched on by itself for its residents to trade there (even where its own market is off): the global level alone opens no country. A reseller decides for their stores' customers (following the country unless set).",
-  },
-  crypto_cross_border: {
-    scopes: ['country'],
-    description: "Residents of other allowed countries may trade in this country's local-currency P2P market (a Nigerian selling USDT for cedis in Ghana's), within its cross-border limits.",
-  },
-  crypto_install_prompt: {
-    scopes: ['global', 'country'],
-    description: 'BitoCard Crypto offers to install itself as an app, at most three times per visitor.',
   },
   store_template_all_in_one: {
     scopes: ['global', 'country', 'reseller'],
@@ -194,19 +169,6 @@ export const isOptionKey = (key: string): key is OptionKey => key in optionDefin
 export const isSwitchKey = (key: string): key is SwitchKey => key in switchDefinitions;
 /** A switch's value where no admin has set it: off, unless its definition says `default: true`. */
 /**
- * Crypto's switches, kept for Afrippa (crypto has left BitoCard; `docs/CRYPTO_SPINOFF_PLAN.md`): never listed to
- * BitoCard's admins or resellers. Their routes are closed (`AfrippaGateGuard`), so they change nothing in BitoCard.
- */
-export const afrippaSwitches: ReadonlySet<SwitchKey> = new Set<SwitchKey>([
-  'crypto_wallets',
-  'p2p_trading',
-  'crypto_app',
-  'crypto_global',
-  'crypto_cross_border',
-  'crypto_install_prompt',
-]);
-
-/**
  * BitoCard Shop's and B2B reselling's switches, Udozo's since they left BitoCard (`docs/UDOZO_SPINOFF_PLAN.md`): never
  * listed to BitoCard's admins or resellers, whose instance answers their routes as unknown.
  */
@@ -220,9 +182,9 @@ export const udozoSwitches: ReadonlySet<SwitchKey> = new Set<SwitchKey>([
   'store_template_resale_shop',
 ]);
 
-/** The switches a product's admins and resellers see (Afrippa's never: its own admins set them). */
+/** The switches a product's admins and resellers see. */
 export const switchKeysFor = (product: Product) =>
-  (Object.keys(switchDefinitions) as SwitchKey[]).filter(key => !afrippaSwitches.has(key) && (product === 'udozo' || !udozoSwitches.has(key)));
+  (Object.keys(switchDefinitions) as SwitchKey[]).filter(key => product === 'udozo' || !udozoSwitches.has(key));
 
 /** The switches BitoCard's admins and resellers see. */
 export const bitocardSwitchKeys = switchKeysFor('bitocard');
@@ -308,7 +270,7 @@ export class SettingsService {
 
   /**
    * A switch's value set at exactly one scope (a country, or a reseller), else null: nothing falls through. For rules
-   * that must be set for each country on purpose, such as which countries may use crypto.
+   * that must be set for each country on purpose.
    */
   async isSetFor(key: SwitchKey, scope: { countryCode?: string; resellerId?: string }) {
     const row = await this.prisma.featureSwitch.findFirst({ where: { key, countryCode: scope.countryCode ?? null, resellerId: scope.resellerId ?? null } });

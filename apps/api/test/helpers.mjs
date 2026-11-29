@@ -19,8 +19,6 @@ import { Public, Scopes } from '../dist/auth/caller.js';
 export const dockerUrl = process.env.TEST_DATABASE_URL;
 export const useRedis = Boolean(process.env.TEST_REDIS_REST_URL);
 export const appOrigin = 'http://localhost:3004';
-/** Afrippa's admin app in tests (its admins' changes are accepted only from it). */
-export const afrippaAdminOrigin = 'http://localhost:3010';
 
 /** Settings every test app starts with; tests can override any of them. */
 const baseEnv = {
@@ -32,14 +30,11 @@ const baseEnv = {
   ADDRESS_RATE_LIMIT_PER_MINUTE: '100000',
   AUTH_RATE_LIMIT_PER_MINUTE: '100000',
   PASSWORD_BREACH_CHECK: 'off',
-  // Crypto's routes are closed for BitoCard (afrippa/gate.guard.ts: Afrippa's need its server's signature); the crypto code's tests run them unsigned.
-  CRYPTO_ROUTES: 'open',
   // One test app serves both products' routes (docs/UDOZO_SPINOFF_PLAN.md); product-mode.test.mjs keeps them apart.
   PRODUCT_ROUTES: 'all',
   ALLOWED_ORIGINS: `${appOrigin},https://*.bitocard.com`,
   // Udozo's instance defaults to udozo.com admins (config.ts, productDefaults); the test admins are bitocard.com's.
   ADMIN_EMAIL_DOMAINS: 'bitocard.com,golojan.co.uk',
-  AFRIPPA_ADMIN_APP_URL: afrippaAdminOrigin,
   COOKIE_SECURE: 'off',
   RESEND_API_KEY: '',
   MAILERSEND_API_KEY: '',
@@ -191,15 +186,13 @@ export async function lastEmailCode(app, to) {
 
 let adminCounter = 0;
 
-/** Each admin realm's address domain, sign-in routes, authenticator name and app. */
+/** The admin realm's address domain, sign-in routes, authenticator name and app. */
 const adminRealmTest = {
   admin: { domain: 'bitocard.com', auth: '/v1/admin/auth', issuer: 'BitoCard Admin', origin: appOrigin },
-  afrippa_admin: { domain: 'afrippa.com', auth: '/v1/afrippa/admin/auth', issuer: 'Afrippa Admin', origin: afrippaAdminOrigin },
 };
 
 /**
- * A signed-in admin (password plus authenticator) with the given roles, as a browser-like client: BitoCard's by
- * default, or Afrippa's (`realm: 'afrippa_admin'`, see `afrippaAdminClient`).
+ * A signed-in admin (password plus authenticator) with the given roles, as a browser-like client.
  */
 export async function adminClient(server, roles = ['super_admin'], { stepUp = true, realm = 'admin' } = {}) {
   const { AdminAuthService } = await import('../dist/auth/admin-auth.service.js');
@@ -229,11 +222,6 @@ export async function adminClient(server, roles = ['super_admin'], { stepUp = tr
     };
   }
   return browser;
-}
-
-/** A signed-in Afrippa admin (admin.afrippa.com's realm), for Afrippa's admin routes (`/v1/afrippa/admin/…`). */
-export function afrippaAdminClient(server, roles = ['super_admin'], options = {}) {
-  return adminClient(server, roles, { ...options, realm: 'afrippa_admin' });
 }
 
 /**
@@ -328,15 +316,3 @@ export async function listForTest(server, { resellerId, productIds } = {}) {
   return prisma.product.updateMany({ where: { listed: false }, data: { listed: true, listedAt: new Date() } });
 }
 
-/**
- * Afrippa's money moves (releasing coins, adding a payment method) take a fresh two-step code. Test traders' clients
- * keep the recovery codes their two-step set-up returned and spend one on each, unless the body names `code` itself.
- */
-const recoveryCodes = new WeakMap();
-export async function withTwoStepCode(request, method, path, body, ...rest) {
-  const codes = recoveryCodes.get(request) ?? [];
-  if (method === 'POST' && /\/(payment-methods|release)$/.test(path) && body && !('code' in body) && codes.length > 0) body = { ...body, code: codes.shift() };
-  const result = await request(method, path, body, ...rest);
-  if (Array.isArray(result.json?.recovery_codes)) recoveryCodes.set(request, [...result.json.recovery_codes]);
-  return result;
-}

@@ -75,7 +75,7 @@ export class StoreHostsService {
   /** Sets the store's address up (or moves it after a rename). Never throws: a failure is kept on the store for the job. */
   async sync(storeId: string) {
     const store = await this.prisma.store.findUnique({ where: { id: storeId }, include: { reseller: { select: { house: true } } } });
-    // Root bitocard.com needs no address, and Afrippa's store is reached on afrippa.com, never a bitocard.com one. Udozo's
+    // Root bitocard.com needs no address. Udozo's
     // house stores are udozo.com itself and BitoCard's old country stores, which Udozo never serves.
     const udozo = this.config.APP_PRODUCT === 'udozo';
     if (!store || store.id === rootStoreId || store.platform !== 'bitocard' || (udozo && store.reseller.house)) return null;

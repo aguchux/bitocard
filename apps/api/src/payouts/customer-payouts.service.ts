@@ -17,7 +17,7 @@ import { testModeOnly } from '../payments/payments.service.js';
 import { ProviderError } from '../payments/provider-error.js';
 import type { TransferResult } from '../payments/providers.js';
 
-/** Who is cashing out: a customer allowed to use P2P (checked by the caller), their store's mode and their country. */
+/** Who is cashing out: a customer allowed to pay out (checked by the caller), their store's mode and their country. */
 export type PayoutContext = { customer: CustomerWithStore; mode: LedgerMode; sellerId: string; country: string; currency: string; verifiedName: string | null };
 
 const maxAccounts = 3;
@@ -250,7 +250,7 @@ export class CustomerPayoutsService {
           HttpStatus.PAYMENT_REQUIRED,
           'invalid_request_error',
           'insufficient_funds',
-          `You can pay out up to ${formatMoney(available > 0n ? available : 0n, currency)} now. Money from P2P and Shop sales can be paid out ${country.payoutHoldDays} days after each sale, and Safe pay money Udozo is checking once it is approved.`,
+          `You can pay out up to ${formatMoney(available > 0n ? available : 0n, currency)} now. Money from sales can be paid out ${country.payoutHoldDays} days after each sale, and Safe pay money Udozo is checking once it is approved.`,
           'amount',
         );
       }
@@ -278,7 +278,7 @@ export class CustomerPayoutsService {
         accountNumber: this.encryption().decrypt(account.accountNumberEncrypted),
         amount,
         currency,
-        narration: `${customer.store.name} P2P payout`,
+        narration: `${customer.store.name} payout`,
       });
     } catch (error) {
       if (error instanceof ProviderError && error.definite) {
@@ -345,7 +345,7 @@ export class CustomerPayoutsService {
         title: paid ? `${amount} sent to your bank` : `${amount} payout failed`,
         body: paid
           ? `Your money was paid to the account ending ${updated.bankAccount.accountNumberLast4}.`
-          : `The payout to the account ending ${updated.bankAccount.accountNumberLast4} failed: ${(updated.failureReason ?? 'the bank refused it').replace(/\.+$/, '')}. The money is back in your P2P balance.`,
+          : `The payout to the account ending ${updated.bankAccount.accountNumberLast4} failed: ${(updated.failureReason ?? 'the bank refused it').replace(/\.+$/, '')}. The money is back in your balance.`,
         link: '/account/payouts',
         mode: updated.mode,
       });
@@ -386,7 +386,7 @@ export class CustomerPayoutsService {
         subject: payout.id,
         title: `${formatMoney(payout.amountMinor, payout.currency)} customer payout unclear`,
         body: `The bank transfer ${payout.reference} (${payout.provider}) has no outcome after an hour. Check it with the provider; the money stays set aside.`,
-        link: `/crypto/customers/${payout.customerId}`,
+        link: `/storefront/customers/${payout.customerId}`,
         mode: payout.mode,
       });
     }

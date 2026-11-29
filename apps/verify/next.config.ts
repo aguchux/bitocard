@@ -8,7 +8,7 @@ import { brandIconFiles, brandKey } from "./lib/brand";
  */
 export default createNextConfig({
   indexable: false,
-  // Afrippa's and Udozo's deployments serve their own icons (public/afrippa/ and public/udozo/, written by
+  // Udozo's deployment serves its own icons (public/udozo/, written by
   // scripts/brand-assets.py) at the addresses the icon files and manifest use, before Next.js's own; BitoCard's serves
   // its own. Pages and icon links stay static.
   async rewrites() {

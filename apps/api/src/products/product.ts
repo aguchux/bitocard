@@ -4,7 +4,7 @@ import type { Realm } from '../generated/prisma/client.js';
 
 /**
  * The product an API instance serves (`APP_PRODUCT`; docs/UDOZO_SPINOFF_PLAN.md). The same code runs as BitoCard's API
- * (api.bitocard.com, with Afrippa inside it) and, with its own database and Redis, as Udozo's (api.udozo.com: the
+ * (api.bitocard.com) and, with its own database and Redis, as Udozo's (api.udozo.com: the
  * marketplace and B2B reselling that left BitoCard).
  */
 export const products = ['bitocard', 'udozo'] as const;
@@ -15,7 +15,7 @@ export type ProductInfo = {
   name: 'BitoCard' | 'Udozo';
   /** The admins' authenticator entry and the footer of the admins' emails. */
   adminIssuer: string;
-  /** Session cookies by realm (Afrippa's admins keep theirs: Afrippa lives inside BitoCard's instance). */
+  /** Session cookies by realm (`afrippa_admin` is a retired realm; its value stays in the database enum). */
   cookies: Record<Realm, string>;
   /** API keys: `<prefix>test_…` and `<prefix>live_…`. */
   apiKeyPrefix: string;

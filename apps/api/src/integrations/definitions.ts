@@ -1,9 +1,4 @@
 import type { AppConfig } from '../config/config.js';
-import type { Platform } from '../generated/prisma/client.js';
-import { chainProviders, walletKeyFields } from '../crypto/chains/providers.js';
-import { screeners } from '../crypto/custody/screening.js';
-import { signerFields } from '../crypto/custody/signer.js';
-import { priceFields } from '../crypto/price-feed.js';
 import { supplierCredentialGroups, supplierCredentialKey } from './supplier-credentials.js';
 
 /**
@@ -37,16 +32,10 @@ export type IntegrationGroup = {
   description: string;
   fields: IntegrationField[];
   webhookPath?: string;
-  /** Platform services, suppliers from the registry, or blockchain providers and BitoCard's wallet keys. */
-  section: 'platform' | 'suppliers' | 'blockchain';
+  /** Platform services, or suppliers from the registry. */
+  section: 'platform' | 'suppliers';
   /** False while the supplier's adapter is a stub: its credentials are stored for later and nothing uses them yet. */
   adapterReady: boolean;
-  /**
-   * The products that use it, each with its own values, set in its own admin (docs/CRYPTO_SPINOFF_PLAN.md, step 2
-   * item 8): BitoCard's alone (payments, suppliers, domains, its store addresses and links), Afrippa's alone (every
-   * crypto setting), or both (email, SMS, Google, AI, files, push, GitHub), never sharing a value.
-   */
-  platforms: Platform[];
 };
 
 const integrationKeyList = [
@@ -55,8 +44,6 @@ const integrationKeyList = [
   'STOREFRONT_URL',
   'VERIFY_URL',
   'SHOP_URL',
-  'AFRIPPA_URL',
-  'AFRIPPA_VERIFY_URL',
   'ALERT_EMAIL',
   'EMAIL_FROM',
   'RESEND_API_KEY',
@@ -215,7 +202,7 @@ const field = (key: string, label: string, options: Partial<Omit<IntegrationFiel
 });
 const secret = (key: string, label: string, options: Partial<Omit<IntegrationField, 'key' | 'label'>> = {}) => field(key, label, { secret: true, required: true, ...options });
 
-const platformGroups: Array<Omit<IntegrationGroup, 'section' | 'adapterReady' | 'platforms'>> = [
+const platformGroups: Array<Omit<IntegrationGroup, 'section' | 'adapterReady'>> = [
   {
     id: 'general',
     name: 'Links and alerts',
@@ -225,8 +212,6 @@ const platformGroups: Array<Omit<IntegrationGroup, 'section' | 'adapterReady' | 
       field('STOREFRONT_URL', 'Store address', { kind: 'url', help: 'BitoCard\'s store. Bundled brand logos are served from it (/brand-icons/). Default: https://bitocard.com' }),
       field('VERIFY_URL', 'BitoCard Verify address', { kind: 'url', help: 'Where people complete identity checks in Verify countries. Default: https://verify.bitocard.com' }),
       field('SHOP_URL', 'BitoCard Shop address', { kind: 'url', help: 'The classifieds marketplace. Customers signed in on bitocard.com are signed in there with one click. Default: https://shop.bitocard.com' }),
-      field('AFRIPPA_URL', 'Afrippa address', { kind: 'url', help: 'Afrippa, the P2P crypto market that left BitoCard: where its emails and links point. Default: https://afrippa.com' }),
-      field('AFRIPPA_VERIFY_URL', 'Afrippa identity checks address', { kind: 'url', help: 'Where Afrippa’s traders complete their identity checks (Verify in Afrippa’s name). Default: https://verify.afrippa.com' }),
       field('PAYMENT_RETURN_URL', 'Payment return address', { kind: 'url', help: 'Where a payment page returns the payer when the caller gives none.' }),
       field('ALERT_EMAIL', 'Alerts email', { kind: 'email', help: 'Operational alerts, for example conversions paused.' }),
     ],
@@ -679,7 +664,7 @@ const builtSuppliers = new Set(['reloadly', 'vtpass', 'zendit', 'pawapay', 'afri
 /** Credential groups whose adapter transport is implemented. They stay unavailable until their Supplier row and markets are enabled. */
 const builtCredentialSuppliers = new Set(['vpnresellers']);
 
-const groupsWithoutPlatforms: Array<Omit<IntegrationGroup, 'platforms'>> = [
+export const integrationGroups: IntegrationGroup[] = [
   ...platformGroups.map(group => ({ ...group, section: builtSuppliers.has(group.id) ? ('suppliers' as const) : ('platform' as const), adapterReady: true })),
   ...supplierCredentialGroups.map(group => ({
     id: group.code,
@@ -699,67 +684,7 @@ const groupsWithoutPlatforms: Array<Omit<IntegrationGroup, 'platforms'>> = [
       },
     ],
   })),
-  {
-    id: 'crypto_keys',
-    name: 'Wallet keys',
-    description:
-      'BitoCard’s account public keys (xpubs) for crypto deposits: each customer’s own deposit address is derived from them. Public keys only: they make addresses but can never spend. The private keys stay in the key vault.',
-    section: 'blockchain' as const,
-    adapterReady: true,
-    fields: walletKeyFields,
-  },
-  ...chainProviders.map(provider => ({
-    id: provider.id,
-    name: provider.name,
-    description: provider.description,
-    section: 'blockchain' as const,
-    adapterReady: true,
-    webhookPath: provider.verify ? `/v1/afrippa/webhooks/chain/${provider.id}?chain=<CHAIN>` : undefined,
-    fields: provider.fields,
-  })),
-  {
-    id: 'crypto_signer',
-    name: 'Crypto signer',
-    description:
-      'BitoCard’s signer service, the only thing that can send customers’ crypto: it runs off Vercel in front of the key vault and sends each withdrawal the API asks for, once. The API never holds a private key.',
-    section: 'blockchain' as const,
-    adapterReady: true,
-    fields: signerFields,
-  },
-  ...screeners.map(item => ({ id: item.id, name: item.name, description: item.description, section: 'blockchain' as const, adapterReady: true, fields: item.fields })),
-  {
-    id: 'crypto_prices',
-    name: 'CoinGecko prices',
-    description:
-      'US dollar market prices of every coin: the base of every instant-exchange price (BitoCard and resellers add only their markup) and the size of Spin and win’s BNB rewards. Optionally checked against Coinbase, pausing a coin whose prices disagree.',
-    section: 'blockchain' as const,
-    adapterReady: true,
-    fields: priceFields,
-  },
 ];
-
-/** Services both products use, each with its own account: Afrippa's are set in Afrippa's admin, BitoCard's in BitoCard's. */
-const sharedGroupIds = new Set(['email', 'sms', 'sms_africas_talking', 'web_push', 'file_storage', 'kyc_storage', 'google', 'anthropic', 'openai', 'deepseek', 'github']);
-
-/** Crypto is Afrippa's alone (BitoCard keeps no crypto setting); the shared services are both's; the rest BitoCard's. */
-function platformsOf(group: Omit<IntegrationGroup, 'platforms'>): Platform[] {
-  if (group.section === 'blockchain') return ['afrippa'];
-  return sharedGroupIds.has(group.id) ? ['bitocard', 'afrippa'] : ['bitocard'];
-}
-
-export const integrationGroups: IntegrationGroup[] = groupsWithoutPlatforms.map(group => ({ ...group, platforms: platformsOf(group) }));
-
-/** The integration groups a product's admin sees and sets. */
-export const groupsFor = (platform: Platform) => integrationGroups.filter(group => group.platforms.includes(platform));
-
-/** Settings only Afrippa uses (its crypto): read from Afrippa's values whoever reads them. */
-export const afrippaOnlyKeys: ReadonlySet<string> = new Set(integrationGroups.filter(group => group.platforms.length === 1 && group.platforms[0] === 'afrippa').flatMap(group => group.fields.map(item => item.key)));
-
-/** Settings both products use, each with its own value. */
-export const sharedKeys: ReadonlySet<string> = new Set(integrationGroups.filter(group => group.platforms.length > 1).flatMap(group => group.fields.map(item => item.key)));
-
-/** The product whose value of a setting a reader gets when it does not say: Afrippa's for its crypto, else BitoCard's. */
-export const ownerOf = (key: string): Platform => (afrippaOnlyKeys.has(key) ? 'afrippa' : 'bitocard');
 
 export const integrationFields = new Map(integrationGroups.flatMap(group => group.fields.map(item => [item.key, item] as const)));
 

@@ -52,8 +52,8 @@ export const ROUTE_TWO_STEP_PENDING = 'auth:two-step-pending';
 /** How long an admin's authenticator code opens sensitive actions for, on that session. */
 export const stepUpWindowMs = 5 * 60_000;
 
-/** The admins' realms: BitoCard's (admin.bitocard.com) and Afrippa's (admin.afrippa.com), each refusing the other. */
-export const adminRealms = ['admin', 'afrippa_admin'] as const satisfies readonly Realm[];
+/** The admins' realm: BitoCard's (admin.bitocard.com). */
+export const adminRealms = ['admin'] as const satisfies readonly Realm[];
 export type AdminRealm = (typeof adminRealms)[number];
 export const isAdminRealm = (realm: Realm): realm is AdminRealm => (adminRealms as readonly Realm[]).includes(realm);
 
@@ -73,7 +73,7 @@ export const Public = () => applyDecorators(SetMetadata(PUBLIC_ROUTE, true), Api
  */
 export const CronOnly = () => SetMetadata(ROUTE_CRON, true);
 
-/** Which realm may call the route. Defaults to `reseller`; BitoCard's admin routes say `admin`, Afrippa's `afrippa_admin`. */
+/** Which realm may call the route. Defaults to `reseller`; admin routes say `admin`. */
 export const RealmOnly = (realm: Realm) => SetMetadata(ROUTE_REALM, realm);
 
 /** Reseller staff roles allowed to call the route (sessions). Owners are always allowed. */

@@ -5,11 +5,10 @@ export type ApiError = { status: number; type: string; code: string; message: st
 
 /**
  * Where the API lives: NEXT_PUBLIC_API_URL (for example http://localhost:3001 in development), else production:
- * api.bitocard.com, api.afrippa.com for Afrippa's admin (its own host, so its admin cookie stays same-site), or
- * api.udozo.com for Udozo's apps (its own instance of the API, `setApiProduct('udozo')`).
+ * api.bitocard.com, or api.udozo.com for Udozo's apps (its own instance of the API, `setApiProduct('udozo')`).
  */
 // eslint-disable-next-line @typescript-eslint/no-use-before-define -- read when called, long after it is set
-export const apiBaseUrl = () => (process.env.NEXT_PUBLIC_API_URL ?? (adminProduct === 'afrippa' ? 'https://api.afrippa.com' : apiProduct === 'udozo' ? 'https://api.udozo.com' : 'https://api.bitocard.com')).replace(/\/$/, '');
+export const apiBaseUrl = () => (process.env.NEXT_PUBLIC_API_URL ?? (apiProduct === 'udozo' ? 'https://api.udozo.com' : 'https://api.bitocard.com')).replace(/\/$/, '');
 
 /**
  * Which product's API instance the apps call (docs/UDOZO_SPINOFF_PLAN.md): Udozo's apps set `udozo` once at start-up,
@@ -30,18 +29,6 @@ export function setRequestContext(next: { reseller?: string | null; mode?: 'live
   if ('mode' in next) requestContext.mode = next.mode;
 }
 
-/**
- * Which product's admin routes the admin hooks call. BitoCard's admin app leaves it at `bitocard` (`/v1/admin/...`);
- * Afrippa's (admin.afrippa.com) sets `afrippa` once at start-up, so the same hooks and screens (signing in, the session
- * gate, step-up, the inbox) call Afrippa's own admin realm (`/v1/afrippa/admin/...`). Nothing else is rewritten.
- */
-let adminProduct: 'bitocard' | 'afrippa' = 'bitocard';
-export function setAdminProduct(product: 'bitocard' | 'afrippa') {
-  adminProduct = product;
-}
-/** A path as the current admin product calls it. */
-export const adminPath = (path: string) => (adminProduct === 'afrippa' && path.startsWith('/v1/admin/') ? `/v1/afrippa${path.slice(3)}` : path);
-
 const newKey = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
 
 /**
@@ -50,7 +37,7 @@ const newKey = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? 
  */
 export function apiFetch(path: string, init: RequestInit = {}) {
   const method = (init.method ?? 'GET').toUpperCase();
-  return fetch(`${apiBaseUrl()}${adminPath(path)}`, {
+  return fetch(`${apiBaseUrl()}${path}`, {
     ...init,
     credentials: 'include',
     headers: {
@@ -64,10 +51,10 @@ export function apiFetch(path: string, init: RequestInit = {}) {
 
 
 /**
- * The product's name as its apps show it: Afrippa in Afrippa's admin, Udozo in Udozo's apps, else BitoCard. Shared
- * screens name the product with it, never a written-in "BitoCard".
+ * The product's name as its apps show it: Udozo in Udozo's apps, else BitoCard. Shared screens name the product with
+ * it, never a written-in "BitoCard".
  */
-export const productName = (): 'BitoCard' | 'Udozo' | 'Afrippa' => (adminProduct === 'afrippa' ? 'Afrippa' : apiProduct === 'udozo' ? 'Udozo' : 'BitoCard');
+export const productName = (): 'BitoCard' | 'Udozo' => (apiProduct === 'udozo' ? 'Udozo' : 'BitoCard');
 
 /** Turns any failure into an ApiError, so screens show the API's own message. */
 export function toApiError(status: number | string, data: unknown): ApiError {
@@ -75,7 +62,7 @@ export function toApiError(status: number | string, data: unknown): ApiError {
   if (body?.code && body.message) {
     return { status: typeof status === 'number' ? status : 0, type: body.type ?? 'api_error', code: body.code, message: body.message, param: body.param, requestId: body.request_id };
   }
-  // Afrippa's admin and Udozo's apps name their own product.
+  // Udozo's apps name their own product.
   const product = productName();
   if (status === 'FETCH_ERROR') return { status: 0, type: 'network_error', code: 'network_error', message: `Could not reach ${product}. Check your connection and try again.` };
   if (status === 'TIMEOUT_ERROR') return { status: 0, type: 'network_error', code: 'timeout', message: `${product} took too long to answer. Try again.` };
@@ -123,8 +110,7 @@ export function createBaseQuery(baseUrl: () => string = apiBaseUrl): BaseQueryFn
     return raw;
   };
   return async (args, api, extra) => {
-    const asked: FetchArgs = typeof args === 'string' ? { url: args } : { ...args };
-    const original: FetchArgs = { ...asked, url: adminPath(asked.url) };
+    const original: FetchArgs = typeof args === 'string' ? { url: args } : { ...args };
     const method = (original.method ?? 'GET').toUpperCase();
     const send = () => {
       const request: FetchArgs = {
@@ -219,8 +205,7 @@ export const tagTypes = [
   'SupportAi',
   'SupportBot',
   'Stock',
-  'Crypto',
-  'P2p',
+  'CustomerPayout',
   // Both apps
   'Notification',
   'SupplierNotification',

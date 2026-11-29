@@ -2,8 +2,8 @@ import { appUrl } from "./site";
 
 /**
  * The sign-in handoff between BitoCard's own sites: bitocard.com and its country stores (ng.bitocard.com…) share one
- * customer account but each keeps its own session cookie (crypto and BitoCard Shop have left BitoCard, for Afrippa and
- * Udozo; docs/CRYPTO_SPINOFF_PLAN.md, docs/UDOZO_SPINOFF_PLAN.md). So that a site can offer
+ * customer account but each keeps its own session cookie (BitoCard Shop has left BitoCard, for Udozo;
+ * docs/UDOZO_SPINOFF_PLAN.md). So that a site can offer
  * "Continue as Adaeze" before anyone clicks, the site a customer signs in on also sets `bc_signed_in` across the parent
  * domain: their first name and the site they are signed in on, nothing else. It is not a credential: continuing still
  * goes through a one-time code from that site (`/handoff/go`), so a forged cookie only changes a button's words.

@@ -5,10 +5,6 @@ import { IdentityService } from './identity.service.js';
 import { BusinessAccountController, BusinessAccountService } from './business-account.js';
 import {
   AdminKycController,
-  AfrippaAdminKycController,
-  AfrippaKycCaseController,
-  AfrippaKycSessionController,
-  AfrippaKycSessionGuard,
   KycCaseController,
   KycReviewsController,
   KycSessionController,
@@ -31,11 +27,8 @@ import { KycStorage } from '../kyc/storage.js';
     KycCaseController,
     KycReviewsController,
     AdminKycController,
-    AfrippaKycSessionController,
-    AfrippaKycCaseController,
-    AfrippaAdminKycController,
   ],
-  providers: [IdentityService, BusinessAccountService, VerifyLinks, KycStorage, KycService, KycSessionGuard, AfrippaKycSessionGuard],
+  providers: [IdentityService, BusinessAccountService, VerifyLinks, KycStorage, KycService, KycSessionGuard],
   exports: [IdentityService, KycService],
 })
 export class IdentityModule {}

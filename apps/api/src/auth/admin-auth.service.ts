@@ -43,8 +43,8 @@ const invalidCode = () =>
 const alreadySetUp = () => new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'mfa_already_set_up', 'Your authenticator is already set up.');
 
 /**
- * Whether an admin must use an authenticator app to sign in. Afrippa's admins always; BitoCard's may turn it on
- * later. Step-up for sensitive and money actions always needs it.
+ * Whether an admin must use an authenticator app to sign in. BitoCard's admins may turn it on later (so never
+ * required at sign-in). Step-up for sensitive and money actions always needs it.
  */
 export function authenticatorRequired(user: Pick<User, 'realm'>) {
   return user.realm !== 'admin';
@@ -55,16 +55,14 @@ function recoveryCode() {
   return `${raw.slice(0, 4)}-${raw.slice(4)}`;
 }
 
-/** What tells the two admin realms apart: who may sign in, who may be set up from the sign-in page, and where links point. */
+/** The admin realm's settings: who may sign in, who may be set up from the sign-in page, and where links point. */
 type RealmSettings = { domains: string[]; setupEmails: string[]; appUrl: string; issuer: string; product: EmailProduct; platform: Platform };
 
 /**
- * Admin sign-in, for both admin realms: BitoCard's (admin.bitocard.com, `admin`) and Afrippa's (admin.afrippa.com,
- * `afrippa_admin`; docs/CRYPTO_SPINOFF_PLAN.md). Email and password (each realm's own domains, never Google), then an
- * authenticator-app code on every sign-in where one is set up. Afrippa's admins must set it up at their first sign-in;
- * BitoCard's may skip it (`mfa/skip`) and turn it on later from their account (`authenticator/setup`, then
+ * Admin sign-in (admin.bitocard.com, `admin`). Email and password (the admin domains, never Google), then an
+ * authenticator-app code on every sign-in where one is set up. Admins may skip it (`mfa/skip`) and turn it on later from their account (`authenticator/setup`, then
  * `authenticator/confirm`), though step-up always needs it. Setting it up issues recovery codes. Each step works only in
- * its own realm: a link, challenge or account of one never signs in to the other.
+ * the admin realm: a link, challenge or account of a reseller never signs in here.
  */
 @Injectable()
 export class AdminAuthService {
@@ -80,16 +78,8 @@ export class AdminAuthService {
   ) {}
 
   private settings(realm: AdminRealm): RealmSettings {
-    return realm === 'afrippa_admin'
-      ? {
-          domains: this.config.AFRIPPA_ADMIN_EMAIL_DOMAINS,
-          setupEmails: this.config.AFRIPPA_ADMIN_SETUP_EMAILS,
-          appUrl: this.config.AFRIPPA_ADMIN_APP_URL,
-          issuer: 'Afrippa Admin',
-          product: 'Afrippa',
-          platform: 'afrippa',
-        }
-      : { domains: this.config.ADMIN_EMAIL_DOMAINS, setupEmails: this.config.ADMIN_SETUP_EMAILS, appUrl: this.config.ADMIN_APP_URL, issuer: productOf(this.config).adminIssuer, product: productOf(this.config).name, platform: 'bitocard' };
+    void realm;
+    return { domains: this.config.ADMIN_EMAIL_DOMAINS, setupEmails: this.config.ADMIN_SETUP_EMAILS, appUrl: this.config.ADMIN_APP_URL, issuer: productOf(this.config).adminIssuer, product: productOf(this.config).name, platform: 'bitocard' };
   }
 
   /** The realm of an admin account (never a reseller's). */
@@ -137,7 +127,7 @@ export class AdminAuthService {
         if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') return this.prisma.user.findUniqueOrThrow({ where: { realm_email: { realm, email } } });
         throw error;
       });
-      const by = realm === 'afrippa_admin' ? 'AFRIPPA_ADMIN_SETUP_EMAILS' : 'ADMIN_SETUP_EMAILS';
+      const by = 'ADMIN_SETUP_EMAILS';
       await this.audit.record({ actorId: null, action: 'admin.created', targetType: 'user', targetId: user.id, after: { email, roles: user.adminRoles, by }, platform: this.settings(realm).platform });
     }
     if (user.passwordHash || user.status !== 'active') return { object: 'admin_sign_in' as const, next: 'password' as const };
@@ -189,8 +179,7 @@ export class AdminAuthService {
     const link = `${new URL('/set-password', appUrl).toString()}#token=${token}`;
     let sentWith: string;
     try {
-      // Each product's admins are emailed through its own email settings.
-      sentWith = await this.email.sendFor(platform, adminPasswordLinkEmail(user.email, { name: user.name, kind, link, hours, product, authenticatorOptional: !authenticatorRequired(user) }));
+      sentWith = await this.email.send(adminPasswordLinkEmail(user.email, { name: user.name, kind, link, hours, product, authenticatorOptional: !authenticatorRequired(user) }));
       this.logger.log({ userId: user.id, kind, sentWith }, sentWith === 'outbox' ? 'Admin password link NOT sent: no email provider is set up' : 'Admin password link emailed');
     } catch (error) {
       this.logger.error({ err: error, userId: user.id }, 'Could not email an admin password link');
@@ -242,7 +231,7 @@ export class AdminAuthService {
       if (resetAuthenticator) await tx.totpCredential.deleteMany({ where: { userId: user.id } });
     });
     await this.audit.record({ actorId: user.id, action: 'admin.password_set', targetType: 'user', targetId: user.id, after: { email: user.email, authenticator_reset: resetAuthenticator }, platform });
-    if (user.passwordHash) await this.email.sendFor(platform, passwordChangedEmail(user.email, product)).catch(() => undefined);
+    if (user.passwordHash) await this.email.send(passwordChangedEmail(user.email, product)).catch(() => undefined);
     return { object: 'admin_password_set' as const, email: user.email, authenticator_reset: resetAuthenticator };
   }
 
@@ -459,7 +448,7 @@ export class AdminAuthService {
     return this.settings(realm).domains.includes(domain);
   }
 
-  /** The authenticator entry, named for the realm ("BitoCard Admin" or "Afrippa Admin") and the admin's address. */
+  /** The authenticator entry, named for the realm ("BitoCard Admin") and the admin's address. */
   private totp(user: Pick<User, 'email' | 'realm'>, base32: string) {
     return totpFor(this.settings(this.realmOf(user)).issuer, user.email, base32);
   }

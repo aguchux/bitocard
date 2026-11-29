@@ -71,8 +71,7 @@ export class SessionsService {
   }
 
   /**
-   * Resellers' `bc_session` is shared on SESSION_COOKIE_DOMAIN (the docs read it). Both admin cookies (BitoCard's and
-   * Afrippa's) are host-only and SameSite=Strict: they only ever go to the API host that set them, never to resellers'
+   * Resellers' `bc_session` is shared on SESSION_COOKIE_DOMAIN (the docs read it). The admin cookie is host-only and SameSite=Strict: they only ever go to the API host that set them, never to resellers'
    * `<store>.bitocard.com` or any other subdomain, and never with a request started from another site.
    */
   /** Each realm has its own cookie, named for the product (`bc_session`, `udz_session`…), so a session of one realm never reaches another's app or routes. */

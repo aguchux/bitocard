@@ -20,10 +20,7 @@ export type ChatStatus = (typeof chatStatuses)[number];
 type Audience = 'customer' | 'reseller' | 'admin';
 type MessageWithFiles = SupportChatMessage & { attachments?: SupportChatAttachment[] };
 type ChatWithMessages = SupportConversation & { messages: MessageWithFiles[] };
-export type ChatAuthor = { kind: 'customer' | 'reseller' | 'bitocard' | 'afrippa' | 'bot' | 'system'; id: string | null; name: string | null };
-/** Whose admins answer: BitoCard's (its `bitocard` queue) or Afrippa's (`afrippa`, its traders' chats alone). */
-export type ChatPlatform = 'bitocard' | 'afrippa';
-const adminQueue = (platform: ChatPlatform) => (platform === 'afrippa' ? 'afrippa' : 'bitocard');
+export type ChatAuthor = { kind: 'customer' | 'reseller' | 'bitocard' | 'bot' | 'system'; id: string | null; name: string | null };
 /** A file as it arrives (multipart). */
 export type ChatUpload = { buffer: Buffer; mimetype: string; size: number; originalname?: string };
 type CheckedUpload = { file: ChatUpload; checked: CheckedFile };
@@ -63,13 +60,12 @@ function presentAttachment(file: SupportChatAttachment) {
   return { id: file.id, name: file.name, content_type: file.contentType, size: file.size, width: file.width, height: file.height };
 }
 
-function presentMessage(message: MessageWithFiles, audience: Audience = 'admin') {
+function presentMessage(message: MessageWithFiles) {
   return {
     id: message.id,
     author: message.author,
-    // Everyone sees who answered: the person's name, or the assistant's (with its picture); Afrippa's team writes to
-    // traders as "Afrippa", its people's names kept for its own admins.
-    author_name: audience === 'customer' && message.author === 'afrippa' ? null : message.authorName,
+    // Everyone sees who answered: the person's name, or the assistant's (with its picture).
+    author_name: message.authorName,
     author_avatar_url: message.author === 'bot' ? message.authorAvatarUrl : null,
     body: message.body,
     attachments: (message.attachments ?? []).map(presentAttachment),
@@ -81,7 +77,7 @@ type Extras = { requester_name?: string | null; ticket_reference?: string | null
 
 /** A chat as each side sees it. The requester sees whether someone is answering; staff see everything. */
 export function presentChat(chat: ChatWithMessages, audience: Audience, extra: Extras = {}) {
-  const messages = chat.messages.map(message => presentMessage(message, audience));
+  const messages = chat.messages.map(message => presentMessage(message));
   if (audience === 'customer') {
     return { object: 'support_chat' as const, id: chat.id, status: chat.status as ChatStatus, ticket_reference: extra.ticket_reference ?? null, created_at: chat.createdAt.toISOString(), closed_at: chat.closedAt?.toISOString() ?? null, messages };
   }
@@ -95,7 +91,7 @@ export function presentChat(chat: ChatWithMessages, audience: Audience, extra: E
     visitor: extra.visitor ?? null,
     /** Who they are, from their account (a visitor: as they typed it): name, email, confirmed mobile, country and currency. */
     requester_profile: extra.profile ?? null,
-    queue: chat.queue as 'reseller' | 'bitocard' | 'afrippa',
+    queue: chat.queue as 'reseller' | 'bitocard',
     status: chat.status as ChatStatus,
     store_id: chat.storeId,
     customer_id: chat.customerId,
@@ -211,14 +207,12 @@ export class ChatsService {
   private async storeChat(requester: StoreRequester) {
     const store = ChatsService.storeOf(requester);
     const house = store.reseller.house;
-    // Afrippa's traders chat with Afrippa: its own queue, under its operator's account.
-    const afrippa = store.platform === 'afrippa';
     const country = requester.kind === 'customer' ? requester.customer.country : null;
     return this.openOrCreate({ ...ChatsService.whereFor(requester), status: { not: 'closed' } }, async () => ({
       resellerId: house ? (country ? (await this.house.resellerFor(country)).id : houseRootId) : store.resellerId,
       mode: this.sellers.mode(store),
       requester: 'customer',
-      queue: afrippa ? 'afrippa' : house ? 'bitocard' : 'reseller',
+      queue: house ? 'bitocard' : 'reseller',
       storeId: store.id,
       ...ChatsService.whereFor(requester),
     }));
@@ -233,7 +227,7 @@ export class ChatsService {
 
   /** The requester sends a file (with an optional caption): to their open chat, or starting one. */
   async attachAs(requester: StoreRequester, file: ChatUpload | undefined, caption: string | undefined) {
-    const checked = this.checkFile(file, ChatsService.storeOf(requester).platform);
+    const checked = this.checkFile(file);
     const open = await this.storeChat(requester);
     await this.requesterWrote(open, ChatsService.authorOf(requester), caption ?? '', { file: file!, checked });
     return this.present((await this.load({ id: open.id }))!, 'customer');
@@ -241,7 +235,7 @@ export class ChatsService {
 
   /** New messages since `after` (a message ID), for polling. */
   async messagesFor(requester: StoreRequester, id: string, after?: string) {
-    return this.since(await this.ownChat(requester, id), after, 'customer');
+    return this.since(await this.ownChat(requester, id), after);
   }
 
   async closeAs(requester: StoreRequester, id: string) {
@@ -269,7 +263,7 @@ export class ChatsService {
     return this.visitorAt(token, await this.sellers.resolve(storeKey));
   }
 
-  /** The same, at a store already in hand (Afrippa's, which is never published as a BitoCard store). */
+  /** The same, at a store already in hand. */
   async visitorAt(token: string | undefined, store: Store & { reseller: { house: boolean } }): Promise<StoreRequester | null> {
     if (!token || !visitorTokenPattern.test(token)) return null;
     const visitor = await this.prisma.supportVisitor.findUnique({ where: { tokenHash: sha256(token) } });
@@ -286,7 +280,7 @@ export class ChatsService {
     return this.startAsVisitorAt(await this.sellers.resolve(storeKey), input);
   }
 
-  /** The same, at a store already in hand (Afrippa's). */
+  /** The same, at a store already in hand. */
   async startAsVisitorAt(at: Store & { reseller: { house: boolean } }, input: { token?: string; name: string; email: string; body: string }) {
     const name = input.name.trim().slice(0, 80);
     const email = input.email.trim().toLowerCase();
@@ -338,8 +332,8 @@ export class ChatsService {
     return this.page({ resellerId, mode, requester: 'customer', queue: 'reseller', status: filter.status ?? { not: 'closed' } }, filter, 'reseller');
   }
 
-  async listForAdmin(filter: { status?: ChatStatus; limit?: number; starting_after?: string }, platform: ChatPlatform = 'bitocard') {
-    return this.page({ queue: adminQueue(platform), status: filter.status ?? { not: 'closed' } }, filter, 'admin');
+  async listForAdmin(filter: { status?: ChatStatus; limit?: number; starting_after?: string }) {
+    return this.page({ queue: 'bitocard', status: filter.status ?? { not: 'closed' } }, filter, 'admin');
   }
 
   /** A chat the reseller can see: their customers' (to answer) and their own with BitoCard. */
@@ -349,9 +343,9 @@ export class ChatsService {
     return chat;
   }
 
-  /** A chat on a product's own admin queue: BitoCard's admins never reach Afrippa's, nor Afrippa's BitoCard's. */
-  private async adminOwned(id: string, platform: ChatPlatform = 'bitocard') {
-    const chat = await this.load({ id, queue: adminQueue(platform) });
+  /** A chat on BitoCard's admin queue. */
+  private async adminOwned(id: string) {
+    const chat = await this.load({ id, queue: 'bitocard' });
     if (!chat) throw notFound();
     return chat;
   }
@@ -360,24 +354,24 @@ export class ChatsService {
     return this.present(await this.owned(resellerId, mode, id), 'reseller');
   }
 
-  async getForAdmin(id: string, platform: ChatPlatform = 'bitocard') {
-    return this.present(await this.adminOwned(id, platform), 'admin');
+  async getForAdmin(id: string) {
+    return this.present(await this.adminOwned(id), 'admin');
   }
 
   async messagesForReseller(resellerId: string, mode: LedgerMode, id: string, after?: string) {
     return this.since(await this.owned(resellerId, mode, id), after);
   }
 
-  async messagesForAdmin(id: string, after?: string, platform: ChatPlatform = 'bitocard') {
-    return this.since(await this.adminOwned(id, platform), after);
+  async messagesForAdmin(id: string, after?: string) {
+    return this.since(await this.adminOwned(id), after);
   }
 
   async fileForReseller(resellerId: string, mode: LedgerMode, id: string, file: string) {
     return this.readFile(await this.owned(resellerId, mode, id), file);
   }
 
-  async fileForAdmin(id: string, file: string, platform: ChatPlatform = 'bitocard') {
-    return this.readFile(await this.adminOwned(id, platform), file);
+  async fileForAdmin(id: string, file: string) {
+    return this.readFile(await this.adminOwned(id), file);
   }
 
   private storeAnswers(chat: SupportConversation) {
@@ -400,15 +394,15 @@ export class ChatsService {
     return this.present((await this.load({ id }))!, 'reseller');
   }
 
-  async replyAsAdmin(id: string, author: ChatAuthor, body: string, platform: ChatPlatform = 'bitocard') {
-    const chat = await this.adminOwned(id, platform);
+  async replyAsAdmin(id: string, author: ChatAuthor, body: string) {
+    const chat = await this.adminOwned(id);
     await this.staffWrote(chat, author, body);
     return this.present((await this.load({ id }))!, 'admin');
   }
 
-  async attachAsAdmin(id: string, author: ChatAuthor, file: ChatUpload | undefined, caption: string | undefined, platform: ChatPlatform = 'bitocard') {
-    const checked = this.checkFile(file, platform);
-    const chat = await this.adminOwned(id, platform);
+  async attachAsAdmin(id: string, author: ChatAuthor, file: ChatUpload | undefined, caption: string | undefined) {
+    const checked = this.checkFile(file);
+    const chat = await this.adminOwned(id);
     await this.staffWrote(chat, author, caption ?? '', { file: file!, checked });
     return this.present((await this.load({ id }))!, 'admin');
   }
@@ -421,8 +415,8 @@ export class ChatsService {
     return this.present((await this.load({ id }))!, 'reseller');
   }
 
-  async takeAsAdmin(id: string, author: ChatAuthor, platform: ChatPlatform = 'bitocard') {
-    const chat = await this.adminOwned(id, platform);
+  async takeAsAdmin(id: string, author: ChatAuthor) {
+    const chat = await this.adminOwned(id);
     await this.take(chat, author);
     return this.present((await this.load({ id }))!, 'admin');
   }
@@ -435,9 +429,9 @@ export class ChatsService {
     return this.present((await this.load({ id }))!, 'reseller');
   }
 
-  async closeAsAdmin(id: string, platform: ChatPlatform = 'bitocard') {
-    const chat = await this.adminOwned(id, platform);
-    await this.close(chat, system, platform === 'afrippa' ? 'Afrippa ended the chat.' : 'BitoCard ended the chat.');
+  async closeAsAdmin(id: string) {
+    const chat = await this.adminOwned(id);
+    await this.close(chat, system, 'BitoCard ended the chat.');
     return this.present((await this.load({ id }))!, 'admin');
   }
 
@@ -449,8 +443,8 @@ export class ChatsService {
     return this.present((await this.load({ id }))!, 'reseller');
   }
 
-  async ticketAsAdmin(id: string, input: { subject: string; category: TicketCategory }, platform: ChatPlatform = 'bitocard') {
-    const chat = await this.adminOwned(id, platform);
+  async ticketAsAdmin(id: string, input: { subject: string; category: TicketCategory }) {
+    const chat = await this.adminOwned(id);
     await this.toTicket(chat, input, 'chat');
     return this.present((await this.load({ id }))!, 'admin');
   }
@@ -466,7 +460,7 @@ export class ChatsService {
     const removable: string[] = [];
     for (const chat of old) {
       try {
-        for (const file of chat.attachments) await this.storageFor(chat).remove(file.objectKey);
+        for (const file of chat.attachments) await this.storage.remove(file.objectKey);
         removable.push(chat.id);
       } catch (error) {
         this.logger.warn({ chat: chat.id, error: (error as Error).message }, 'Chat files could not be removed; kept for the next run');
@@ -494,15 +488,10 @@ export class ChatsService {
     }
   }
 
-  /** Where a chat's files live: its product's own private bucket (Afrippa's chats in Afrippa's, never BitoCard's). */
-  private storageFor(chat: Pick<SupportConversation, 'queue'>) {
-    return this.storage.forPlatform(chat.queue === 'afrippa' ? 'afrippa' : 'bitocard');
-  }
-
   /** A file people may send: a photo (JPEG or PNG, its metadata removed) or a PDF without scripts, at most 4 MB. */
-  private checkFile(file: ChatUpload | undefined, platform: ChatPlatform = 'bitocard') {
+  private checkFile(file: ChatUpload | undefined) {
     if (!file) throw invalid('parameter_missing', 'Choose a file to send.', 'file');
-    if (!this.storage.forPlatform(platform).configured()) throw new ApiError(HttpStatus.SERVICE_UNAVAILABLE, 'api_error', 'storage_not_configured', 'Files cannot be sent in chat yet. Write a message instead.');
+    if (!this.storage.configured()) throw new ApiError(HttpStatus.SERVICE_UNAVAILABLE, 'api_error', 'storage_not_configured', 'Files cannot be sent in chat yet. Write a message instead.');
     const checked = checkDocument(file.buffer, file.mimetype, true);
     if ('problem' in checked) throw invalid('file_invalid', checked.problem.replace('Upload a JPEG, PNG or PDF file.', 'Send a photo (JPEG or PNG) or a PDF.'), 'file');
     return checked;
@@ -512,7 +501,7 @@ export class ChatsService {
   private async storeFile(chat: SupportConversation, upload: CheckedUpload) {
     if ((await this.prisma.supportChatAttachment.count({ where: { conversationId: chat.id } })) >= maxChatFiles) throw conflict('too_many_files', `A chat can hold ${maxChatFiles} files. Start a new chat to send more.`);
     const id = randomUUID();
-    const storage = this.storageFor(chat);
+    const storage = this.storage;
     const objectKey = storage.chatKey(chat.id, id);
     await storage.put(objectKey, upload.checked.bytes);
     return (messageId: string): Prisma.SupportChatAttachmentUncheckedCreateInput => ({
@@ -531,7 +520,7 @@ export class ChatsService {
   private async readFile(chat: Pick<SupportConversation, 'id' | 'queue'>, fileId: string) {
     const file = await this.prisma.supportChatAttachment.findFirst({ where: { id: fileId, conversationId: chat.id } });
     if (!file) throw new ApiError(HttpStatus.NOT_FOUND, 'not_found_error', 'resource_missing', 'No such file.');
-    const bytes = await this.storageFor(chat).get(file.objectKey);
+    const bytes = await this.storage.get(file.objectKey);
     if (!bytes) throw new ApiError(HttpStatus.NOT_FOUND, 'not_found_error', 'file_gone', 'This file is no longer kept.');
     return { contentType: file.contentType, bytes, name: file.name };
   }
@@ -613,8 +602,7 @@ export class ChatsService {
     if (chat.status === 'closed') throw conflict('chat_closed', 'This chat has ended.');
     const now = new Date();
     await this.prisma.$transaction([
-      // Traders read "Afrippa's team"; elsewhere the person's name.
-      this.prisma.supportChatMessage.create({ data: { conversationId: chat.id, author: 'system', body: author.kind === 'afrippa' ? "Afrippa's team joined the chat." : `${author.name ?? 'A person'} joined the chat.`, createdAt: now } }),
+      this.prisma.supportChatMessage.create({ data: { conversationId: chat.id, author: 'system', body: `${author.name ?? 'A person'} joined the chat.`, createdAt: now } }),
       this.prisma.supportConversation.update({ where: { id: chat.id }, data: { status: 'with_staff', assigneeId: author.id, lastMessageAt: now } }),
     ]);
   }
@@ -631,7 +619,7 @@ export class ChatsService {
   private async toTicket(chat: ChatWithMessages, input: { subject: string; category: TicketCategory }, source: 'chat' | 'bot') {
     if (chat.ticketId) throw conflict('chat_has_ticket', 'This chat is already a ticket.');
     if (chat.visitorId) throw conflict('visitor_chat', 'A visitor has no account to follow a ticket: answer them here, or by email.');
-    const roles: Record<string, string> = { customer: chat.queue === 'afrippa' ? 'Trader' : 'Customer', reseller: chat.requester === 'reseller' ? 'Reseller' : 'Store', bitocard: 'BitoCard', afrippa: 'Afrippa', bot: 'Assistant', system: 'Update' };
+    const roles: Record<string, string> = { customer: 'Customer', reseller: chat.requester === 'reseller' ? 'Reseller' : 'Store', bitocard: 'BitoCard', bot: 'Assistant', system: 'Update' };
     const transcript = [
       'From a live chat:',
       ...chat.messages.map(message => {
@@ -645,7 +633,7 @@ export class ChatsService {
     return ticketReference(ticket.number);
   }
 
-  private async since(chat: SupportConversation, after: string | undefined, audience: Audience = 'admin') {
+  private async since(chat: SupportConversation, after: string | undefined) {
     const from = after ? await this.prisma.supportChatMessage.findFirst({ where: { id: after, conversationId: chat.id }, select: { createdAt: true } }) : null;
     const messages = await this.prisma.supportChatMessage.findMany({
       where: { conversationId: chat.id, ...(from ? { createdAt: { gt: from.createdAt } } : {}) },
@@ -653,7 +641,7 @@ export class ChatsService {
       take: messagesShown,
       include: withFiles,
     });
-    return { object: 'list' as const, status: chat.status as ChatStatus, data: messages.map(message => presentMessage(message, audience)) };
+    return { object: 'list' as const, status: chat.status as ChatStatus, data: messages.map(message => presentMessage(message)) };
   }
 
   private async page(where: Prisma.SupportConversationWhereInput, page: { limit?: number; starting_after?: string }, audience: Exclude<Audience, 'customer'>) {
@@ -675,8 +663,7 @@ export class ChatsService {
     if (!claimed.count) return;
     const who = chat.requester === 'reseller' ? 'A reseller' : chat.visitorId ? 'A visitor' : 'A customer';
     const content = { subject: `${chat.id}:${now.getTime()}`, title: `${who} is waiting in chat`, body: reason ? `The assistant handed over: ${reason}` : 'Open the chat to answer.', mode: chat.mode };
-    if (chat.queue === 'afrippa') await this.inbox.afrippaAdmins('admin.afrippa.chat_waiting', { ...content, title: reason ? content.title : 'A trader is waiting in chat', link: `/support/chats/${chat.id}` });
-    else if (chat.queue === 'bitocard') await this.inbox.admins('admin.support.chat_waiting', { ...content, link: `/support/chats/${chat.id}` });
+    if (chat.queue === 'bitocard') await this.inbox.admins('admin.support.chat_waiting', { ...content, link: `/support/chats/${chat.id}` });
     else await this.inbox.reseller(chat.resellerId, 'support.chat_waiting', { ...content, link: `/support/chats/${chat.id}` });
   }
 
@@ -692,12 +679,11 @@ export class ChatsService {
   private async tellRequester(chat: SupportConversation) {
     const bucket = Math.floor(Date.now() / alertEveryMs);
     if (chat.customerId && chat.storeId) {
-      const afrippa = chat.queue === 'afrippa';
       await this.inbox.customer({ customerId: chat.customerId, storeId: chat.storeId }, 'customer.support.chat_replied', {
         subject: `${chat.id}:${bucket}`,
-        title: afrippa ? 'Afrippa replied in chat' : 'The store replied in chat',
+        title: 'The store replied in chat',
         body: 'Open the chat to read it.',
-        link: afrippa ? '/help?chat=1' : '/account/support?chat=1',
+        link: '/account/support?chat=1',
       });
     } else if (chat.visitorId && chat.storeId) {
       const now = new Date();
@@ -705,12 +691,6 @@ export class ChatsService {
       if (!claimed.count) return;
       const visitor = await this.prisma.supportVisitor.findUnique({ where: { id: chat.visitorId } });
       if (!visitor) return;
-      if (chat.queue === 'afrippa') {
-        // Afrippa's visitors hear from Afrippa (its own email account), back to its help page.
-        const link = new URL('/help?chat=1', this.integrations.config.AFRIPPA_URL).toString();
-        await this.email.sendFor('afrippa', chatReplyEmail(visitor.email, { store: 'Afrippa', name: visitor.name, link })).catch(error => this.logger.warn({ chat: chat.id, error: (error as Error).message }, 'Visitor chat reply email failed'));
-        return;
-      }
       const store = await this.storeLink(chat.storeId);
       try {
         await this.email.send(chatReplyEmail(visitor.email, { store: store.name, name: visitor.name, link: store.url }), store.resellerId && store.name !== 'BitoCard' ? { resellerId: store.resellerId, name: store.name } : undefined);

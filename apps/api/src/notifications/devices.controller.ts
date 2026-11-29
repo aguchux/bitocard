@@ -6,7 +6,6 @@ import type { Request } from 'express';
 import { type Caller, CurrentCaller, RealmOnly, SessionOnly } from '../auth/caller.js';
 import { ApiError } from '../common/errors/api-error.js';
 import { type PushCaller, PushService } from './push.service.js';
-import { ProductOnly } from '../products/product.js';
 
 class PushKeysDto {
   @ApiProperty({ description: 'The subscription’s P-256 public key (base64url), from `PushSubscription.toJSON().keys`.' })
@@ -47,9 +46,7 @@ class PreferenceDto {
 /** The signed-in person (sessions only: API keys never register devices). */
 function pushCaller(caller: Caller): PushCaller {
   if (caller.kind !== 'session') throw new ApiError(HttpStatus.FORBIDDEN, 'permission_error', 'session_required', 'Sign in to do this; API keys cannot.');
-  // Afrippa's admins are admins of Afrippa: its notices, its push keys (admin.afrippa.com).
-  if (caller.realm === 'afrippa_admin') return { owner: { userId: caller.userId }, audience: 'admin', sessionId: caller.sessionId, adminRoles: caller.adminRoles, platform: 'afrippa' };
-  return { owner: { userId: caller.userId }, audience: caller.realm, sessionId: caller.sessionId, adminRoles: caller.adminRoles, platform: 'bitocard' };
+  return { owner: { userId: caller.userId }, audience: caller.realm === 'reseller' ? 'reseller' : 'admin', sessionId: caller.sessionId, adminRoles: caller.adminRoles };
 }
 
 /**
@@ -153,51 +150,3 @@ export class AdminDevicesController {
   }
 }
 
-/**
- * The same for Afrippa's admins, on admin.afrippa.com: their browsers subscribe to Afrippa's own push key and get only
- * Afrippa's notices. BitoCard's admins never reach these routes, nor Afrippa's BitoCard's.
- */
-@ApiExcludeController()
-@RealmOnly('afrippa_admin')
-@Controller('afrippa/admin')
-@ProductOnly('bitocard')
-export class AfrippaAdminDevicesController {
-  constructor(private readonly push: PushService) {}
-
-  @Get('devices/push-settings')
-  settings() {
-    return this.push.settings('afrippa');
-  }
-
-  @Get('devices')
-  list(@CurrentCaller() caller: Caller) {
-    return this.push.list(pushCaller(caller));
-  }
-
-  @Post('devices')
-  register(@CurrentCaller() caller: Caller, @Body() body: RegisterDeviceDto, @Req() req: Request) {
-    return this.push.register(pushCaller(caller), body, req.get('user-agent'));
-  }
-
-  @Post('devices/:id/test')
-  @HttpCode(HttpStatus.OK)
-  test(@CurrentCaller() caller: Caller, @Param('id') id: string) {
-    return this.push.test(pushCaller(caller), id);
-  }
-
-  @Delete('devices/:id')
-  @HttpCode(HttpStatus.NO_CONTENT)
-  remove(@CurrentCaller() caller: Caller, @Param('id') id: string) {
-    return this.push.remove(pushCaller(caller), id);
-  }
-
-  @Get('notification-preferences')
-  preferences(@CurrentCaller() caller: Caller) {
-    return this.push.preferences(pushCaller(caller));
-  }
-
-  @Put('notification-preferences/:type')
-  setPreference(@CurrentCaller() caller: Caller, @Param('type') type: string, @Body() body: PreferenceDto) {
-    return this.push.setPreference(pushCaller(caller), type, body.push);
-  }
-}

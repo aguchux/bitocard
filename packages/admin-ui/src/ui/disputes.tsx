@@ -10,7 +10,7 @@ import { productName } from '@bitocard/api-client';
 /** One message on a dispute, as the API returns it. */
 export type DisputeThreadMessage = {
   id: string;
-  author: 'customer' | 'reseller' | 'bitocard' | 'afrippa' | 'system' | (string & {});
+  author: 'customer' | 'reseller' | 'bitocard' | 'system' | (string & {});
   author_name: string | null;
   /** A support assistant's picture (support tickets). */
   author_avatar_url?: string | null;
@@ -50,16 +50,16 @@ export const disputeTopicLabels: Record<string, string> = { order: 'Order', paym
 
 /** Who wrote a message, as the reader sees it: "You" for their own side. */
 function authorLabel(message: DisputeThreadMessage, viewer: 'reseller' | 'admin') {
-  // The admin's own side: BitoCard's team, or Afrippa's on admin.afrippa.com.
-  const own = (viewer === 'reseller' && message.author === 'reseller') || (viewer === 'admin' && (message.author === 'bitocard' || message.author === 'afrippa'));
-  const roles: Record<string, string> = { customer: 'Customer', reseller: 'Store', bitocard: productName(), afrippa: 'Afrippa', bot: 'Assistant', system: productName() };
+  // The admin's own side: BitoCard's team.
+  const own = (viewer === 'reseller' && message.author === 'reseller') || (viewer === 'admin' && message.author === 'bitocard');
+  const roles: Record<string, string> = { customer: 'Customer', reseller: 'Store', bitocard: productName(), bot: 'Assistant', system: productName() };
   const role = roles[message.author] ?? message.author;
   if (message.author === 'system') return 'Update';
   return own ? `${message.author_name ?? role} (you)` : message.author_name ? `${message.author_name} · ${role}` : role;
 }
 
 const ownSide = (message: DisputeThreadMessage, viewer: 'reseller' | 'admin') =>
-  (viewer === 'reseller' && message.author === 'reseller') || (viewer === 'admin' && (message.author === 'bitocard' || message.author === 'afrippa'));
+  (viewer === 'reseller' && message.author === 'reseller') || (viewer === 'admin' && message.author === 'bitocard');
 
 /** Each kind of message's colours: updates dashed, staff notes amber, the reader's own side tinted. */
 function tone(message: DisputeThreadMessage, viewer: 'reseller' | 'admin') {

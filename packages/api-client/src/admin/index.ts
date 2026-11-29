@@ -548,7 +548,7 @@ export * from './spins';
 export * from './account-switch';
 export * from './stock';
 export * from './payment-methods';
-export * from './crypto';
+export * from './customer-payouts';
 export * from './kyc';
 export * from './classifieds';
 export * from './shop-assistants';

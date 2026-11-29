@@ -31,8 +31,8 @@ export class HandoffService {
 
   /**
    * The origin, if it is one of the product's own sites a customer may be handed to. BitoCard: bitocard.com
-   * (`STOREFRONT_URL`) or a published country store under it (`<cc>.<host>`, same scheme and port); crypto and BitoCard
-   * Shop have left BitoCard (docs/CRYPTO_SPINOFF_PLAN.md, docs/UDOZO_SPINOFF_PLAN.md) and are never targets. Udozo
+   * (`STOREFRONT_URL`) or a published country store under it (`<cc>.<host>`, same scheme and port); BitoCard Shop
+   * has left BitoCard (docs/UDOZO_SPINOFF_PLAN.md) and is never a target. Udozo
    * (`STOREFRONT_URL` is udozo.com there): udozo.com, any published store's address under it (`<store>.udozo.com`, the
    * sandbox) and the active domains of published stores (their live addresses), so one Udozo account signs in on each.
    */

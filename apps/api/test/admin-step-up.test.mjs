@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
-import { adminClient, adminCode, afrippaAdminClient, resellerClient, startApp } from './helpers.mjs';
+import { adminClient, adminCode, resellerClient, startApp } from './helpers.mjs';
 
 let server;
 let prisma;
@@ -21,25 +21,6 @@ const randomId = '00000000-0000-4000-8000-00000000f00d';
 
 /** Every protected route, as the admin app calls it; without the window each is refused before anything else runs. */
 const protectedRoutes = [
-  ['post', `/v1/afrippa/admin/crypto/withdrawals/${randomId}/approve`, { note: 'ok' }],
-  ['post', `/v1/afrippa/admin/crypto/freezes/${randomId}/seize`, { note: 'ok' }],
-  ['post', `/v1/afrippa/admin/crypto/freezes/${randomId}/release`, { note: 'ok' }],
-  ['patch', '/v1/afrippa/admin/crypto/assets/USDT', { p2p_fee_bps: 10 }],
-  ['put', '/v1/afrippa/admin/crypto/market-limits', { mode: 'test', market: 'NG', currency: 'NGN', per_trade: 100 }],
-  ['patch', `/v1/afrippa/admin/crypto/networks/${randomId}`, { withdrawals_enabled: false }],
-  ['put', '/v1/afrippa/admin/crypto/chains/ETHEREUM/routes', { order: [], disabled: [] }],
-  ['put', '/v1/afrippa/admin/two-step-methods/WW', { methods: ['email'] }],
-  ['delete', '/v1/afrippa/admin/two-step-methods/NG'],
-  ['post', `/v1/afrippa/admin/p2p/orders/${randomId}/decide`, { outcome: 'return', fault: 'none', note: 'Decided after review' }],
-  ['put', '/v1/afrippa/admin/p2p/fee-rates', { asset: 'USDT', market: null, buyer_bps: 50, seller_bps: 100 }],
-  ['delete', '/v1/afrippa/admin/p2p/fee-rates/USDT/all'],
-  ['post', `/v1/afrippa/admin/traders/${randomId}/standing/clear`, { mode: 'test', reason: 'Reviewed and cleared' }],
-  ['post', `/v1/afrippa/admin/traders/${randomId}/two-step/reset`, { reason: 'lost phone' }],
-  ['put', '/v1/afrippa/admin/markets/switches/p2p_trading', { country_code: 'NG', enabled: true }],
-  ['put', '/v1/afrippa/admin/markets/store-mode', { mode: 'live', reason: 'The pilot opens.' }],
-  ['post', `/v1/afrippa/admin/p2p/merchants/${randomId}/approve`, { note: 'Good record.' }],
-  ['put', '/v1/afrippa/admin/p2p/merchant-rules/NG', { min_orders: 1, min_completion_bps: 5000, window_days: 30, min_account_days: 0 }],
-  ['delete', '/v1/afrippa/admin/p2p/merchant-rules/NG'],
   ['post', `/v1/admin/orders/${randomId}/refund`, { reason: 'x' }],
   ['post', `/v1/admin/classifieds/orders/${randomId}/dispute/decide`, { decision: 'release', note: 'ok' }],
   ['put', '/v1/admin/classifieds/safe-pay-settings/NG', { buyer_fee_bps: 100 }],
@@ -93,11 +74,8 @@ const protectedRoutes = [
 
 describe('admin step-up window', () => {
   test('every protected route refuses without the window, before validation or lookups', async () => {
-    const bitocard = await adminClient(server, ['super_admin'], { stepUp: false });
-    // Afrippa's admin routes are its own admins' (their own realm), with their own step-up.
-    const afrippa = await afrippaAdminClient(server, ['super_admin'], { stepUp: false });
+    const admin = await adminClient(server, ['super_admin'], { stepUp: false });
     for (const [method, path, body] of protectedRoutes) {
-      const admin = path.startsWith('/v1/afrippa/admin/') ? afrippa : bitocard;
       const res = method === 'delete' ? await admin.delete(path) : await admin[method](path, body);
       assert.deepEqual([res.status, res.json?.error?.code], [403, 'step_up_required'], `${method.toUpperCase()} ${path}`);
     }

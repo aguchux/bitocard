@@ -309,7 +309,7 @@ export function AccountMenu({ name, email, detail, avatarUrl, children, signingO
 export type ConsoleShellProps<K extends string> = {
   /** The name under the logo in the rail. */
   brand: string;
-  /** The light mark on the navy rail, from the app's public folder (BitoCard's by default; Afrippa's admin its own). */
+  /** The light mark on the navy rail, from the app's public folder (BitoCard's by default). */
   logo?: string;
   sections: NavItem<K>[];
   menus: Record<K, { title: string; items: SubNavItem[] }>;

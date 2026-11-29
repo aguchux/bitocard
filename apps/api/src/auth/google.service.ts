@@ -172,7 +172,7 @@ export class GoogleService {
     }
   }
 
-  /** One of BitoCard's own round trips (never Afrippa's), used once. */
+  /** One of BitoCard's own round trips, used once. */
   private async takeState(state: string) {
     const record = await this.prisma.oAuthState.findUnique({ where: { id: sha256(state) } });
     if (!record || record.platform !== 'bitocard') return null;

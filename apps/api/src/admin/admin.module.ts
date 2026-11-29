@@ -7,7 +7,6 @@ import type { LedgerMode, Platform } from '../generated/prisma/client.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { FxModule } from '../fx/fx.module.js';
 import { AdminOverviewService } from './overview.service.js';
-import { ProductOnly } from '../products/product.js';
 
 class OverviewQueryDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(365) days?: number;
@@ -35,7 +34,7 @@ class ActivityQueryDto {
   @IsOptional() @IsUUID() starting_after?: string;
 }
 
-/** A product's audit trail, newest first: BitoCard's admins read BitoCard's, Afrippa's admins Afrippa's. */
+/** The audit trail, newest first. */
 async function auditTrail(prisma: PrismaService, platform: Platform, query: ActivityQueryDto) {
     const limit = query.limit ?? 50;
     const entries = await prisma.auditLog.findMany({
@@ -77,20 +76,5 @@ export class AdminActivityController {
   }
 }
 
-/** Every Afrippa admin change, newest first: Afrippa's own audit trail (docs/CRYPTO_SPINOFF_PLAN.md). */
-@ApiExcludeController()
-@RealmOnly('afrippa_admin')
-@Controller('afrippa/admin/activity')
-@ProductOnly('bitocard')
-export class AfrippaAdminActivityController {
-  constructor(private readonly prisma: PrismaService) {}
-
-  @AdminRoles('operations', 'support', 'finance')
-  @Get()
-  list(@Query() query: ActivityQueryDto) {
-    return auditTrail(this.prisma, 'afrippa', query);
-  }
-}
-
-@Module({ imports: [FxModule], controllers: [AdminOverviewController, AdminActivityController, AfrippaAdminActivityController], providers: [AdminOverviewService] })
+@Module({ imports: [FxModule], controllers: [AdminOverviewController, AdminActivityController], providers: [AdminOverviewService] })
 export class AdminModule {}

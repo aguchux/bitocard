@@ -7,15 +7,11 @@
  * (`internalIntegrations`: settings of BitoCard's own with no provider account). Links are the provider's own pages,
  * https only; a test checks both. Check a link still works when a provider redesigns its dashboard.
  */
-import { chainProviders } from '../crypto/chains/providers.js';
-import { screeners } from '../crypto/custody/screening.js';
-import { priceLinks } from '../crypto/price-feed.js';
-import { signerLinks } from '../crypto/custody/signer.js';
 
 export type IntegrationLink = { label: string; url: string };
 
 /** Integrations without an outside provider account: nothing to sign up for. */
-export const internalIntegrations = new Set(['general', 'web_push', 'checkout', 'crypto_keys', 'support_ai', 'reseller_limits', 'mobile_app']);
+export const internalIntegrations = new Set(['general', 'web_push', 'checkout', 'support_ai', 'reseller_limits', 'mobile_app']);
 
 const signUp = (url: string): IntegrationLink => ({ label: 'Sign up', url });
 const keys = (url: string, label = 'Get API keys'): IntegrationLink => ({ label, url });
@@ -81,11 +77,6 @@ export const integrationLinks: Record<string, IntegrationLink[]> = {
   kingflexy_gh: [site('https://kingflexygh.com/')],
   tupay: [site('https://tupay.africa/')],
 
-  // Blockchain providers (their links live with their definitions).
-  ...Object.fromEntries(chainProviders.map(provider => [provider.id, provider.links])),
-  crypto_signer: signerLinks,
-  ...Object.fromEntries(screeners.map(item => [item.id, item.links])),
-  crypto_prices: priceLinks,
 };
 
 export const linksFor = (id: string) => integrationLinks[id] ?? [];

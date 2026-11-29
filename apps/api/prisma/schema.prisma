@@ -43,7 +43,7 @@ model IdempotencyKey {
 // ---------------------------------------------------------------------------
 
 /// Separate worlds: resellers (and their staff) sign in to the dashboard; BitoCard's admins to admin.bitocard.com;
-/// Afrippa's admins to admin.afrippa.com (docs/CRYPTO_SPINOFF_PLAN.md). The same email can exist once in each realm,
+/// `afrippa_admin` is retired (Afrippa left BitoCard on 29 November 2026; kept so the type never changes). The same email can exist once in each realm,
 /// and no realm's session or account reaches another's routes.
 enum Realm {
   reseller
@@ -722,8 +722,8 @@ model FeatureSwitch {
   @@map("feature_switches")
 }
 
-/// The two products sharing this API and database: BitoCard, and Afrippa, the escrowed P2P crypto market that left it
-/// (docs/CRYPTO_SPINOFF_PLAN.md). Not the catalogue's product brands (`brands`).
+/// Whose books or files a row is in: BitoCard's. `afrippa` is retired (Afrippa left BitoCard on 29 November 2026; only
+/// old Spin and win ledger rows keep it). Not the catalogue's product brands (`brands`).
 enum Platform {
   bitocard
   afrippa
@@ -2561,18 +2561,8 @@ model Customer {
   ledgerAccounts               LedgerAccount[]
   payments                     Payment[]
   reservedAccounts             ReservedAccount[]
-  p2pPaymentMethods            P2pPaymentMethod[]
-  traderDevices                TraderDevice[]
-  p2pOrdersSold                P2pOrder[]                    @relation("p2pOrderSeller")
-  p2pOrdersBought              P2pOrder[]                    @relation("p2pOrderBuyer")
-  p2pStandings                 P2pStanding[]
-  p2pMerchants                 P2pMerchant[]
   giftCardSales                GiftCardSale[]
   walletCurrencies             CustomerWalletCurrency[]
-  p2pBlocksMade                P2pBlock[]                    @relation("p2pBlocker")
-  p2pBlocksReceived            P2pBlock[]                    @relation("p2pBlocked")
-  p2pReportsMade               P2pReport[]                   @relation("p2pReporter")
-  p2pReportsReceived           P2pReport[]                   @relation("p2pReported")
   /// Afrippa's traders (customers of Afrippa's store): two-step sign-in, required from day one. How the second step is
   /// done, since when, the one-time recovery codes (SHA-256), and a method being set up (with an authenticator's new
   /// secret, encrypted) until its first code.
@@ -2590,13 +2580,6 @@ model Customer {
   /// An admin froze the customer's crypto account: no ads, trades or withdrawals until unfrozen.
   cryptoFrozenAt               DateTime?                     @map("crypto_frozen_at")
   cryptoFrozenReason           String?                       @map("crypto_frozen_reason")
-  p2pProfile                   P2pProfile?
-  cryptoFreezes                CryptoFreeze[]
-  p2pAds                       P2pAd[]
-  cryptoAddresses              CryptoAddress[]
-  cryptoDeposits               CryptoDeposit[]
-  cryptoWithdrawalAddresses    CryptoWithdrawalAddress[]
-  cryptoWithdrawals            CryptoWithdrawal[]
   bankAccounts                 CustomerBankAccount[]
   payouts                      CustomerPayout[]
   spinAllowances               SpinAllowance[]
@@ -2608,7 +2591,6 @@ model Customer {
   classifiedListings           ClassifiedListing[]
   classifiedSeller             ClassifiedSeller?
   classifiedTermsAcceptances   ClassifiedTermsAcceptance[]
-  cryptoDeclarations           CryptoDeclaration[]
   classifiedReportsMade        ClassifiedReport[]            @relation("ClassifiedReporter")
   classifiedReportsAbout       ClassifiedReport[]            @relation("ClassifiedReported")
   classifiedFavourites         ClassifiedFavourite[]
@@ -2711,17 +2693,6 @@ enum CustomerCodePurpose {
   /// Afrippa's two-step sign-in: the first code of an emailed or texted method, and each sign-in's code.
   mfa_setup
   mfa_sign_in
-}
-
-/// Which two-step methods Afrippa's traders may use: for all of Afrippa (`WW`) and per market (the trader's country,
-/// winning over `WW`). At least one method each; set by Afrippa's operations.
-model AfrippaTwoStepPolicy {
-  market      String      @id @db.VarChar(2)
-  methods     MfaMethod[]
-  updatedById String?     @map("updated_by_id") @db.Uuid
-  updatedAt   DateTime    @updatedAt @map("updated_at")
-
-  @@map("afrippa_two_step_policies")
 }
 
 /// Single-use 6-digit codes emailed to customers. Only a hash is stored.
@@ -2883,176 +2854,10 @@ model DisputeMessage {
 }
 
 // ---------------------------------------------------------------------------
-// Crypto wallets and P2P trading
+// Customers' bank payouts
 // ---------------------------------------------------------------------------
 
-/// A crypto asset BitoCard's wallets hold. Balances are kept in the ledger in base units of `decimals` places
-/// (6 for the stablecoins, 8 for BTC, ETH and BNB: ETH's 18 would overflow a bigint).
-model CryptoAsset {
-  code                 String       @id @db.VarChar(10)
-  name                 String
-  decimals             Int
-  /// Customers can hold and trade it.
-  enabled              Boolean      @default(false)
-  /// BitoCard's P2P fee in basis points, taken in the asset from what the buyer receives.
-  p2pFeeBps            Int          @default(20) @map("p2p_fee_bps")
-  sortOrder            Int          @default(0) @map("sort_order")
-  /// The most one customer can withdraw on chain in 24 hours (asset units, decimal string).
-  withdrawalDailyLimit String       @default("0") @map("withdrawal_daily_limit")
-  /// Withdrawals from this amount (asset units, decimal string) wait for an admin's approval.
-  withdrawalReviewFrom String       @default("0") @map("withdrawal_review_from")
-  updatedAt            DateTime     @updatedAt @map("updated_at")
-  p2pFeeRates          P2pFeeRate[]
-
-  @@map("crypto_assets")
-}
-
-/// An amount of a customer's crypto frozen by an admin (moved to `crypto_frozen`), until released or seized.
-model CryptoFreeze {
-  id          String     @id @default(uuid()) @db.Uuid
-  customerId  String     @map("customer_id") @db.Uuid
-  mode        LedgerMode
-  asset       String     @db.VarChar(10)
-  amount      BigInt
-  reason      String
-  /// frozen, released or seized.
-  status      String     @default("frozen")
-  frozenBy    String?    @map("frozen_by") @db.Uuid
-  resolvedBy  String?    @map("resolved_by") @db.Uuid
-  resolveNote String?    @map("resolve_note")
-  createdAt   DateTime   @default(now()) @map("created_at")
-  resolvedAt  DateTime?  @map("resolved_at")
-  customer    Customer   @relation(fields: [customerId], references: [id], onDelete: Cascade)
-
-  @@index([customerId, status])
-  @@map("crypto_freezes")
-}
-
-/// A customer's name on the P2P market: a nickname chosen once, never their name, email or store.
-model P2pProfile {
-  customerId  String   @id @map("customer_id") @db.Uuid
-  nickname    String
-  /// Lower-case, for uniqueness.
-  nicknameKey String   @unique @map("nickname_key")
-  /// The customer chose it (a generated one can be changed once).
-  chosen      Boolean  @default(false)
-  createdAt   DateTime @default(now()) @map("created_at")
-  customer    Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
-
-  @@map("p2p_profiles")
-}
-
-/// An ad on the P2P market (one order book per mode, country and asset). A sell ad locks its crypto when posted; a
-/// buy ad locks the fiat it needs. Partial fills take from `remaining`.
-model P2pAd {
-  id                   String               @id @default(uuid()) @db.Uuid
-  mode                 LedgerMode
-  customerId           String               @map("customer_id") @db.Uuid
-  country              String               @db.Char(2)
-  /// The market's fiat currency.
-  currency             String               @db.Char(3)
-  asset                String               @db.VarChar(10)
-  /// sell (the owner sells crypto) or buy.
-  side                 String
-  /// Fiat minor units per whole unit of the asset (NGN 1,650.00 per USDT = 165000).
-  priceMinor           BigInt               @map("price_minor")
-  /// Crypto base units.
-  totalAmount          BigInt               @map("total_amount")
-  remainingAmount      BigInt               @map("remaining_amount")
-  filledAmount         BigInt               @default(0) @map("filled_amount")
-  /// Fiat limits per order.
-  minFiatMinor         BigInt               @map("min_fiat_minor")
-  maxFiatMinor         BigInt               @map("max_fiat_minor")
-  terms                String?
-  /// active, paused, completed or cancelled.
-  status               String               @default("active")
-  /// How long a buyer has to pay once an order opens (15, 30 or 60).
-  paymentWindowMinutes Int?                 @map("payment_window_minutes")
-  /// Sell ads: the seller's fee reserved (locked) on top of the coins offered.
-  feeLocked            BigInt               @default(0) @map("fee_locked")
-  createdAt            DateTime             @default(now()) @map("created_at")
-  updatedAt            DateTime             @updatedAt @map("updated_at")
-  customer             Customer             @relation(fields: [customerId], references: [id], onDelete: Restrict)
-  paymentMethods       P2pAdPaymentMethod[]
-  orders               P2pOrder[]
-
-  @@index([mode, country, asset, side, status, priceMinor])
-  @@index([customerId, status])
-  @@map("p2p_ads")
-}
-
-/// Where an asset moves on chain: USDT on TRON, BNB on BNB Chain. `decimals` is the token's own (USDT on BNB Chain has
-/// 18); amounts are cut down to the asset's ledger places when credited. Contracts are matched exactly, never by symbol.
-model CryptoNetwork {
-  id                 String   @id @default(uuid()) @db.Uuid
-  asset              String   @db.VarChar(10)
-  /// ETHEREUM, BSC, TRON, SOLANA or BITCOIN.
-  chain              String
-  /// The token contract (mainnet), or null for the chain's own coin.
-  contract           String?
-  /// The same token on the chain's testnet (sandbox stores), or null.
-  testContract       String?  @map("test_contract")
-  decimals           Int
-  /// Blocks after the one holding a deposit before it is credited.
-  confirmations      Int
-  depositsEnabled    Boolean  @default(false) @map("deposits_enabled")
-  /// Deposits at or above this (asset units, decimal string) are confirmed by two different providers first.
-  doubleCheckFrom    String   @default("1000") @map("double_check_from")
-  withdrawalsEnabled Boolean  @default(false) @map("withdrawals_enabled")
-  /// BitoCard's network fee per withdrawal (asset units, decimal string), taken on top of the amount sent.
-  withdrawalFee      String   @default("0") @map("withdrawal_fee")
-  /// The smallest amount a customer can send (asset units, decimal string).
-  minWithdrawal      String   @default("0") @map("min_withdrawal")
-  updatedAt          DateTime @updatedAt @map("updated_at")
-
-  @@unique([asset, chain])
-  @@map("crypto_networks")
-}
-
-/// An address a customer saved to withdraw crypto to: usable 24 hours after it is added, screened against sanctions lists.
-model CryptoWithdrawalAddress {
-  id          String             @id @default(uuid()) @db.Uuid
-  customerId  String             @map("customer_id") @db.Uuid
-  mode        LedgerMode
-  chain       String
-  address     String
-  label       String
-  /// Withdrawals to it can start from then (24 hours after it was added).
-  usableFrom  DateTime           @map("usable_from")
-  /// clear, flagged or unscreened (no screening provider answered), with who answered and when.
-  screening   String             @default("unscreened")
-  screenedBy  String?            @map("screened_by")
-  screenedAt  DateTime?          @map("screened_at")
-  createdAt   DateTime           @default(now()) @map("created_at")
-  customer    Customer           @relation(fields: [customerId], references: [id], onDelete: Cascade)
-  withdrawals CryptoWithdrawal[]
-
-  @@unique([customerId, mode, chain, address])
-  @@map("crypto_withdrawal_addresses")
-}
-
-/// One asset's daily custody check: what the ledger says BitoCard holds for customers (`crypto_custody`, less withdrawals
-/// sent but not yet settled, plus deposits seen but not yet credited) against what the signer's wallets hold on chain.
-model CryptoReconciliation {
-  id         String     @id @default(uuid()) @db.Uuid
-  mode       LedgerMode
-  asset      String     @db.VarChar(10)
-  /// Ledger units: what the ledger expects on chain, and what the signer reported.
-  expected   BigInt
-  held       BigInt
-  /// held - expected: below zero is a shortfall (admins are told); above, a surplus (fees not yet swept, for example).
-  difference BigInt
-  /// matched, surplus, shortfall or unavailable (the signer could not be asked).
-  status     String
-  /// The parts behind `expected` and `held` (per chain), and any error.
-  detail     Json
-  createdAt  DateTime   @default(now()) @map("created_at")
-
-  @@index([mode, asset, createdAt])
-  @@map("crypto_reconciliations")
-}
-
-/// A store customer's bank account for their P2P money: in their verified name (live), usable 24 hours after it is added.
+/// A store customer's bank account for their withdrawable money: in their verified name (live), usable 24 hours after it is added.
 model CustomerBankAccount {
   id                     String           @id @default(uuid()) @db.Uuid
   customerId             String           @map("customer_id") @db.Uuid
@@ -3244,159 +3049,6 @@ model SupplierFundingMovement {
   @@index([status, createdAt])
   @@index([supplierCode])
   @@map("supplier_funding_movements")
-}
-
-model CryptoWithdrawal {
-  id              String                   @id @default(uuid()) @db.Uuid
-  /// Shown as CW-000123.
-  number          Int                      @unique @default(autoincrement())
-  customerId      String                   @map("customer_id") @db.Uuid
-  mode            LedgerMode
-  asset           String                   @db.VarChar(10)
-  chain           String
-  addressId       String?                  @map("address_id") @db.Uuid
-  address         String
-  /// Ledger units sent to the address, and BitoCard's fee on top.
-  amount          BigInt
-  fee             BigInt
-  /// What the signer sends, in on-chain units (text: 18-decimal tokens exceed a bigint).
-  rawAmount       String                   @map("raw_amount")
-  /// awaiting_code, review, queued, submitting, broadcast, completed, failed, rejected or cancelled.
-  status          String                   @default("awaiting_code")
-  codeHash        String?                  @map("code_hash")
-  codeExpiresAt   DateTime?                @map("code_expires_at")
-  codeAttempts    Int                      @default(0) @map("code_attempts")
-  codeSentAt      DateTime?                @map("code_sent_at")
-  /// Why it waits for an admin (amount, screening), and the admin's decision.
-  reviewReason    String?                  @map("review_reason")
-  reviewedBy      String?                  @map("reviewed_by") @db.Uuid
-  reviewNote      String?                  @map("review_note")
-  reviewedAt      DateTime?                @map("reviewed_at")
-  /// The same on every request to the signer, so a repeat never sends twice.
-  signerReference String                   @unique @map("signer_reference")
-  txHash          String?                  @map("tx_hash")
-  confirmations   Int                      @default(0)
-  attempts        Int                      @default(0)
-  nextCheckAt     DateTime?                @map("next_check_at")
-  /// Set once it has waited too long for the signer or the chain (admins were told).
-  needsReviewAt   DateTime?                @map("needs_review_at")
-  error           String?
-  createdAt       DateTime                 @default(now()) @map("created_at")
-  updatedAt       DateTime                 @updatedAt @map("updated_at")
-  completedAt     DateTime?                @map("completed_at")
-  customer        Customer                 @relation(fields: [customerId], references: [id], onDelete: Restrict)
-  savedAddress    CryptoWithdrawalAddress? @relation(fields: [addressId], references: [id], onDelete: SetNull)
-
-  @@index([status, nextCheckAt])
-  @@index([customerId, createdAt])
-  @@map("crypto_withdrawals")
-}
-
-/// A customer's own deposit address in a family (bitcoin, evm, tron), derived from BitoCard's xpub at `index`.
-model CryptoAddress {
-  id             String     @id @default(uuid()) @db.Uuid
-  customerId     String     @map("customer_id") @db.Uuid
-  mode           LedgerMode
-  family         String
-  index          Int
-  address        String
-  /// Which xpub made it (a short hash), so a changed key never mixes up old addresses.
-  keyFingerprint String     @map("key_fingerprint")
-  /// Watched for deposits until then: renewed whenever the customer shows it.
-  watchUntil     DateTime   @map("watch_until")
-  /// Last read outside its watch window (TRON and Bitcoin list each address's history, so unwatched ones are swept in turn).
-  sweptAt        DateTime?  @map("swept_at")
-  createdAt      DateTime   @default(now()) @map("created_at")
-  customer       Customer   @relation(fields: [customerId], references: [id], onDelete: Cascade)
-
-  @@unique([customerId, mode, family])
-  @@unique([mode, family, index])
-  @@unique([mode, family, address])
-  @@index([mode, family, watchUntil])
-  @@index([mode, family, sweptAt])
-  @@map("crypto_addresses")
-}
-
-/// A transfer to a customer's address, seen on chain: pending until it has its confirmations (and, when large, a second
-/// provider agrees), then credited once (`crypto_deposit:<chain>:<tx>:<index>`).
-model CryptoDeposit {
-  id              String     @id @default(uuid()) @db.Uuid
-  customerId      String     @map("customer_id") @db.Uuid
-  mode            LedgerMode
-  chain           String
-  asset           String     @db.VarChar(10)
-  address         String
-  txHash          String     @map("tx_hash")
-  /// The log index (tokens) or output index (Bitcoin); 0 for a plain coin transfer.
-  outputIndex     Int        @map("output_index")
-  /// On-chain units, as text (may exceed a bigint for 18-decimal tokens).
-  rawAmount       String     @map("raw_amount")
-  /// Ledger units credited (the asset's places).
-  amount          BigInt
-  blockNumber     BigInt?    @map("block_number")
-  confirmations   Int        @default(0)
-  /// pending, credited, ignored (too small or too large to credit) or failed (no longer on chain).
-  status          String     @default("pending")
-  /// Providers that have confirmed it.
-  confirmedBy     String[]   @default([]) @map("confirmed_by")
-  checkedAt       DateTime?  @map("checked_at")
-  /// When the chain stopped showing it (cleared when it is seen again); it fails 6 hours after this.
-  missingSince    DateTime?  @map("missing_since")
-  creditedAt      DateTime?  @map("credited_at")
-  /// When the signer was told about the deposit's address (so it sweeps it and counts it in its balances).
-  signerTrackedAt DateTime?  @map("signer_tracked_at")
-  createdAt       DateTime   @default(now()) @map("created_at")
-  customer        Customer   @relation(fields: [customerId], references: [id], onDelete: Restrict)
-
-  @@unique([chain, txHash, outputIndex])
-  @@index([status, chain])
-  @@index([status, mode, checkedAt])
-  @@index([customerId, createdAt])
-  @@map("crypto_deposits")
-}
-
-/// The order BitoCard asks chain providers for each chain (lower first), and how each last answered.
-model ChainRoute {
-  chain     String
-  provider  String
-  priority  Int       @default(100)
-  enabled   Boolean   @default(true)
-  lastBlock BigInt?   @map("last_block")
-  lastError String?   @map("last_error")
-  checkedAt DateTime? @map("checked_at")
-  updatedAt DateTime  @updatedAt @map("updated_at")
-
-  @@id([chain, provider])
-  @@map("chain_routes")
-}
-
-/// A chain provider's notification, kept once per body: only the transactions it names, which are re-read before anything is credited.
-model ChainNotice {
-  id          String      @id @default(uuid()) @db.Uuid
-  provider    String
-  chain       String
-  bodyHash    String      @unique @map("body_hash")
-  /// The mode to record in; null for providers' webhooks (their Sandbox switch decides). Set for transactions a scan
-  /// found but no provider could read yet (provider `scan`), kept here to be retried.
-  mode        LedgerMode?
-  hashes      String[]
-  processedAt DateTime?   @map("processed_at")
-  attempts    Int         @default(0)
-  createdAt   DateTime    @default(now()) @map("created_at")
-
-  @@index([processedAt])
-  @@map("chain_notices")
-}
-
-/// How far deposit scanning has read each chain in each mode (block ranges for EVM chains).
-model ChainCursor {
-  chain     String
-  mode      LedgerMode
-  block     BigInt
-  updatedAt DateTime   @updatedAt @map("updated_at")
-
-  @@id([chain, mode])
-  @@map("chain_cursors")
 }
 
 /// Spin and win: a customer's $1 in US dollars, a random win each spin (a few a day) until `won_cents` reaches
@@ -4603,45 +4255,6 @@ model ClassifiedTermsAcceptance {
   @@map("classified_terms_acceptances")
 }
 
-/// How much one customer may trade on a P2P market, per mode, market (a country, or `WW`) and currency, in that
-/// currency's minor units: per trade and per 24 hours, with tighter amounts for people from other countries trading
-/// in a country's book, and the longer payout hold on money from cross-border trades. Null is no limit. Live trading
-/// in a market needs its row (admins set low limits first and raise them as operations prove trustworthy).
-model CryptoMarketLimit {
-  id                       String     @id @default(uuid()) @db.Uuid
-  mode                     LedgerMode
-  market                   String     @db.Char(2)
-  currency                 String     @db.Char(3)
-  perTradeMinor            BigInt?    @map("per_trade_minor")
-  perDayMinor              BigInt?    @map("per_day_minor")
-  crossBorderPerTradeMinor BigInt?    @map("cross_border_per_trade_minor")
-  crossBorderPerDayMinor   BigInt?    @map("cross_border_per_day_minor")
-  /// Afrippa: tighter limits for new traders (fewer than five completed orders); null for the market's own.
-  newTraderPerTradeMinor   BigInt?    @map("new_trader_per_trade_minor")
-  newTraderPerDayMinor     BigInt?    @map("new_trader_per_day_minor")
-  /// Afrippa: higher limits for merchants (active merchant status); null for the market's own.
-  merchantPerTradeMinor    BigInt?    @map("merchant_per_trade_minor")
-  merchantPerDayMinor      BigInt?    @map("merchant_per_day_minor")
-  updatedById              String?    @map("updated_by_id") @db.Uuid
-  createdAt                DateTime   @default(now()) @map("created_at")
-  updatedAt                DateTime   @updatedAt @map("updated_at")
-
-  @@unique([mode, market, currency])
-  @@map("crypto_market_limits")
-}
-
-/// A customer's crypto declaration, by version (`cryptoDeclarationVersion`): not a citizen or resident of the
-/// United States or the United Kingdom. Needed to trade on the P2P markets (BitoCard Crypto and every store's Crypto tab).
-model CryptoDeclaration {
-  customerId String   @map("customer_id") @db.Uuid
-  version    String   @db.VarChar(20)
-  declaredAt DateTime @default(now()) @map("declared_at")
-  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
-
-  @@id([customerId, version])
-  @@map("crypto_declarations")
-}
-
 /// A customer's standing in BitoCard Shop: suspended sellers cannot post, and their listings leave the market.
 model ClassifiedSeller {
   customerId       String    @id @map("customer_id") @db.Uuid
@@ -5189,298 +4802,6 @@ model ResaleStoreReport {
   @@index([status, createdAt])
   @@index([resellerId, status])
   @@map("resale_store_reports")
-}
-
-enum P2pPaymentMethodKind {
-  bank
-  mobile_money
-  /// A named service (Wise, Payoneer, PayPal...): a label for where to pay, never an integration.
-  named
-}
-
-/// An Afrippa trader's payment method (docs/CRYPTO_SPINOFF_PLAN.md, step 3): where a buyer pays them directly, shown
-/// to the counterparty only inside an open order. `detailsEncrypted` holds the account details (JSON, encrypted with
-/// ENCRYPTION_KEY); `hint` is what lists show. The holder is the trader's verified name live, never typed. Usable from
-/// `usableFrom` (24 hours after it was added); removed ones are kept for the orders that used them.
-model P2pPaymentMethod {
-  id               String               @id @default(uuid()) @db.Uuid
-  customerId       String               @map("customer_id") @db.Uuid
-  mode             LedgerMode
-  kind             P2pPaymentMethodKind
-  currency         String               @db.VarChar(3)
-  /// The bank, the mobile money network or the named service.
-  label            String
-  hint             String
-  holderName       String               @map("holder_name")
-  detailsEncrypted String               @map("details_encrypted")
-  /// An HMAC of the kind, currency and details, so the same method is not saved twice.
-  fingerprint      String
-  usableFrom       DateTime             @map("usable_from")
-  removedAt        DateTime?            @map("removed_at")
-  createdAt        DateTime             @default(now()) @map("created_at")
-  customer         Customer             @relation(fields: [customerId], references: [id], onDelete: Cascade)
-  ads              P2pAdPaymentMethod[]
-  orders           P2pOrder[]           @relation("p2pOrderPaidInto")
-  paidFromOrders   P2pOrder[]           @relation("p2pOrderPaidFrom")
-
-  @@index([customerId, mode])
-  @@map("p2p_payment_methods")
-}
-
-/// The payment methods an escrow ad is paid through: its owner's own, in the ad's currency.
-model P2pAdPaymentMethod {
-  adId            String           @map("ad_id") @db.Uuid
-  paymentMethodId String           @map("payment_method_id") @db.Uuid
-  ad              P2pAd            @relation(fields: [adId], references: [id], onDelete: Cascade)
-  paymentMethod   P2pPaymentMethod @relation(fields: [paymentMethodId], references: [id], onDelete: Restrict)
-
-  @@id([adId, paymentMethodId])
-  @@index([paymentMethodId])
-  @@map("p2p_ad_payment_methods")
-}
-
-enum P2pOrderStatus {
-  /// Opened: the coins in escrow, waiting for the buyer to pay within the window.
-  pending_payment
-  /// The buyer says they paid: waiting for the seller to release.
-  paid
-  /// Either side appealed: Afrippa's operations decide.
-  appealed
-  /// The coins went to the buyer (the seller released, or operations decided so).
-  released
-  /// Cancelled by the buyer, or expired unpaid (`cancel_reason`): the coins went back.
-  cancelled
-  /// Operations decided an appeal for the seller: the coins went back.
-  returned
-}
-
-/// An Afrippa P2P order on an escrow ad (docs/CRYPTO_SPINOFF_PLAN.md, step 3): see the migration for its steps.
-model P2pOrder {
-  id                   String            @id @default(uuid()) @db.Uuid
-  number               Int               @unique @default(autoincrement())
-  mode                 LedgerMode
-  adId                 String            @map("ad_id") @db.Uuid
-  market               String            @db.Char(2)
-  currency             String            @db.Char(3)
-  asset                String            @db.VarChar(10)
-  makerId              String            @map("maker_id") @db.Uuid
-  takerId              String            @map("taker_id") @db.Uuid
-  sellerId             String            @map("seller_id") @db.Uuid
-  buyerId              String            @map("buyer_id") @db.Uuid
-  priceMinor           BigInt            @map("price_minor")
-  /// The coins traded, in base units: the buyer receives this less `buyer_fee`; escrow holds this plus `seller_fee`.
-  amount               BigInt
-  fiatMinor            BigInt            @map("fiat_minor")
-  sellerFee            BigInt            @map("seller_fee")
-  buyerFee             BigInt            @map("buyer_fee")
-  sellerFeeBps         Int               @map("seller_fee_bps")
-  /// How much of the seller's fee came from their sell ad's fee reserve (the rest from their wallet).
-  sellerFeeFromLock    BigInt            @default(0) @map("seller_fee_from_lock")
-  buyerFeeBps          Int               @map("buyer_fee_bps")
-  /// The seller's payment method the buyer pays into.
-  paymentMethodId      String            @map("payment_method_id") @db.Uuid
-  /// The name the payment must come from: the buyer's verified name (live) or account name.
-  buyerName            String            @map("buyer_name")
-  /// The buyer's own account they paid from, named when they marked it paid.
-  paidFromMethodId     String?           @map("paid_from_method_id") @db.Uuid
-  paymentWindowMinutes Int               @map("payment_window_minutes")
-  payBy                DateTime          @map("pay_by")
-  status               P2pOrderStatus    @default(pending_payment)
-  paidAt               DateTime?         @map("paid_at")
-  appealedAt           DateTime?         @map("appealed_at")
-  appealedBy           String?           @map("appealed_by") @db.Uuid
-  appealReason         String?           @map("appeal_reason")
-  closedAt             DateTime?         @map("closed_at")
-  /// buyer or expired.
-  cancelReason         String?           @map("cancel_reason")
-  /// The Afrippa admin who decided an appeal, whose fault it was (buyer, seller or none) and why.
-  decidedBy            String?           @map("decided_by") @db.Uuid
-  decisionFault        String?           @map("decision_fault")
-  decisionNote         String?           @map("decision_note")
-  /// Deadline reminders, each once: the buyer before the window ends, the seller once paid and not released.
-  payRemindedAt        DateTime?         @map("pay_reminded_at")
-  releaseRemindedAt    DateTime?         @map("release_reminded_at")
-  createdAt            DateTime          @default(now()) @map("created_at")
-  updatedAt            DateTime          @updatedAt @map("updated_at")
-  ad                   P2pAd             @relation(fields: [adId], references: [id], onDelete: Restrict)
-  seller               Customer          @relation("p2pOrderSeller", fields: [sellerId], references: [id], onDelete: Restrict)
-  buyer                Customer          @relation("p2pOrderBuyer", fields: [buyerId], references: [id], onDelete: Restrict)
-  paymentMethod        P2pPaymentMethod  @relation("p2pOrderPaidInto", fields: [paymentMethodId], references: [id], onDelete: Restrict)
-  paidFrom             P2pPaymentMethod? @relation("p2pOrderPaidFrom", fields: [paidFromMethodId], references: [id], onDelete: Restrict)
-  messages             P2pOrderMessage[]
-  feedback             P2pFeedback[]
-  reports              P2pReport[]
-
-  @@index([sellerId, status])
-  @@index([buyerId, status])
-  @@index([buyerId, closedAt])
-  @@index([sellerId, closedAt])
-  @@index([status, payBy])
-  @@index([adId])
-  @@map("p2p_orders")
-}
-
-/// Afrippa's P2P fee rates (docs/CRYPTO_SPINOFF_PLAN.md, step 3 item 4): per coin, for one market or every market
-/// (`*`), in basis points (0 to 1000), the seller's normally higher. Set by Afrippa's admins.
-model P2pFeeRate {
-  id        String      @id @default(uuid()) @db.Uuid
-  asset     String      @db.VarChar(10)
-  market    String      @db.VarChar(2)
-  buyerBps  Int         @map("buyer_bps")
-  sellerBps Int         @map("seller_bps")
-  updatedAt DateTime    @updatedAt @map("updated_at")
-  coin      CryptoAsset @relation(fields: [asset], references: [code], onDelete: Cascade)
-
-  @@unique([asset, market])
-  @@map("p2p_fee_rates")
-}
-
-/// A line in an Afrippa order's room (docs/CRYPTO_SPINOFF_PLAN.md, step 3 item 5): from the buyer, the seller, Afrippa's
-/// team (`afrippa`, never a person's name) or the system at each step; text, a file (sealed in Afrippa's private
-/// bucket under the order, named by this message's id), or both.
-model P2pOrderMessage {
-  id         String   @id @default(uuid()) @db.Uuid
-  orderId    String   @map("order_id") @db.Uuid
-  author     String
-  authorId   String?  @map("author_id") @db.Uuid
-  body       String?
-  fileName   String?  @map("file_name")
-  fileType   String?  @map("file_type")
-  fileSize   Int?     @map("file_size")
-  fileWidth  Int?     @map("file_width")
-  fileHeight Int?     @map("file_height")
-  createdAt  DateTime @default(now()) @map("created_at")
-  order      P2pOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
-
-  @@index([orderId, createdAt])
-  @@map("p2p_order_messages")
-}
-
-/// An Afrippa trader's standing per mode (docs/CRYPTO_SPINOFF_PLAN.md, step 3): when operations last cleared their
-/// strikes (strikes before then no longer count) and when they were last told they were paused.
-model P2pStanding {
-  customerId  String     @map("customer_id") @db.Uuid
-  mode        LedgerMode
-  clearedAt   DateTime?  @map("cleared_at")
-  clearedBy   String?    @map("cleared_by") @db.Uuid
-  clearReason String?    @map("clear_reason")
-  notifiedAt  DateTime?  @map("notified_at")
-  updatedAt   DateTime   @updatedAt @map("updated_at")
-  customer    Customer   @relation(fields: [customerId], references: [id], onDelete: Cascade)
-
-  @@id([customerId, mode])
-  @@map("p2p_standings")
-}
-
-/// Who may apply to be one of Afrippa's merchants: all of Afrippa (`WW`) and per market, the trader's country winning.
-model P2pMerchantRule {
-  market           String   @id @db.VarChar(2)
-  /// Released orders, ever.
-  minOrders        Int      @map("min_orders")
-  /// Completion rate over `windowDays`, in basis points (9800 is 98%).
-  minCompletionBps Int      @map("min_completion_bps")
-  windowDays       Int      @map("window_days")
-  minAccountDays   Int      @map("min_account_days")
-  updatedById      String?  @map("updated_by_id") @db.Uuid
-  updatedAt        DateTime @updatedAt @map("updated_at")
-
-  @@map("p2p_merchant_rules")
-}
-
-/// A trader's merchant status, per mode: `applied`, `active` (badge and merchant limits), `rejected`, `suspended`
-/// (automatically, after a strike or falling below the thresholds) or `revoked` (by operations).
-model P2pMerchant {
-  id              String     @id @default(uuid()) @db.Uuid
-  customerId      String     @map("customer_id") @db.Uuid
-  mode            LedgerMode
-  status          String
-  appliedAt       DateTime   @map("applied_at")
-  decidedAt       DateTime?  @map("decided_at")
-  decidedById     String?    @map("decided_by_id") @db.Uuid
-  /// Operations' note on approving, rejecting or revoking.
-  note            String?
-  /// Why it was suspended: `strike` or `thresholds`.
-  suspendedReason String?    @map("suspended_reason")
-  createdAt       DateTime   @default(now()) @map("created_at")
-  updatedAt       DateTime   @updatedAt @map("updated_at")
-  customer        Customer   @relation(fields: [customerId], references: [id], onDelete: Cascade)
-
-  @@unique([customerId, mode])
-  @@index([mode, status])
-  @@map("p2p_merchants")
-}
-
-/// Feedback after a released Afrippa order (docs/CRYPTO_SPINOFF_PLAN.md, step 3 item 6): each party rates the other once.
-model P2pFeedback {
-  id        String     @id @default(uuid()) @db.Uuid
-  mode      LedgerMode
-  orderId   String     @map("order_id") @db.Uuid
-  fromId    String     @map("from_id") @db.Uuid
-  toId      String     @map("to_id") @db.Uuid
-  /// positive or negative.
-  rating    String
-  comment   String?
-  createdAt DateTime   @default(now()) @map("created_at")
-  order     P2pOrder   @relation(fields: [orderId], references: [id], onDelete: Cascade)
-
-  @@unique([orderId, fromId])
-  @@index([toId, mode, createdAt])
-  @@map("p2p_feedback")
-}
-
-/// An Afrippa trader blocking another: neither sees the other's ads nor opens an order on them.
-model P2pBlock {
-  blockerId String   @map("blocker_id") @db.Uuid
-  blockedId String   @map("blocked_id") @db.Uuid
-  createdAt DateTime @default(now()) @map("created_at")
-  blocker   Customer @relation("p2pBlocker", fields: [blockerId], references: [id], onDelete: Cascade)
-  blocked   Customer @relation("p2pBlocked", fields: [blockedId], references: [id], onDelete: Cascade)
-
-  @@id([blockerId, blockedId])
-  @@index([blockedId])
-  @@map("p2p_blocks")
-}
-
-/// A report of one Afrippa trader by another, decided by Afrippa's operations (`R-000123`). An upheld one is a strike.
-model P2pReport {
-  id           String     @id @default(uuid()) @db.Uuid
-  number       Int        @unique @default(autoincrement())
-  mode         LedgerMode
-  reporterId   String     @map("reporter_id") @db.Uuid
-  reportedId   String     @map("reported_id") @db.Uuid
-  orderId      String?    @map("order_id") @db.Uuid
-  reason       String
-  details      String
-  /// open, upheld or dismissed.
-  status       String     @default("open")
-  decidedBy    String?    @map("decided_by") @db.Uuid
-  decidedAt    DateTime?  @map("decided_at")
-  decisionNote String?    @map("decision_note")
-  createdAt    DateTime   @default(now()) @map("created_at")
-  reporter     Customer   @relation("p2pReporter", fields: [reporterId], references: [id], onDelete: Cascade)
-  reported     Customer   @relation("p2pReported", fields: [reportedId], references: [id], onDelete: Cascade)
-  order        P2pOrder?  @relation(fields: [orderId], references: [id], onDelete: SetNull)
-
-  @@index([status, createdAt])
-  @@index([reportedId, status])
-  @@map("p2p_reports")
-}
-
-/// The devices an Afrippa trader used (step 4, device checks): a keyed hash of the random ID afrippa.com keeps in its
-/// own cookie, never the ID itself. A new one at sign-in tells the trader; one shared by both sides of an order is the
-/// same person; too many accounts from one device are refused.
-model TraderDevice {
-  id          String   @id @default(uuid()) @db.Uuid
-  customerId  String   @map("customer_id") @db.Uuid
-  /// HMAC-SHA256 of the device's ID, keyed from ENCRYPTION_KEY.
-  deviceHash  String   @map("device_hash") @db.VarChar(64)
-  firstSeenAt DateTime @default(now()) @map("first_seen_at")
-  lastSeenAt  DateTime @default(now()) @map("last_seen_at")
-  customer    Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
-
-  @@unique([customerId, deviceHash])
-  @@index([deviceHash])
-  @@map("trader_devices")
 }
 
 /// Gift cards Prestmit buys, synced from its rate calculator: what BitoCard's customers can sell (src/gift-card-sales).

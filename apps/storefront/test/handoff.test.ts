@@ -34,7 +34,7 @@ afterEach(() => {
 describe("the signed-in cookie", () => {
   test("names only BitoCard's own sites, on the parent domain", () => {
     expect(isHouseOrigin("https://bitocard.com")).toBe(true);
-    // BitoCard Shop and crypto have left BitoCard (Udozo and Afrippa keep accounts of their own); the country stores are retired.
+    // BitoCard Shop and crypto have left BitoCard (crypto.bitocard.com was never made); the country stores are retired.
     for (const origin of ["https://evil.com", "https://acme-store.bitocard.com", "https://ng.bitocard.com", "https://gh.bitocard.com", "https://bitocard.com/", "https://bitocard.com.evil.com", "https://crypto.bitocard.com", "https://shop.bitocard.com", "nope"]) expect(isHouseOrigin(origin), origin).toBe(false);
     expect(signedInDomain()).toBe(".bitocard.com");
     vi.stubEnv("STOREFRONT_URL", "http://localhost:3000");

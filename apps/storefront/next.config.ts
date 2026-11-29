@@ -9,7 +9,7 @@ export default createNextConfig({
       { source: "/legal", destination: legals, permanent: true },
       // The wallet's Activity screen is now Transactions.
       { source: "/account/wallet/activity", destination: "/account/wallet/transactions", permanent: true },
-      // Crypto has left BitoCard (docs/CRYPTO_SPINOFF_PLAN.md): its old addresses go to the wallet (cash-out included).
+      // Crypto has left BitoCard: its old addresses go to the wallet (cash-out included).
       { source: "/account/crypto/spin", destination: "/account?spin=1", permanent: false },
       { source: "/account/crypto/:path*", destination: "/account/wallet", permanent: false },
       { source: "/legal/:doc(privacy|terms|cookies|notice)", destination: `${legals}/documents/:doc`, permanent: true },

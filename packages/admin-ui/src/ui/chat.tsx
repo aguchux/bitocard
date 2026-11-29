@@ -16,7 +16,6 @@ const roles: Record<string, string> = {
   get bitocard() {
     return productName();
   },
-  afrippa: 'Afrippa',
   bot: 'Assistant',
   system: 'Update',
 };
@@ -117,8 +116,8 @@ export function ChatPanel({
   className,
 }: {
   messages: ChatPanelMessage[];
-  /** BitoCard's admins write as `bitocard`, Afrippa's as `afrippa`, a store's team as `reseller`. */
-  side: 'reseller' | 'bitocard' | 'afrippa';
+  /** BitoCard's admins write as `bitocard`, a store's team as `reseller`. */
+  side: 'reseller' | 'bitocard';
   requesterLabel?: string;
   onSend?: (body: string) => Promise<boolean>;
   onAttach?: (file: File, body: string) => Promise<boolean>;

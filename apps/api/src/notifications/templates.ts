@@ -10,9 +10,9 @@ export function resellerTeamEmail(to: string, input: { subject: string; heading:
 
 const escape = (value: string) => value.replace(/[&<>"']/g, char => `&#${char.charCodeAt(0)};`);
 
-/** Whose email it is: BitoCard's, or Afrippa's (its admins' sign-in emails). */
-export type EmailProduct = 'BitoCard' | 'Afrippa' | 'Udozo';
-const footers: Record<EmailProduct, string> = { BitoCard: 'BitoCard, a Golojan Ltd venture.', Afrippa: 'Afrippa.', Udozo: 'Udozo.' };
+/** Whose email it is. */
+export type EmailProduct = 'BitoCard' | 'Udozo';
+const footers: Record<EmailProduct, string> = { BitoCard: 'BitoCard, a Golojan Ltd venture.', Udozo: 'Udozo.' };
 
 function layout(heading: string, paragraphs: string[], code?: string, product: EmailProduct = 'BitoCard') {
   const footer = footers[product];
@@ -104,7 +104,7 @@ export function passwordChangedEmail(to: string, product: EmailProduct = 'BitoCa
       'Your password was changed',
       [
         `Your ${product} password was just changed and your other sessions were signed out.`,
-        product === 'BitoCard' ? 'If you did not make this change, reset your password and contact support@bitocard.com.' : 'If you did not make this change, reset your password and tell the Afrippa team at once.',
+        product === 'BitoCard' ? 'If you did not make this change, reset your password and contact support@bitocard.com.' : `If you did not make this change, reset your password and tell the ${product} team at once.`,
       ],
       undefined,
       product,
@@ -142,65 +142,6 @@ export function twoStepChangedEmail(to: string, change: 'enabled' | 'changed' | 
     to,
     subject: change === 'disabled' ? 'Two-step sign-in was turned off' : change === 'reset' ? 'Your two-step sign-in was reset' : 'Two-step sign-in is on',
     ...layout('Two-step sign-in', [lines[change], 'If this was not you, change your password and contact support@bitocard.com.']),
-  };
-}
-
-/** An Afrippa trader's two-step code (setting a method up, or signing in), in Afrippa's name. */
-export function traderTwoStepCodeEmail(to: string, code: string, purpose: 'sign_in' | 'setup' | 'confirm'): EmailMessage {
-  const text = {
-    setup: { subject: 'two-step set-up', title: 'Set up two-step sign-in', line: 'Enter this code on Afrippa to use emailed codes for two-step sign-in. It expires in 10 minutes.', ifNot: 'If you did not just sign in, change your password.' },
-    sign_in: { subject: 'sign-in', title: 'Your sign-in code', line: 'Enter this code on Afrippa to finish signing in. It expires in 10 minutes.', ifNot: 'If you did not just sign in, change your password.' },
-    confirm: { subject: 'confirmation', title: 'Confirm on Afrippa', line: 'Enter this code on Afrippa to confirm releasing coins or adding a payment method. It expires in 10 minutes.', ifNot: 'If you did not just ask for it, change your password now: someone may be signed in to your account.' },
-  }[purpose];
-  return {
-    to,
-    subject: `${code} is your Afrippa ${text.subject} code`,
-    ...layout(
-      text.title,
-      [text.line, `Never share it. Afrippa will never ask you for it. ${text.ifNot}`],
-      code,
-      'Afrippa',
-    ),
-  };
-}
-
-/** An Afrippa trader's two-step sign-in changed (set up, changed, or reset by Afrippa's operations). */
-export function traderTwoStepChangedEmail(to: string, change: 'enabled' | 'changed' | 'reset', method: string | null): EmailMessage {
-  const lines = {
-    enabled: `Two-step sign-in is set up for your Afrippa account (${method}). You will be asked for a code each time you sign in.`,
-    changed: `Your two-step sign-in method was changed to ${method}.`,
-    reset: 'Afrippa reset your two-step sign-in and signed you out everywhere. Set it up again when you next sign in. Withdrawals wait 24 hours.',
-  } as const;
-  return {
-    to,
-    subject: change === 'reset' ? 'Your two-step sign-in was reset' : 'Your two-step sign-in changed',
-    ...layout('Two-step sign-in', [lines[change], 'If this was not you, change your password and tell the Afrippa team at once.'], undefined, 'Afrippa'),
-  };
-}
-
-/** An Afrippa trader signed in on a device they never used before: told at once, in case it was not them. */
-export function traderNewDeviceEmail(to: string, at: Date): EmailMessage {
-  return {
-    to,
-    subject: 'A new device signed in to your Afrippa account',
-    ...layout('New sign-in', [`Your Afrippa account was signed in on a device you have not used before, at ${at.toUTCString()}.`, 'If this was you, there is nothing to do. If not, change your password and tell the Afrippa team at once.'], undefined, 'Afrippa'),
-  };
-}
-
-/** An Afrippa trader added a payment method: told every time, as a stolen session could add its own. */
-export function paymentMethodAddedEmail(to: string, what: string, usableFrom: Date): EmailMessage {
-  return {
-    to,
-    subject: 'A payment method was added to your Afrippa account',
-    ...layout(
-      'Payment method added',
-      [
-        `${what} was added to your Afrippa account. Buyers can be shown it from ${usableFrom.toUTCString()}.`,
-        'If this was not you, remove it, change your password and tell the Afrippa team at once.',
-      ],
-      undefined,
-      'Afrippa',
-    ),
   };
 }
 
@@ -513,48 +454,6 @@ export function supplierFundingCodeEmail(to: string, input: { code: string; numb
       input.code,
     ),
   };
-}
-
-/** The code that confirms a crypto withdrawal, naming exactly what it sends and where (under the store's name). */
-export function cryptoWithdrawalCodeEmail(to: string, input: { store: string; code: string; amount: string; asset: string; network: string; address: string }): EmailMessage {
-  const heading = 'Confirm your crypto withdrawal';
-  const paragraphs = [
-    `Enter this code to send ${input.amount} ${input.asset} on ${input.network} to ${input.address}. It expires in 30 minutes.`,
-    'Check the address carefully: crypto sent to the wrong address cannot be got back.',
-    `If you did not ask for this, do not share the code: change your ${input.store} password and contact the store.`,
-  ];
-  const html = [
-    '<div style="font-family:Arial,sans-serif;max-width:480px;margin:auto;color:#070f4c">',
-    `<h1 style="font-size:20px">${escape(heading)}</h1>`,
-    ...paragraphs.map(paragraph => `<p style="font-size:15px;line-height:1.5;word-break:break-all">${escape(paragraph)}</p>`),
-    `<p style="font-size:28px;font-weight:bold;letter-spacing:6px">${escape(input.code)}</p>`,
-    `<p style="font-size:13px;color:#5b6488">Sent for ${escape(input.store)}.</p>`,
-    '</div>',
-  ].join('');
-  return {
-    to,
-    subject: `${input.code} confirms your ${input.asset} withdrawal at ${input.store}`,
-    html,
-    text: [heading, '', ...paragraphs, '', input.code, '', `Sent for ${input.store}.`].join('\n'),
-  };
-}
-
-/** Tells a customer a withdrawal address was added to their account (usable after 24 hours). */
-export function cryptoAddressAddedEmail(to: string, input: { store: string; label: string; network: string; address: string; usableFrom: string }): EmailMessage {
-  const heading = 'A withdrawal address was added';
-  const paragraphs = [
-    `"${input.label}" (${input.network}, ${input.address}) was added to your ${input.store} crypto account.`,
-    `Withdrawals to it can start from ${input.usableFrom}.`,
-    `If this was not you, remove the address from your crypto settings, change your password and contact ${input.store} straight away.`,
-  ];
-  const html = [
-    '<div style="font-family:Arial,sans-serif;max-width:480px;margin:auto;color:#070f4c">',
-    `<h1 style="font-size:20px">${escape(heading)}</h1>`,
-    ...paragraphs.map(paragraph => `<p style="font-size:15px;line-height:1.5;word-break:break-all">${escape(paragraph)}</p>`),
-    `<p style="font-size:13px;color:#5b6488">Sent for ${escape(input.store)}.</p>`,
-    '</div>',
-  ].join('');
-  return { to, subject: `A withdrawal address was added to your ${input.store} account`, html, text: [heading, '', ...paragraphs, '', `Sent for ${input.store}.`].join('\n') };
 }
 
 /** Tells a customer a bank account was added for their payouts (payouts to it start after 24 hours). */

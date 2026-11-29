@@ -2,7 +2,6 @@ import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { IntegrationsService } from '../integrations/integrations.service.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { ApiError } from '../common/errors/api-error.js';
-import type { Platform } from '../generated/prisma/client.js';
 import { inProductWords } from '../products/product.js';
 
 export type SmsMessage = { to: string; text: string };
@@ -16,23 +15,23 @@ export class SmsService {
   private readonly logger = new Logger('Sms');
   readonly outbox: SmsMessage[] = [];
 
-  /** A product's admin integration settings, read fresh on every use: Afrippa's texts go through Afrippa's own account. */
-  private config(platform: Platform) {
-    return this.integrations.configFor(platform);
+  /** The admin integration settings, read fresh on every use. */
+  private config() {
+    return this.integrations.config;
   }
 
   constructor(private readonly integrations: IntegrationsService, private readonly prisma: PrismaService) {}
 
   /** A country is disabled until an admin assigns a provider and configures its credentials. */
-  async sendForCountry(countryCode: string | null, original: SmsMessage, platform: Platform = 'bitocard') {
-    const message = platform === 'bitocard' ? { ...original, text: inProductWords(original.text, this.integrations.config.APP_PRODUCT) } : original;
+  async sendForCountry(countryCode: string | null, original: SmsMessage) {
+    const message = { ...original, text: inProductWords(original.text, this.integrations.config.APP_PRODUCT) };
     const country = countryCode ? await this.prisma.country.findUnique({ where: { code: countryCode } }) : null;
-    if (!countryCode) return this.send(message, platform);
+    if (!countryCode) return this.send(message);
     if (!country?.smsProvider) throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'phone_verification_unavailable', 'Phone verification is not available in your country yet.');
-    const config = this.config(platform);
+    const config = this.config();
     if (country.smsProvider === 'termii') {
       if (!config.TERMII_API_KEY && process.env.NODE_ENV === 'production') throw new ApiError(HttpStatus.SERVICE_UNAVAILABLE, 'api_error', 'sms_provider_unavailable', 'Phone verification is temporarily unavailable.');
-      return this.send(message, platform);
+      return this.send(message);
     }
     if (country.smsProvider !== 'africas_talking') throw new ApiError(HttpStatus.SERVICE_UNAVAILABLE, 'api_error', 'sms_provider_unavailable', 'Phone verification is temporarily unavailable.');
     if (!config.AFRICASTALKING_USERNAME || !config.AFRICASTALKING_API_KEY) {
@@ -62,9 +61,9 @@ export class SmsService {
   }
 
   /** `to` is E.164 (+2348012345678). Throws if Termii rejects the message or cannot be reached. */
-  async send(original: SmsMessage, platform: Platform = 'bitocard'): Promise<string> {
-    const message = platform === 'bitocard' ? { ...original, text: inProductWords(original.text, this.integrations.config.APP_PRODUCT) } : original;
-    const { TERMII_API_KEY: apiKey, TERMII_API_URL: baseUrl, TERMII_SENDER_ID: from } = this.config(platform);
+  async send(original: SmsMessage): Promise<string> {
+    const message = { ...original, text: inProductWords(original.text, this.integrations.config.APP_PRODUCT) };
+    const { TERMII_API_KEY: apiKey, TERMII_API_URL: baseUrl, TERMII_SENDER_ID: from } = this.config();
     if (!apiKey) {
       this.outbox.push(message);
       this.logger.log({ to: message.to }, 'SMS captured (no provider configured)');

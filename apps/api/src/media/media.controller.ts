@@ -8,7 +8,6 @@ import { AdminRoles, type Caller, CurrentCaller, RealmOnly, resellerOf, Roles, S
 import { adminId } from '../countries/countries.controller.js';
 import { MediaService } from './media.service.js';
 import { mediaPurposeKeys } from './purposes.js';
-import { ProductOnly } from '../products/product.js';
 
 class UploadDto {
   /** Checked against the caller's realm in the service, so the message lists only what they may upload. */
@@ -67,61 +66,6 @@ export class AdminMediaController {
 
   /** The file itself (its bytes as the body, its type as Content-Type), stored through the API, then checked. */
   @AdminRoles('operations')
-  @Post(':id/content')
-  @HttpCode(HttpStatus.OK)
-  @SkipIdempotency()
-  async content(@CurrentCaller() caller: Caller, @Param('id', ParseUUIDPipe) id: string, @Req() req: Request) {
-    await this.media.receive(this.actor(caller), id, req.body, req.headers['content-type']);
-    return this.media.complete(this.actor(caller), id);
-  }
-
-  @AdminRoles('operations')
-  @Delete(':id')
-  remove(@CurrentCaller() caller: Caller, @Param('id', ParseUUIDPipe) id: string) {
-    return this.media.remove(this.actor(caller), id);
-  }
-}
-
-/** Afrippa's admins: images for Afrippa (its assistant's picture), on Afrippa's own File storage settings and library. */
-@ApiExcludeController()
-@RealmOnly('afrippa_admin')
-@Controller('afrippa/admin/media')
-@ProductOnly('bitocard')
-export class AfrippaAdminMediaController {
-  constructor(private readonly media: MediaService) {}
-
-  private actor(caller: Caller) {
-    return { realm: 'afrippa_admin' as const, userId: adminId(caller) };
-  }
-
-  @AdminRoles('operations', 'support', 'finance')
-  @Get('settings')
-  settings() {
-    return this.media.settings('afrippa_admin');
-  }
-
-  @AdminRoles('operations', 'support', 'finance')
-  @Get()
-  list(@CurrentCaller() caller: Caller, @Query() query: MediaQueryDto) {
-    return this.media.list(this.actor(caller), query);
-  }
-
-  /** Operations and support, who set the assistant up. */
-  @AdminRoles('operations', 'support')
-  @Post('uploads')
-  upload(@CurrentCaller() caller: Caller, @Body() body: UploadDto) {
-    return this.media.createUpload(this.actor(caller), body);
-  }
-
-  @AdminRoles('operations', 'support')
-  @Post(':id/complete')
-  @HttpCode(HttpStatus.OK)
-  complete(@CurrentCaller() caller: Caller, @Param('id', ParseUUIDPipe) id: string) {
-    return this.media.complete(this.actor(caller), id);
-  }
-
-  /** The file itself (its bytes as the body, its type as Content-Type), stored through the API, then checked. */
-  @AdminRoles('operations', 'support')
   @Post(':id/content')
   @HttpCode(HttpStatus.OK)
   @SkipIdempotency()

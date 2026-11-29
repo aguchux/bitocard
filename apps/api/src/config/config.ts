@@ -40,12 +40,6 @@ export const configSchema = z.object({
    * shoppers are rate limited one by one instead of sharing the store server's address. Unset: they share it.
    */
   STORE_SERVER_SECRET: z.string().min(32).optional(),
-  /**
-   * Shared with Afrippa's server (afrippa.com), which signs every request to Afrippa's routes with it
-   * (`Afrippa-Signature`, `src/afrippa/signature.ts`) and its visitors' addresses (`BitoCard-Client`). Unset: no
-   * request can be signed, so Afrippa's routes stay closed. Environment only: it decides who may reach them.
-   */
-  AFRIPPA_SERVER_SECRET: z.string().min(32).optional(),
   LOG_LEVEL: z.enum(['trace', 'debug', 'info', 'warn', 'error', 'fatal', 'silent']).default('info'),
 
   /**
@@ -141,14 +135,6 @@ export const configSchema = z.object({
   ADMIN_SETUP_EMAILS: list.transform(items => items.map(item => item.toLowerCase())).prefault(''),
   /** The admin app (admin.bitocard.com): set-password links point here. Environment only, like the line above. */
   ADMIN_APP_URL: z.string().url().default('https://admin.bitocard.com'),
-  /**
-   * Afrippa's admins (admin.afrippa.com, their own realm): the email domains they may sign in with, the addresses its
-   * sign-in page may set up or reset (as ADMIN_SETUP_EMAILS for BitoCard's), and the app's address (links point there,
-   * and their session's changes are accepted only from its origin). Environment only, like BitoCard's.
-   */
-  AFRIPPA_ADMIN_EMAIL_DOMAINS: list.prefault('afrippa.com'),
-  AFRIPPA_ADMIN_SETUP_EMAILS: list.transform(items => items.map(item => item.toLowerCase())).prefault(''),
-  AFRIPPA_ADMIN_APP_URL: z.string().url().default('https://admin.afrippa.com'),
 
   /** Where links in emails point (the reseller dashboard). */
   DASHBOARD_URL: z.string().url().default('https://shq.bitocard.com'),
@@ -157,10 +143,6 @@ export const configSchema = z.object({
   /** BitoCard Verify, where people complete identity checks in Verify countries. */
   VERIFY_URL: z.string().url().default('https://verify.bitocard.com'),
   SHOP_URL: z.string().url().default('https://shop.bitocard.com'),
-  /** Afrippa's site (docs/CRYPTO_SPINOFF_PLAN.md): where its emails and links point. */
-  AFRIPPA_URL: z.string().url().default('https://afrippa.com'),
-  /** Verify in Afrippa's name, where its traders complete identity checks. */
-  AFRIPPA_VERIFY_URL: z.string().url().default('https://verify.afrippa.com'),
 
   // Payments, reserved accounts and payouts. A provider without keys is switched off; the sandbox never calls providers.
   FLUTTERWAVE_SECRET_KEY: z.string().optional(),
@@ -355,13 +337,7 @@ export const configSchema = z.object({
   /** Local development and tests only: allows http:// and private addresses as webhook endpoints. Refused in production. */
   WEBHOOK_ALLOW_PRIVATE_URLS: flag.prefault('off'),
   /**
-   * Afrippa's customer and public routes answer only requests its server signed, and the retired crypto routes none
-   * (crypto has left BitoCard; see `docs/CRYPTO_SPINOFF_PLAN.md`). `open` lets unsigned requests reach them too, for
-   * tests and local development; refused in production.
-   */
-  CRYPTO_ROUTES: z.enum(['closed', 'open']).default('closed'),
-  /**
-   * The product this instance serves (docs/UDOZO_SPINOFF_PLAN.md): BitoCard's API, with Afrippa inside it. Udozo has its
+   * The product this instance serves (docs/UDOZO_SPINOFF_PLAN.md): BitoCard's API. Udozo has its
    * own copy of the API (apps/udozo-api, on Vercel); `udozo` here is for the shared tests only and refused in
    * production. Environment only.
    */
@@ -420,19 +396,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   if (config.WEBHOOK_ALLOW_PRIVATE_URLS && appEnv === 'production') {
     throw new Error('Invalid environment configuration: WEBHOOK_ALLOW_PRIVATE_URLS must be off in production');
   }
-  if (config.CRYPTO_ROUTES === 'open' && appEnv === 'production') {
-    throw new Error('Invalid environment configuration: CRYPTO_ROUTES must be closed in production');
-  }
   // BitoCard's code never serves Udozo in production: Udozo runs its own copy (apps/udozo-api).
   if (config.APP_PRODUCT !== 'bitocard' && appEnv === 'production') {
     throw new Error('Invalid environment configuration: APP_PRODUCT must be bitocard in production');
   }
   if (config.PRODUCT_ROUTES === 'all' && appEnv === 'production') {
     throw new Error('Invalid environment configuration: PRODUCT_ROUTES must be separate in production');
-  }
-  // One secret for two servers would let either pass for the other.
-  if (config.AFRIPPA_SERVER_SECRET && config.AFRIPPA_SERVER_SECRET === config.STORE_SERVER_SECRET) {
-    throw new Error('Invalid environment configuration: AFRIPPA_SERVER_SECRET must differ from STORE_SERVER_SECRET');
   }
   // Session cookies over plain HTTP in production would leak sessions: refuse to start rather than run that way.
   if (config.COOKIE_SECURE === false && appEnv === 'production') {

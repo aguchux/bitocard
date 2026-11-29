@@ -59,8 +59,7 @@ const gateCodes = ['email_not_verified', 'store_unavailable', 'country_required'
 type SpinContext = { mode: LedgerMode; seller: Reseller; country: string; currency: string };
 
 /**
- * Spin and win (`spin_rewards` switch, off by default), a BitoCard promotion paid in **US dollars** (crypto has left
- * BitoCard; `docs/CRYPTO_SPINOFF_PLAN.md`): each customer, once per person (email) and mode across every store, wins
+ * Spin and win (`spin_rewards` switch, off by default), a BitoCard promotion paid in **US dollars**: each customer, once per person (email) and mode across every store, wins
  * $1 in all, at most the market's daily limit of spins (two unless admins change it). Each spin lands on a random
  * segment of the wheel among those that still fit what is left (`spinWin`, on the server), so it takes as many spins
  * as it takes; at $1 the spins stop until an admin resets the customer (`adminReset`) or everyone who reached it

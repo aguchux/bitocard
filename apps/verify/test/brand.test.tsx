@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { setRequest } from "./request";
 
-// Afrippa's (verify.afrippa.com) and Udozo's (verify.udozo.com) deployments of Verify: the brand is fixed at build time
+// Udozo's (verify.udozo.com) deployment of Verify: the brand is fixed at build time
 // by NEXT_PUBLIC_VERIFY_BRAND, so every module is loaded afresh with it set.
 type Call = [string, RequestInit & { headers: Record<string, string> }];
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -15,7 +15,7 @@ let brand: typeof import("@/lib/brand");
 let hint: typeof import("@/lib/return-hint");
 
 /** Loads every module afresh as the given brand's deployment. */
-async function loadAs(key: "afrippa" | "udozo") {
+async function loadAs(key: "udozo") {
   vi.stubEnv("NEXT_PUBLIC_VERIFY_BRAND", key);
   vi.stubEnv("API_URL", "http://api.test");
   vi.resetModules();
@@ -29,61 +29,6 @@ afterAll(() => {
   vi.unstubAllGlobals();
 });
 
-describe("Verify in Afrippa's name", () => {
-  beforeAll(() => loadAs("afrippa"));
-
-  test("its own name, session cookie and API routes, never BitoCard's", async () => {
-    expect(brand.brand).toMatchObject({ key: "afrippa", name: "Afrippa", product: "Afrippa Verify", cookie: "afr_kyc", apiPrefix: "/v1/afrippa/kyc", review: false });
-    expect(api.kycCookie).toBe("afr_kyc");
-    const fetch = vi.fn(async () => reply(kase));
-    vi.stubGlobal("fetch", fetch);
-    setRequest({}, { bc_kyc: "bks_bitocard" });
-    expect(await api.currentCase()).toMatchObject({ ok: false, code: "kyc_session_missing" });
-    expect(fetch).not.toHaveBeenCalled();
-    setRequest({}, { afr_kyc: "bks_afrippa" });
-    expect(await api.currentCase()).toEqual({ ok: true, data: kase });
-    const { POST: step } = await import("@/app/api/case/[step]/route");
-    expect((await step(post("/api/case/consent", { consent: true }), { params: Promise.resolve({ step: "consent" }) })).status).toBe(200);
-    const calls = fetch.mock.calls as unknown as Call[];
-    expect(calls.map(call => call[0])).toEqual(["http://api.test/v1/afrippa/kyc/case", "http://api.test/v1/afrippa/kyc/case/consent"]);
-    expect(calls[0][1].headers["bitocard-kyc-session"]).toBe("bks_afrippa");
-  });
-
-  test("the link is exchanged on Afrippa's route and kept in Afrippa's cookie", async () => {
-    const fetch = vi.fn(async () => reply({ object: "kyc_session", session: { token: "bks_new", expires_at: "2026-10-28T12:00:00Z" }, case: kase }));
-    vi.stubGlobal("fetch", fetch);
-    const { POST: exchange } = await import("@/app/api/session/route");
-    const res = await exchange(post("/api/session", { token: "bkh_abcdefghijklmnopqrstuvwxyz" }));
-    expect(res.status).toBe(200);
-    expect(res.headers.get("set-cookie")).toMatch(/^afr_kyc=bks_new;/);
-    expect((fetch.mock.calls as unknown as Call[])[0][0]).toBe("http://api.test/v1/afrippa/kyc/session");
-  });
-
-  test("a lost applicant is sent back only to afrippa.com, named Afrippa", () => {
-    expect(hint.returnHint("https://afrippa.com/verification")).toEqual({ name: "Afrippa", url: "https://afrippa.com/" });
-    for (const bad of ["https://bitocard.com/account", "https://shq.bitocard.com/", "https://verify.afrippa.com/s", "http://afrippa.com/", "https://afrippa.com.evil.com/"]) expect(hint.returnHint(bad)).toBeNull();
-  });
-
-  test("Afrippa's header and footer, and no review console (Afrippa's admins review its checks)", async () => {
-    const { VerifyFooter, VerifyHeader } = await import("@/components/header");
-    const header = renderToStaticMarkup(<VerifyHeader brand={{ name: "Afrippa", logo_url: null }} />);
-    expect(header).toContain('aria-label="Afrippa Verify"');
-    expect(header).toContain("/afrippa/afrippa-mark.png");
-    expect(header).not.toContain("Verifying for");
-    expect(renderToStaticMarkup(<VerifyFooter />)).toContain("Afrippa Verify · A Golojan Ltd venture");
-    const { default: ReviewLayout } = await import("@/app/review/layout");
-    expect(() => ReviewLayout({ children: null })).toThrow();
-    // Loading the components cold can pass Vitest's 5 seconds while other workspaces' tests run alongside.
-  }, 20000);
-
-  test("its icons are served from public/afrippa at the usual addresses", async () => {
-    const { default: config } = await import("@/next.config");
-    const rewrites = (await config.rewrites!()) as { beforeFiles: Array<{ source: string; destination: string }> };
-    expect(rewrites.beforeFiles).toContainEqual({ source: "/favicon.ico", destination: "/afrippa/favicon.ico" });
-    expect(rewrites.beforeFiles).toContainEqual({ source: "/icon-192.png", destination: "/afrippa/icon-192.png" });
-  });
-});
-
 describe("Verify in Udozo's name", () => {
   beforeAll(() => loadAs("udozo"));
 
@@ -93,8 +38,8 @@ describe("Verify in Udozo's name", () => {
     expect(api.kycCookie).toBe("udz_kyc");
     const fetch = vi.fn(async () => reply(kase));
     vi.stubGlobal("fetch", fetch);
-    // Neither BitoCard's nor Afrippa's session cookie is read on Udozo's deployment.
-    setRequest({}, { bc_kyc: "bks_bitocard", afr_kyc: "bks_afrippa" });
+    // BitoCard's session cookie is not read on Udozo's deployment.
+    setRequest({}, { bc_kyc: "bks_bitocard" });
     expect(await api.currentCase()).toMatchObject({ ok: false, code: "kyc_session_missing" });
     expect(fetch).not.toHaveBeenCalled();
     setRequest({}, { udz_kyc: "bks_udozo" });
@@ -137,7 +82,7 @@ describe("Verify in Udozo's name", () => {
     expect(hint.returnHint("https://udozo.com/ng/account")).toEqual({ name: "Udozo", url: "https://udozo.com/" });
     expect(hint.returnHint("https://shq.udozo.com/settings")).toEqual({ name: "Udozo Seller HQ", url: "https://shq.udozo.com/" });
     expect(hint.returnHint("https://acme.udozo.com/listings")).toEqual({ name: "acme.udozo.com", url: "https://acme.udozo.com/" });
-    for (const bad of ["https://bitocard.com/account", "https://afrippa.com/", "https://verify.udozo.com/s", "http://udozo.com/", "https://udozo.com.evil.com/"]) expect(hint.returnHint(bad)).toBeNull();
+    for (const bad of ["https://bitocard.com/account", "https://verify.udozo.com/s", "http://udozo.com/", "https://udozo.com.evil.com/"]) expect(hint.returnHint(bad)).toBeNull();
   });
 
   test("Udozo's header and footer, and no review console (Udozo's admins review its checks)", async () => {

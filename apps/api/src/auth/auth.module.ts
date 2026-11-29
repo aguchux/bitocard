@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
 import { CountriesModule } from '../countries/countries.module.js';
 import { TeamModule } from '../team/team.module.js';
-import { AdminAuthController, AfrippaAdminAuthController } from './admin-auth.controller.js';
+import { AdminAuthController } from './admin-auth.controller.js';
 import { AdminAuthService } from './admin-auth.service.js';
 import { AdminTeamController } from './admin-team.controller.js';
 import { AdminTeamService } from './admin-team.service.js';
@@ -20,7 +20,7 @@ import { TwoStepService } from './two-step.service.js';
 
 @Module({
   imports: [TeamModule, CountriesModule],
-  controllers: [AuthController, GoogleController, AdminAuthController, AdminTeamController, AfrippaAdminAuthController, TwoStepController, AdminTwoStepController],
+  controllers: [AuthController, GoogleController, AdminAuthController, AdminTeamController, TwoStepController, AdminTwoStepController],
   providers: [AuthService, AdminAuthService, AdminTeamService, GoogleService, CodesService, SignupVerificationService, PasswordsService, SessionsService, AuthGuard, DocsTokensService, TwoStepService],
   exports: [AdminAuthService, AuthGuard, SessionsService, PasswordsService, CodesService],
 })

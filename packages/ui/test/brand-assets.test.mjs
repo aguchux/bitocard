@@ -6,9 +6,9 @@ import { join } from 'node:path';
 import { describe, test } from 'node:test';
 
 const root = new URL('../../../', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
-const apps = ['storefront', 'docs', 'legals', 'admin', 'shq', 'verify', 'afrippa', 'afrippa-admin', 'udozo', 'udozo-shq', 'udozo-admin', 'udozo-connect', 'udozo-pos'];
-/** Afrippa wears its own mark; every other app BitoCard's. */
-const brandOf = app => (app.startsWith('afrippa') ? 'afrippa' : app.startsWith('udozo') ? 'udozo' : 'bitocard');
+const apps = ['storefront', 'docs', 'legals', 'admin', 'shq', 'verify', 'udozo', 'udozo-shq', 'udozo-admin', 'udozo-connect', 'udozo-pos'];
+/** Udozo's apps wear its own mark; every other app BitoCard's. */
+const brandOf = app => (app.startsWith('udozo') ? 'udozo' : 'bitocard');
 
 /** Width, height and colour type from a PNG's header. */
 function png(path) {
@@ -47,7 +47,7 @@ describe('icons', () => {
       }
       const brand = brandOf(app);
       for (const file of [`${brand}-mark.png`, `${brand}-mark-light.png`, `${brand}-logo.png`, `${brand}-logo-light.png`]) assert.ok(existsSync(join(dir, 'public', file)), file);
-      for (const other of ['bitocard', 'afrippa', 'udozo'].filter(name => name !== brand)) assert.ok(!existsSync(join(dir, 'public', `${other}-mark.png`)), `no ${other} mark in ${app}`);
+      for (const other of ['bitocard', 'udozo'].filter(name => name !== brand)) assert.ok(!existsSync(join(dir, 'public', `${other}-mark.png`)), `no ${other} mark in ${app}`);
       // Icons are files, never generated routes; layouts set no icons metadata of their own.
       for (const stale of ['app/icon.tsx', 'app/apple-icon.tsx']) assert.ok(!existsSync(join(dir, stale)), `${stale} is gone`);
       assert.doesNotMatch(readFileSync(join(dir, 'app/layout.tsx'), 'utf8'), /\bicons:/);
@@ -59,7 +59,7 @@ describe('icons', () => {
     });
   }
 
-  for (const name of ['afrippa', 'udozo']) {
+  for (const name of ['udozo']) {
     test(`Verify's ${name} deployment has ${name}'s whole set in public/${name}, served at the usual addresses`, () => {
       const dir = join(root, `apps/verify/public/${name}`);
       assert.deepEqual(ico(join(dir, 'favicon.ico')), [16, 32, 48]);

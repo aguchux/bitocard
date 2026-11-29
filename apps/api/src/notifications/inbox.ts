@@ -16,15 +16,6 @@ type AdminType = {
   label: string;
 };
 
-type AfrippaAdminType = {
-  /** Afrippa's own admins (admin.afrippa.com), never BitoCard's: its crypto, orders and traders. */
-  realm: 'afrippa_admin';
-  /** Afrippa admin roles who see it, besides its super admins. */
-  roles: string[];
-  severity: NotificationSeverity;
-  label: string;
-};
-
 type PersonalType = {
   /** Only the person it is about, in their own realm, whatever their role. */
   realm: 'personal';
@@ -50,7 +41,7 @@ type CustomerType = {
 /**
  * Every in-app notification, who sees it and how serious it is. Recipients are worked out when it is created: reseller
  * notifications go to the owner plus the members whose role is listed; admin ones to super admins plus the listed admin
- * roles (BitoCard's admins, or Afrippa's for `afrippa_admin` ones); personal ones to the one person; customer ones to the one storefront customer. A new notification needs its
+ * roles; personal ones to the one person; customer ones to the one storefront customer. A new notification needs its
  * entry here (and in AGENTS.md).
  */
 export const notificationTypes = {
@@ -147,19 +138,7 @@ export const notificationTypes = {
   'admin.fx.paused': { realm: 'admin', roles: ['finance'], severity: 'critical', label: 'Conversions paused' },
   'admin.vpn.attention': { realm: 'admin', roles: ['operations', 'support'], severity: 'warning', label: 'VPN account needs attention' },
   'admin.vpn.credit_low': { realm: 'admin', roles: ['operations', 'finance'], severity: 'critical', label: 'VPN supplier credit low' },
-  'admin.crypto.withdrawal_review': { realm: 'afrippa_admin', roles: ['operations', 'finance'], severity: 'warning', label: 'Crypto withdrawal to approve' },
-  'admin.crypto.withdrawal_stuck': { realm: 'afrippa_admin', roles: ['operations', 'finance'], severity: 'critical', label: 'Crypto withdrawal unconfirmed' },
-  'admin.crypto.address_flagged': { realm: 'afrippa_admin', roles: ['operations', 'finance'], severity: 'critical', label: 'Withdrawal address on a sanctions list' },
   'admin.customer_payout.unclear': { realm: 'admin', roles: ['finance'], severity: 'critical', label: 'Customer bank payout outcome unclear' },
-  'admin.crypto.custody_shortfall': { realm: 'afrippa_admin', roles: ['finance', 'operations'], severity: 'critical', label: 'Crypto custody shortfall' },
-  'admin.crypto.deposit_stuck': { realm: 'afrippa_admin', roles: ['operations'], severity: 'warning', label: 'Crypto deposit cannot be settled' },
-  'admin.p2p.order_appealed': { realm: 'afrippa_admin', roles: ['operations', 'support'], severity: 'warning', label: 'An order was appealed' },
-  'admin.p2p.report_opened': { realm: 'afrippa_admin', roles: ['operations', 'support'], severity: 'info', label: 'A trader was reported' },
-  'admin.p2p.merchant_applied': { realm: 'afrippa_admin', roles: ['operations'], severity: 'info', label: 'A trader applied to be a merchant' },
-  'admin.afrippa.ticket_created': { realm: 'afrippa_admin', roles: ['support', 'operations'], severity: 'info', label: 'New support ticket from a trader' },
-  'admin.afrippa.ticket_replied': { realm: 'afrippa_admin', roles: ['support', 'operations'], severity: 'info', label: 'A trader replied to a ticket' },
-  'admin.afrippa.chat_waiting': { realm: 'afrippa_admin', roles: ['support', 'operations'], severity: 'warning', label: 'A trader is waiting in chat' },
-  'admin.afrippa.kyc_submitted': { realm: 'afrippa_admin', roles: ['operations', 'support'], severity: 'info', label: 'A trader identity check to review' },
   'admin.wallet.manual_top_up': { realm: 'admin', roles: ['finance'], severity: 'info', label: 'Wallet topped up by hand' },
   'admin.wallet.bank_deposit_sent': { realm: 'admin', roles: ['finance', 'operations'], severity: 'warning', label: 'A customer says they paid a bank deposit' },
   'admin.airtime.sale_sent': { realm: 'admin', roles: ['operations'], severity: 'info', label: 'A seller sent airtime to check' },
@@ -216,37 +195,16 @@ export const notificationTypes = {
   'customer.airtime.purchase_delivered': { realm: 'customer', severity: 'success', label: 'Airtime sent', push: true },
   'customer.airtime.purchase_refunded': { realm: 'customer', severity: 'warning', label: 'Airtime purchase refunded', push: true },
   'customer.airtime.selling_paused': { realm: 'customer', severity: 'warning', label: 'Selling airtime paused or resumed', push: true },
-  'customer.p2p.order_opened': { realm: 'customer', severity: 'info', label: 'New order on your ad', push: true },
-  'customer.p2p.order_paid': { realm: 'customer', severity: 'warning', label: 'Buyer says they paid', push: true },
-  'customer.p2p.order_released': { realm: 'customer', severity: 'success', label: 'Coins released', push: true },
-  'customer.p2p.order_cancelled': { realm: 'customer', severity: 'info', label: 'Order cancelled or expired', push: true },
-  'customer.p2p.order_appealed': { realm: 'customer', severity: 'warning', label: 'Order appealed', push: true },
-  'customer.p2p.order_decided': { realm: 'customer', severity: 'info', label: 'Appeal decided', push: true },
-  'customer.p2p.order_message': { realm: 'customer', severity: 'info', label: 'Message in an order', push: true },
-  'customer.p2p.order_reminder': { realm: 'customer', severity: 'warning', label: 'Order waiting on you', push: true },
-  'customer.p2p.standing_changed': { realm: 'customer', severity: 'warning', label: 'Trading paused or restored', push: true, locked: true },
-  'customer.p2p.feedback_received': { realm: 'customer', severity: 'info', label: 'Feedback received', push: true },
-  'customer.p2p.report_decided': { realm: 'customer', severity: 'info', label: 'Report reviewed', push: true },
-  'customer.p2p.merchant_changed': { realm: 'customer', severity: 'info', label: 'Merchant status changed', push: true },
-  'customer.crypto.deposit_credited': { realm: 'customer', severity: 'success', label: 'Crypto deposit arrived', push: true },
-  'customer.crypto.frozen': { realm: 'customer', severity: 'warning', label: 'Crypto frozen', push: true, locked: true },
-  'customer.crypto.withdrawal_sent': { realm: 'customer', severity: 'success', label: 'Crypto withdrawal sent', push: true },
-  'customer.crypto.withdrawal_failed': { realm: 'customer', severity: 'warning', label: 'Crypto withdrawal not sent', push: true },
-  'customer.crypto.address_added': { realm: 'customer', severity: 'warning', label: 'Withdrawal address added', push: true, locked: true },
   'customer.payout.paid': { realm: 'customer', severity: 'success', label: 'Money sent to your bank', push: true },
   'customer.payout.failed': { realm: 'customer', severity: 'warning', label: 'Bank payout failed', push: true },
   'customer.security.bank_account_added': { realm: 'customer', severity: 'warning', label: 'Bank account added', push: true, locked: true },
   'customer.verification.updated': { realm: 'customer', severity: 'info', label: 'Identity check updated', push: true },
   'customer.security.password_changed': { realm: 'customer', severity: 'warning', label: 'Password changed', push: true, locked: true },
-  'customer.security.two_step_changed': { realm: 'customer', severity: 'warning', label: 'Two-step sign-in changed', push: true, locked: true },
-  'customer.security.payment_method_added': { realm: 'customer', severity: 'warning', label: 'Payment method added', push: true, locked: true },
-  'customer.security.new_device': { realm: 'customer', severity: 'warning', label: 'A new device signed in', push: true, locked: true },
   'customer.security.email_changed': { realm: 'customer', severity: 'warning', label: 'Sign-in email changed', push: true, locked: true },
-} satisfies Record<string, ResellerType | AdminType | AfrippaAdminType | PersonalType | CustomerType>;
+} satisfies Record<string, ResellerType | AdminType | PersonalType | CustomerType>;
 
 export type NotificationType = keyof typeof notificationTypes;
 export type ResellerNotificationType = { [K in NotificationType]: (typeof notificationTypes)[K]['realm'] extends 'reseller' ? K : never }[NotificationType];
 export type AdminNotificationType = { [K in NotificationType]: (typeof notificationTypes)[K]['realm'] extends 'admin' ? K : never }[NotificationType];
-export type AfrippaAdminNotificationType = { [K in NotificationType]: (typeof notificationTypes)[K]['realm'] extends 'afrippa_admin' ? K : never }[NotificationType];
 export type PersonalNotificationType = { [K in NotificationType]: (typeof notificationTypes)[K]['realm'] extends 'personal' ? K : never }[NotificationType];
 export type CustomerNotificationType = { [K in NotificationType]: (typeof notificationTypes)[K]['realm'] extends 'customer' ? K : never }[NotificationType];

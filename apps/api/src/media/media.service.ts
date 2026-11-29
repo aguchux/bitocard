@@ -5,16 +5,14 @@ import { ApiError } from '../common/errors/api-error.js';
 import { productCategories } from '../countries/countries.service.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { registryBrand } from '../storefront/brand-registry.js';
-import type { MediaAsset, Platform, Prisma, ProductCategory } from '../generated/prisma/client.js';
+import type { MediaAsset, Prisma, ProductCategory } from '../generated/prisma/client.js';
 import { inspectImage, sniffBytes } from './images.js';
 import { extensions, type MediaPurposeKey, mediaPurposeKeys, mediaPurposes, purposesFor } from './purposes.js';
 import { MediaStorage, uploadLinkSeconds } from './storage.js';
 
-/** Who is uploading: an admin (platform files), one of Afrippa's admins (Afrippa's files) or a reseller (their own folder). */
-export type MediaActor = { realm: 'admin' | 'afrippa_admin'; userId: string | null } | { realm: 'reseller'; userId: string | null; resellerId: string };
+/** Who is uploading: an admin (platform files) or a reseller (their own folder). */
+export type MediaActor = { realm: 'admin'; userId: string | null } | { realm: 'reseller'; userId: string | null; resellerId: string };
 
-/** Whose files an actor works with: Afrippa's admins only Afrippa's, everyone else only BitoCard's. */
-const platformOf = (actor: MediaActor): Platform => (actor.realm === 'afrippa_admin' ? 'afrippa' : 'bitocard');
 
 export type UploadInput = { purpose: string; target_id?: string; filename: string; content_type: string; size: number };
 export type MediaFilter = { purpose?: string; target_id?: string; owner?: string; q?: string; limit?: number; starting_after?: string };
@@ -59,16 +57,11 @@ export class MediaService {
     private readonly audit: AuditService,
   ) {}
 
-  /** The storage a product's files live in. */
-  private storageOf(platform: Platform) {
-    return this.storage.forPlatform(platform);
-  }
-
   /** Whether uploads are on, and what each purpose accepts (for the apps' upload buttons). */
-  settings(realm: 'admin' | 'afrippa_admin' | 'reseller') {
+  settings(realm: 'admin' | 'reseller') {
     return {
       object: 'media_settings' as const,
-      configured: this.storageOf(realm === 'afrippa_admin' ? 'afrippa' : 'bitocard').configured(),
+      configured: this.storage.configured(),
       purposes: purposesFor(realm).map(key => ({ purpose: key, label: mediaPurposes[key].label, max_bytes: mediaPurposes[key].maxBytes, content_types: mediaPurposes[key].types })),
     };
   }
@@ -106,8 +99,8 @@ export class MediaService {
     if (input.size > purpose.maxBytes) throw invalid('file_too_large', `${purpose.label}s can be at most ${megabytes(purpose.maxBytes)}.`, 'size');
     const targetId = await this.target(purpose.target, input.target_id);
     const resellerId = actor.realm === 'reseller' ? actor.resellerId : undefined;
-    const platform = platformOf(actor);
-    const storage = this.storageOf(platform);
+    const platform = 'bitocard' as const;
+    const storage = this.storage;
     const id = randomUUID();
     const folder = purpose.folder(targetId, resellerId);
     const key = storage.key(folder, `${id}.${extensions[contentType]}`);
@@ -134,20 +127,19 @@ export class MediaService {
 
   private async owned(actor: MediaActor, id: string) {
     const asset = await this.prisma.mediaAsset.findUnique({ where: { id } });
-    // Admins manage platform files and can see resellers' (to remove abuse); resellers only their own; each product's
-    // admins only that product's files.
-    if (!asset || asset.platform !== platformOf(actor) || (actor.realm === 'reseller' && asset.resellerId !== actor.resellerId)) throw notFound();
+    // Admins manage platform files and can see resellers' (to remove abuse); resellers only their own.
+    if (!asset || asset.platform !== 'bitocard' || (actor.realm === 'reseller' && asset.resellerId !== actor.resellerId)) throw notFound();
     return asset;
   }
 
   /** The private object the browser uploaded to, before the API copies it to `asset.key`. */
   private staging(asset: MediaAsset) {
-    return this.storageOf(asset.platform).stagingKey(asset.key.slice(asset.key.lastIndexOf('/') + 1));
+    return this.storage.stagingKey(asset.key.slice(asset.key.lastIndexOf('/') + 1));
   }
 
   /** Throws away a file that failed its checks: from storage and from the library. */
   private async discard(asset: MediaAsset, message: string): Promise<never> {
-    for (const key of [asset.key, this.staging(asset)]) await this.storageOf(asset.platform).remove(key).catch(error => this.logger.warn(`Could not remove ${key}: ${error}`));
+    for (const key of [asset.key, this.staging(asset)]) await this.storage.remove(key).catch(error => this.logger.warn(`Could not remove ${key}: ${error}`));
     await this.prisma.mediaAsset.deleteMany({ where: { id: asset.id, status: 'pending' } });
     throw invalid('upload_invalid', message);
   }
@@ -164,7 +156,7 @@ export class MediaService {
     if (asset.expiresAt.getTime() < Date.now()) throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'upload_expired', 'This upload has expired. Choose the file again.');
     const type = (contentType ?? '').split(';')[0].trim().toLowerCase();
     if (!Buffer.isBuffer(bytes) || bytes.length !== asset.sizeBytes || type !== asset.contentType) throw invalid('upload_invalid', 'The file sent does not match the size or type that was declared.');
-    await this.storageOf(asset.platform).putStaging(this.staging(asset), bytes, asset.contentType);
+    await this.storage.putStaging(this.staging(asset), bytes, asset.contentType);
     return asset;
   }
 
@@ -173,7 +165,7 @@ export class MediaService {
     const asset = await this.owned(actor, id);
     if (asset.status === 'ready') return presentMedia(asset);
     if (actor.realm !== 'reseller' && asset.resellerId) throw notFound();
-    const storage = this.storageOf(asset.platform);
+    const storage = this.storage;
     // The upload is copied to its final key first and only that copy is checked: the upload link can still overwrite the
     // staging object, but never the final one, so what was checked is what is served. (A repeat after a copy finds it there.)
     if (!(await storage.head(asset.key))) {
@@ -201,7 +193,7 @@ export class MediaService {
     const limit = filter.limit ?? 50;
     const where: Prisma.MediaAssetWhereInput = {
       status: 'ready',
-      platform: platformOf(actor),
+      platform: 'bitocard',
       purpose: filter.purpose,
       targetId: filter.target_id,
       ...(actor.realm === 'reseller'
@@ -277,7 +269,7 @@ export class MediaService {
     if (uses.length) {
       throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'media_in_use', `The file is still used (${uses.join(', ')}). Replace it there first.`);
     }
-    await this.storageOf(asset.platform).remove(asset.key);
+    await this.storage.remove(asset.key);
     await this.prisma.mediaAsset.delete({ where: { id } });
     if (actor.realm !== 'reseller') await this.audit.record({ actorId: actor.userId, action: 'media.deleted', targetType: 'media', targetId: id, before: presentMedia(asset) });
     return { object: 'media_asset' as const, id, deleted: true };
@@ -289,7 +281,7 @@ export class MediaService {
     let removed = 0;
     for (const asset of stale) {
       try {
-        const storage = this.storageOf(asset.platform);
+        const storage = this.storage;
         if (storage.configured()) for (const key of [asset.key, this.staging(asset)]) await storage.remove(key);
         await this.prisma.mediaAsset.deleteMany({ where: { id: asset.id, status: 'pending' } });
         removed += 1;

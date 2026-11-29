@@ -66,7 +66,7 @@ class PreferenceDto {
  * The signed-in customer's browsers. A device is registered on the store the customer is using (its logo is the
  * push's icon), but it gets every notice of the customer's: bitocard.com and its country stores share one account.
  */
-const pushCaller = (caller: CustomerCaller): PushCaller => ({ owner: { customerId: caller.customer.id }, audience: 'customer', sessionId: caller.sessionId, storeId: caller.customer.store.id, platform: 'bitocard' });
+const pushCaller = (caller: CustomerCaller): PushCaller => ({ owner: { customerId: caller.customer.id }, audience: 'customer', sessionId: caller.sessionId, storeId: caller.customer.store.id });
 
 /**
  * A store customer's inbox and push: what the store told them about their orders, wallet, sold gift cards and account,

@@ -22,7 +22,7 @@ export class AdminResellersService {
 
   async listResellers(filter: { status?: ResellerStatus; country?: string }) {
     const resellers = await this.prisma.reseller.findMany({
-      // BitoCard's own store accounts are not resellers, and Afrippa's operator account is not BitoCard's.
+      // BitoCard's own store accounts are not resellers.
       where: { status: filter.status, country: filter.country?.toUpperCase(), house: false, platform: 'bitocard' },
       orderBy: { createdAt: 'desc' },
       take: 100,

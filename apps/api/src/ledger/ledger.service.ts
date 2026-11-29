@@ -30,7 +30,7 @@ export type EntryInput = {
 export type PreparedEntry = Omit<EntryInput, 'lines'> & { postings: Array<{ accountId: string; kind: AccountKind; amount: bigint }>; platform?: Platform };
 
 /** Assets and expenses grow with debits; every other account (what BitoCard owes, revenue, tax) grows with credits. */
-const debitNormal = new Set<AccountKind>(['reseller_owed', 'provider_balance', 'processing_fees', 'supplier_float', 'cost_of_sales', 'promotions', 'crypto_custody', 'crypto_promotions', 'airtime_inventory']);
+const debitNormal = new Set<AccountKind>(['reseller_owed', 'provider_balance', 'processing_fees', 'supplier_float', 'cost_of_sales', 'promotions', 'airtime_inventory']);
 const resellerKinds = new Set<AccountKind>([
   'reseller_funding',
   'reseller_earnings',
@@ -40,36 +40,11 @@ const resellerKinds = new Set<AccountKind>([
   'reseller_allowance',
   'reseller_owed',
   'customer_payments',
-  // Exchange desks' reserves (BitoCard's sit on its house accounts).
+  // Exchange desks' reserves (retired with the exchange; kept as entries are never deleted).
   'reserve_fiat',
-  'reserve_crypto',
-  'reseller_crypto',
-  // Resellers' coins on their way out on chain (retired with the exchange; kept as entries are never deleted).
-  'reseller_crypto_withdrawing',
 ]);
-/** A store customer's own money and crypto: their wallets, P2P proceeds and what they have locked or an admin froze, never below zero. */
-const customerKinds = new Set<AccountKind>(['customer_wallet', 'customer_wallet_locked', 'customer_withdrawable', 'p2p_fiat_locked', 'crypto_wallet', 'crypto_locked', 'crypto_frozen', 'crypto_withdrawing', 'customer_payouts_pending', 'crypto_spin_rewards', 'spin_rewards', 'crypto_escrow']);
-/**
- * Accounts in Afrippa's books whoever owns them (docs/CRYPTO_SPINOFF_PLAN.md, step 2 item 7): BitoCard keeps no
- * crypto, and P2P is Afrippa's. Any account in a coin is Afrippa's too, and so is every account of Afrippa's traders
- * (customers of an Afrippa store) or of an Afrippa reseller (its operator account).
- */
-export const afrippaKinds = new Set<AccountKind>([
-  'crypto_wallet',
-  'crypto_locked',
-  'crypto_frozen',
-  'crypto_custody',
-  'crypto_fees',
-  'crypto_withdrawing',
-  'crypto_spin_rewards',
-  'crypto_promotions',
-  'reserve_crypto',
-  'reseller_crypto',
-  'reseller_crypto_withdrawing',
-  'p2p_fiat_locked',
-  'crypto_escrow',
-]);
-
+/** A store customer's own money: their wallets, withdrawable sales and what is locked or paying out, never below zero. */
+const customerKinds = new Set<AccountKind>(['customer_wallet', 'customer_wallet_locked', 'customer_withdrawable', 'customer_payouts_pending', 'spin_rewards']);
 export const insufficientFunds = () =>
   new ApiError(HttpStatus.PAYMENT_REQUIRED, 'invalid_request_error', 'insufficient_funds', 'The wallet balance is too low for this.');
 
@@ -118,7 +93,7 @@ export class LedgerService {
           resellerId: resellerKinds.has(ref.kind) ? ref.resellerId : null,
           customerId: customerKinds.has(ref.kind) ? ref.customerId : null,
           nonNegative: resellerKinds.has(ref.kind) || customerKinds.has(ref.kind),
-          platform: await this.platformOf(ref),
+          platform: 'bitocard',
         },
         select,
       });
@@ -126,21 +101,6 @@ export class LedgerService {
       if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')) throw error;
       return this.prisma.ledgerAccount.findUniqueOrThrow({ where: { kind_mode_currency_ownerKey: key }, select });
     }
-  }
-
-  /** Whose books a new account is in (see `afrippaKinds`). */
-  private async platformOf(ref: AccountRef): Promise<Platform> {
-    if (afrippaKinds.has(ref.kind)) return 'afrippa';
-    if (customerKinds.has(ref.kind) && ref.customerId) {
-      const customer = await this.prisma.customer.findUnique({ where: { id: ref.customerId }, select: { store: { select: { platform: true } } } });
-      if (customer?.store.platform === 'afrippa') return 'afrippa';
-    }
-    if (resellerKinds.has(ref.kind) && ref.resellerId) {
-      const reseller = await this.prisma.reseller.findUnique({ where: { id: ref.resellerId }, select: { platform: true } });
-      if (reseller?.platform === 'afrippa') return 'afrippa';
-    }
-    if (await this.prisma.cryptoAsset.findUnique({ where: { code: ref.currency }, select: { code: true } })) return 'afrippa';
-    return 'bitocard';
   }
 
   /** Checks the entry balances in each currency and makes sure its accounts exist. */
@@ -157,21 +117,16 @@ export class LedgerService {
       if (sum !== 0n) throw new Error(`Unbalanced entry ${input.reference}: ${currency} is off by ${sum}`);
     }
     const postings = [];
-    let platform: Platform = 'bitocard';
     for (const line of input.lines) {
       const account = await this.account(input.mode, line.account);
-      if (account.platform === 'afrippa') platform = 'afrippa';
       postings.push({ accountId: account.id, kind: line.account.kind, amount: line.debit ?? -(line.credit ?? 0n) });
     }
-    return { mode: input.mode, type: input.type, reference: input.reference, resellerId: input.resellerId, description: input.description, metadata: input.metadata, postings, platform };
+    return { mode: input.mode, type: input.type, reference: input.reference, resellerId: input.resellerId, description: input.description, metadata: input.metadata, postings };
   }
 
   /** Writes a prepared entry inside `tx`. Throws insufficient_funds (and so rolls back `tx`) if a reseller or customer account would go negative. */
   async write(tx: Tx, entry: PreparedEntry) {
-    // Afrippa's when any of its accounts is.
-    const platform: Platform =
-      entry.platform ??
-      ((await tx.ledgerAccount.count({ where: { id: { in: entry.postings.map(p => p.accountId) }, platform: 'afrippa' } })) > 0 ? 'afrippa' : 'bitocard');
+    const platform: Platform = entry.platform ?? 'bitocard';
     const created = await tx.journalEntry.create({
       data: {
         platform,
