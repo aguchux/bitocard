@@ -41,14 +41,19 @@ Migration: `vpn_devices` (subscription, the supplier's key ID, name, platform, t
 
 ## The app
 
-- `apps/bitocard-vpn-windows` (`@bitocard/vpn-windows`): Tauri 2 with a small web UI (React, in BitoCard's navy and pink), and the Rust side driving the tunnel service. It reuses the pattern of `apps/udozo-pos-windows`: one window, links outside BitoCard opening in the browser, one copy at a time, and an MSIX build in GitHub Actions on `windows-latest`.
+- `apps/bitocard-vpn-windows` (`@bitocard/vpn-windows`): Tauri 2 with a small web UI (React, in BitoCard's navy and pink), and the Rust side driving the tunnel service. It reuses the pattern of `apps/udozo-pos-windows`: one window, links outside BitoCard opening in the browser, one copy at a time, and the installer built in GitHub Actions on `windows-latest`.
 - Sessions are kept in Windows Credential Manager, never in plain files. The app locks after a few minutes away, unlocked with Windows Hello, as the phone app does.
 - Updates: the API's `GET /v1/app/config?platform=windows&version=` (the phone app's update gate), with Settings > Integrations > Mobile app gaining the Windows minimum and latest versions and the download link.
-- Distribution: a signed installer from bitocard.com/vpn/windows, and later the Microsoft Store (which reviews VPN apps more strictly).
+- **Sold through the Microsoft Store** (the owner's decision, 29 November 2026). The listing is BitoCard VPN, from Golojan's Partner Center company account (the one Udozo POS uses).
+  - **Submitted as a Win32 app (an MSI installer), not an MSIX.** An MSIX cannot install the Wintun network driver, and running a Windows service from one needs restricted capabilities that Microsoft grants case by case. The Store hosts and installs MSI and EXE apps as they are, so the tunnel service and driver install normally, after one administrator prompt.
+  - The Store does **not** sign MSI or EXE submissions: the installer and everything in it must be signed with our own certificate, which must chain to a trusted authority. The Store's own updates then pull our newer signed MSI.
+  - The Store's policies for VPN apps apply: the listing says what the app does and what it does not do (no anonymity or "no logs" claims without evidence), a privacy policy link (legals.bitocard.com's privacy notice), and the company account, not a personal one.
+  - The app's own update gate stays, so a version that must be replaced (a security fix) is blocked until the Store installs the new one.
 
 ## Before it can ship
 
-- [ ] **A code-signing certificate** for the installer and the tunnel service (an EV or OV certificate, about US$250–500 a year). Without one, Windows SmartScreen warns on every download.
+- [ ] **A code-signing certificate** (OV or EV, in Golojan's name, about US$250–500 a year): the Store requires MSI and EXE submissions, and the tunnel service inside them, to be signed with our own. Bought by the owner.
+- [ ] **The Store listing:** the name reserved in Partner Center, screenshots, the age rating, the privacy policy link and the VPN policy answers.
 - [ ] **The supplier's written permission** to ship our own branded client on its network. Our VPN plan already lists written resale permission as a launch blocker; this should be covered in the same letter.
 - [ ] The VPN launch blockers in `docs/BITOCARD_VPN_IMPLEMENTATION_PLAN.md` (terms, privacy, logging answers, approved markets). The app makes no privacy, logging or speed claims until those are cleared.
 - [ ] The privacy notice's VPN section to cover the app: the device name kept, and that the app talks to BitoCard only.
@@ -57,5 +62,5 @@ Migration: `vpn_devices` (subscription, the supplier's key ID, name, platform, t
 
 1. **API:** `vpn_devices`, the five routes, the adapter's servers, WireGuard keys and configurations, and tests against a fake of the supplier.
 2. **The app:** sign in, the access screen, buying from the wallet, the server list, and Connect and Disconnect through the tunnel service, with the tray icon.
-3. **Packaging:** the installer and service, signing, the update gate, and the download page on bitocard.com.
+3. **Packaging:** the signed MSI with the tunnel service, the update gate, and the Store submission (with a bitocard.com page linking to the Store listing).
 4. **Pilot:** with internal accounts and a small supplier balance, on a few PCs, before any market is opened.
