@@ -9,6 +9,7 @@ import { RefreshWhile } from "@/components/store/order-status";
 import { CopyValue } from "@/components/store/vpn-access";
 import { cancelBankDeposit } from "@/lib/bank-deposits";
 import { currentCustomer, customerApi } from "@/lib/customer";
+import { ReceiptLink } from "@/components/store/receipt-link";
 
 export const metadata: Metadata = { title: "Bank deposit", robots: { index: false, follow: false } };
 
@@ -61,6 +62,7 @@ export default async function BankDepositPage({ params }: { params: Promise<{ id
 
       <div className="space-y-4 rounded-3xl bg-white p-5 ring-1 ring-slate-200/70">
         <p className="text-slate-700">{explain(deposit)}</p>
+        {deposit.status === "credited" ? <ReceiptLink kind="bank-deposits" id={deposit.id} label="Download payment receipt" /> : null}
         {deposit.status === "rejected" && deposit.decision_note ? <p className="font-semibold text-red-800">{deposit.decision_note}</p> : null}
         {waiting || deposit.status === "sent" ? (
           <>

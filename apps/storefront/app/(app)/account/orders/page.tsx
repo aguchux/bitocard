@@ -3,6 +3,8 @@ import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { formatFace, type StoreCheckout, type StoreList } from "@bitocard/api-client/storefront";
 import { StatusPill } from "@/components/store/order-status";
+import { ReceiptLink } from "@/components/store/receipt-link";
+import { orderHasReceipt, orderReceiptLabel } from "@/lib/receipts";
 import { query } from "@/lib/api";
 import { customerApi } from "@/lib/customer";
 
@@ -55,8 +57,8 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
       ) : (
         <ul className="grid gap-3 lg:grid-cols-2">
           {orders.map(order => (
-            <li key={order.id}>
-              <Link href={`/account/orders/${order.id}`} className="flex items-center gap-3 rounded-3xl bg-white p-4 ring-1 ring-slate-200/70 transition hover:shadow-md">
+            <li key={order.id} className="overflow-hidden rounded-3xl bg-white ring-1 ring-slate-200/70 transition hover:shadow-md">
+              <Link href={`/account/orders/${order.id}`} className="flex items-center gap-3 p-4">
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-bold">
                     {order.quantity > 1 ? `${order.quantity} × ` : ""}
@@ -73,6 +75,11 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                   <ChevronRight className="size-4 text-slate-400" aria-hidden="true" />
                 </span>
               </Link>
+              {orderHasReceipt(order.status) ? (
+                <div className="flex justify-end border-t border-slate-100 px-2 py-1">
+                  <ReceiptLink kind="orders" id={order.id} variant="compact" label={orderReceiptLabel(order.status)} />
+                </div>
+              ) : null}
             </li>
           ))}
         </ul>

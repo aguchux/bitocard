@@ -1,4 +1,5 @@
-import { Body, Controller, Delete, Get, Header, Headers, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, Headers, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query, Res, UseGuards } from '@nestjs/common';
+import type { Response } from 'express';
 import { ApiExcludeController } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { Equals, IsBoolean, IsEmail, IsIn, IsInt, IsOptional, IsString, IsUrl, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
@@ -17,6 +18,7 @@ import { SettingsService } from '../settings/settings.service.js';
 import { desktopNavFor, installPromptFor } from '../stores/stores.service.js';
 import { type CheckoutGroup, checkoutGroups, CheckoutService } from './checkout.service.js';
 import { StoreSellers } from './store-sellers.js';
+import { sendReceipt } from './receipt-file.js';
 import { ProductOnly } from '../products/product.js';
 import { channelOf } from '../promotions/channel.js';
 
@@ -499,6 +501,20 @@ export class CheckoutController {
   @Get('checkouts/:id')
   get(@CurrentCustomer() caller: CustomerCaller, @Param('id', ParseUUIDPipe) id: string) {
     return this.checkout.get(caller.customer, id);
+  }
+
+  /** The receipt for a paid order: a receipt once delivered, else a payment receipt (see `receipts.ts`). */
+  @UseGuards(CustomerGuard)
+  @Get('checkouts/:id/receipt')
+  receipt(@CurrentCustomer() caller: CustomerCaller, @Param('id', ParseUUIDPipe) id: string) {
+    return this.checkout.receipt(caller.customer, id);
+  }
+
+  /** The same receipt as a PDF to download. */
+  @UseGuards(CustomerGuard)
+  @Get('checkouts/:id/receipt.pdf')
+  async receiptPdf(@CurrentCustomer() caller: CustomerCaller, @Param('id', ParseUUIDPipe) id: string, @Res() res: Response) {
+    await sendReceipt(res, await this.checkout.receipt(caller.customer, id));
   }
 
   @UseGuards(CustomerGuard)

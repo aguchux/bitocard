@@ -3,6 +3,7 @@ import { formatFace, type StoreWalletTopUp } from "@bitocard/api-client/storefro
 import { cancelErrorText } from "@/lib/cancel-payment";
 import { customerApi } from "@/lib/customer";
 import { cancelTopUp, simulateTopUp } from "@/lib/wallet";
+import { ReceiptLink } from "@/components/store/receipt-link";
 
 /** Gives up on a payment page: the top-up is closed and its notice goes. */
 function CancelPayment({ id, back }: { id: string; back: string }) {
@@ -29,9 +30,10 @@ export async function TopUpStatus({ id, back, cancelError }: { id: string; back:
   const money = formatFace(topUp.amount, topUp.currency);
   if (topUp.status === "succeeded") {
     return (
-      <p className="rounded-2xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800" role="status">
-        {money} has been added to your wallet.
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-emerald-50 px-4 py-2 text-sm font-semibold text-emerald-800" role="status">
+        <span className="py-1">{money} has been added to your wallet.</span>
+        <ReceiptLink kind="top-ups" id={topUp.id} variant="compact" label="Download receipt" />
+      </div>
     );
   }
   if (topUp.status === "failed") {

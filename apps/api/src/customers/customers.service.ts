@@ -115,6 +115,13 @@ export class CustomersService {
     return { customer: session.customer, sessionId: session.id, mfaVerifiedAt: session.mfaVerifiedAt, mfaReconfirmedAt: session.mfaReconfirmedAt };
   }
 
+  /** The customer of a live session found by its ID (a signed link naming it), with the same checks as `resolve`. */
+  async bySession(sessionId: string): Promise<CustomerWithStore | null> {
+    const session = await this.prisma.customerSession.findUnique({ where: { id: sessionId }, include: { customer: { include: { store: { include: { reseller: { select: { house: true } } } }, market: true } } } });
+    if (!session || session.revokedAt || session.expiresAt <= new Date() || session.customer.status !== 'active' || session.customer.deletedAt) return null;
+    return session.customer;
+  }
+
   /** Stores sharing the house store's accounts, by subdomain, briefly (Udozo: asked on every signed-in request to one). */
   private readonly sharedStores = new Map<string, { store: CustomerWithStore['store'] | null; until: number }>();
 

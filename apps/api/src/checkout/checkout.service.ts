@@ -23,6 +23,7 @@ import { paymentRef, PaymentsService } from '../payments/payments.service.js';
 import { ProviderError } from '../payments/provider-error.js';
 import { CustomerWalletsService, walletMethod } from './customer-wallets.js';
 import { HouseService } from './house.service.js';
+import { type CustomerReceipt, paymentReceiptNumber, sellerOfRecord } from './receipts.js';
 import { type HouseAwareStore, type PaymentOption, StoreSellers } from './store-sellers.js';
 import { templateSells } from '../stores/templates.js';
 
@@ -574,6 +575,65 @@ export class CheckoutService implements OnModuleInit {
       checkout = (await this.load({ id }))!;
     }
     return this.present(checkout, true);
+  }
+
+  /**
+   * The customer's receipt for a paid checkout: a receipt once the order is delivered (its receipt number), else a
+   * payment receipt (paid and on its way, or refunded). Unpaid checkouts have none.
+   */
+  async receipt(customer: CustomerWithStore, id: string): Promise<CustomerReceipt> {
+    const checkout = await this.load({ id });
+    if (!checkout || checkout.customerId !== customer.id) throw notFound();
+    if (checkout.status === 'awaiting_payment' || checkout.status === 'failed') {
+      throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'receipt_unavailable', 'A receipt is issued once the order is paid.');
+    }
+    const [store, reseller] = await Promise.all([
+      this.prisma.store.findUniqueOrThrow({ where: { id: checkout.storeId }, select: { name: true } }),
+      this.prisma.reseller.findUniqueOrThrow({ where: { id: checkout.resellerId }, select: { country: true } }),
+    ]);
+    const order = checkout.order;
+    const delivered = order?.status === 'completed' && order.receiptNumber !== null && checkout.status === 'completed';
+    const presented = this.present(checkout);
+    const paidAt = (checkout.payment?.completedAt ?? checkout.createdAt).toISOString();
+    const quantity = checkout.quote.quantity;
+    const amount = Number(checkout.amountMinor);
+    const tax = checkout.quote.taxName ? { name: checkout.quote.taxName, amount: Number(checkout.quote.taxMinor) } : null;
+    const recipient = checkout.quote.recipient as Record<string, unknown> | null;
+    const to = recipient ? [recipient.phone, recipient.account, recipient.meter, recipient.smartcard, recipient.email].find(value => typeof value === 'string' && value) : null;
+    const refunded = checkout.status === 'refunded' || checkout.status === 'refund_pending';
+    return {
+      object: 'customer_receipt',
+      kind: delivered ? 'receipt' : 'payment_receipt',
+      number: delivered ? receiptNumber(order!.receiptNumber)! : paymentReceiptNumber('PAY', checkout.id),
+      issued_at: (delivered ? (order!.completedAt ?? order!.updatedAt) : checkout.refundedAt ?? checkout.payment?.completedAt ?? checkout.createdAt).toISOString(),
+      mode: checkout.mode,
+      status: checkout.status === 'completed' ? 'delivered' : checkout.status === 'paid' ? 'paid' : checkout.status === 'refund_pending' ? 'refund_pending' : 'refunded',
+      seller: sellerOfRecord(reseller.country, order?.source === 'own' ? { store: store.name } : null),
+      sold_through: store.name,
+      customer: { name: customer.name, email: customer.email },
+      items: [
+        {
+          description: checkout.quote.product.name,
+          detail: typeof to === 'string' ? `For ${to}` : null,
+          quantity,
+          unit_price: Math.round(amount / quantity),
+          amount,
+        },
+      ],
+      currency: checkout.currency,
+      subtotal: amount - (tax?.amount ?? 0),
+      tax,
+      total: amount,
+      paid: {
+        method: presented.method.label,
+        amount: presented.charged?.amount ?? amount,
+        currency: presented.charged?.currency ?? checkout.currency,
+        reference: checkout.payment?.reference ?? paymentReceiptNumber('W', checkout.id),
+        paid_at: paidAt,
+      },
+      refund: refunded ? { amount: presented.charged?.amount ?? amount, currency: presented.charged?.currency ?? checkout.currency, refunded_at: checkout.refundedAt?.toISOString() ?? null } : null,
+      for: { type: 'order', id: checkout.id },
+    };
   }
 
   /** A verified-purchase rating: only the customer who received a live, completed gift-card order can leave one. */

@@ -1,7 +1,8 @@
 import { InvoicesService } from '../billing/invoices.service.js';
 import { ResellerIntegrationsService } from '../reseller-integrations/reseller-integrations.service.js';
 import { randomUUID } from 'node:crypto';
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Injectable, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Injectable, Param, ParseUUIDPipe, Post, Query, Res, UseGuards } from '@nestjs/common';
+import type { Response } from 'express';
 import { ApiExcludeController } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUrl, Matches, Max, Min } from 'class-validator';
@@ -22,6 +23,8 @@ import { isPaymentGateway, paymentGateways } from '../payments/payment-providers
 import { PaymentsService, testModeOnly } from '../payments/payments.service.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { StoreSellers } from './store-sellers.js';
+import { sendReceipt } from './receipt-file.js';
+import { type CustomerReceipt, paymentReceiptNumber, walletReceipt } from './receipts.js';
 
 const notFound = (what: string) => new ApiError(HttpStatus.NOT_FOUND, 'not_found_error', 'resource_missing', `No such ${what}.`);
 
@@ -281,6 +284,29 @@ export class CustomerWalletsService {
     return presentCustomerTopUp(payment);
   }
 
+  /** The payment receipt for a top-up or transfer that reached the wallet. */
+  async topUpReceipt(customer: CustomerWithStore, id: string): Promise<CustomerReceipt> {
+    const payment = await this.prisma.payment.findFirst({ where: { id, customerId: customer.id, purpose: { in: ['customer_top_up', 'reserved_account_deposit'] } }, include: { reseller: { select: { country: true } } } });
+    if (!payment) throw notFound('top-up');
+    if (payment.status !== 'succeeded') throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'receipt_unavailable', 'A receipt is issued once the money reaches your wallet.');
+    const presented = presentCustomerTopUp(payment);
+    return walletReceipt({
+      type: 'top_up',
+      id: payment.id,
+      number: paymentReceiptNumber('TU', payment.id),
+      mode: payment.mode,
+      country: payment.reseller.country,
+      store: customer.store.name,
+      customer: { name: customer.name, email: customer.email },
+      currency: payment.currency,
+      amount: Number(payment.amountMinor),
+      method: payment.purpose === 'reserved_account_deposit' ? 'Bank transfer' : presented.method.label,
+      charged: presented.charged,
+      reference: payment.reference,
+      paidAt: payment.completedAt ?? payment.createdAt,
+    });
+  }
+
   /** The customer gave up on the payment page: closed as cancelled (credited instead if it was paid after all). */
   async cancelTopUp(customer: CustomerWithStore, id: string) {
     const payment = await this.prisma.payment.findFirst({ where: { id, customerId: customer.id, purpose: 'customer_top_up' } });
@@ -450,7 +476,7 @@ export class CustomerWalletsService {
     return {
       object: 'list' as const,
       data: postings.slice(0, limit).map(posting => {
-        const meta = (posting.entry.metadata ?? {}) as { checkout_id?: string; payment_id?: string };
+        const meta = (posting.entry.metadata ?? {}) as { checkout_id?: string; payment_id?: string; bank_deposit_id?: string };
         return {
           object: 'wallet_transaction' as const,
           id: posting.id,
@@ -461,6 +487,8 @@ export class CustomerWalletsService {
           currency: posting.account.currency,
           checkout_id: meta.checkout_id ?? null,
           top_up_id: meta.payment_id && !meta.checkout_id ? meta.payment_id : null,
+          /** A credited bank deposit (its receipt and page). */
+          bank_deposit_id: meta.bank_deposit_id ?? null,
           created_at: posting.entry.createdAt.toISOString(),
         };
       }),
@@ -605,6 +633,16 @@ export class CustomerWalletController {
   @Get('top-ups/:id')
   getTopUp(@CurrentCustomer() caller: CustomerCaller, @Param('id', ParseUUIDPipe) id: string) {
     return this.wallets.getTopUp(caller.customer, id);
+  }
+
+  @Get('top-ups/:id/receipt')
+  topUpReceipt(@CurrentCustomer() caller: CustomerCaller, @Param('id', ParseUUIDPipe) id: string) {
+    return this.wallets.topUpReceipt(caller.customer, id);
+  }
+
+  @Get('top-ups/:id/receipt.pdf')
+  async topUpReceiptPdf(@CurrentCustomer() caller: CustomerCaller, @Param('id', ParseUUIDPipe) id: string, @Res() res: Response) {
+    await sendReceipt(res, await this.wallets.topUpReceipt(caller.customer, id));
   }
 
   @Post('top-ups/:id/cancel')

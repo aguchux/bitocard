@@ -11,6 +11,7 @@ import { api } from '@/lib/api';
 import { formatMoney } from '@/lib/money';
 import { activityLabel, isBonus } from '@/lib/referrals';
 import type { Page as List, Wallet, WalletCurrencyOption, WalletTransaction } from '@/lib/types';
+import { openReceipt } from '@/lib/receipts';
 
 /**
  * The wallet: a tab per wallet (the country's currency, US dollars, any added), its balance, Add funds, Move money
@@ -116,10 +117,23 @@ export default function WalletTab() {
                   {new Date(row.created_at).toLocaleString()}
                 </T>
               </View>
-              <T style={{ fontFamily: inter.bold }} color={row.amount > 0 ? theme.good : theme.text}>
-                {row.amount > 0 ? '+' : ''}
-                {formatMoney(row.amount, row.currency)}
-              </T>
+              <View style={{ alignItems: 'flex-end', gap: 2 }}>
+                <T style={{ fontFamily: inter.bold }} color={row.amount > 0 ? theme.good : theme.text}>
+                  {row.amount > 0 ? '+' : ''}
+                  {formatMoney(row.amount, row.currency)}
+                </T>
+                {row.top_up_id || row.bank_deposit_id ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Download payment receipt"
+                    hitSlop={8}
+                    onPress={() => void openReceipt(row.top_up_id ? 'top-ups' : 'bank-deposits', (row.top_up_id ?? row.bank_deposit_id)!).catch(() => undefined)}>
+                    <T kind="small" color={theme.pinkText}>
+                      Receipt
+                    </T>
+                  </Pressable>
+                ) : null}
+              </View>
             </Pressable>
           ))}
         </Card>

@@ -50,6 +50,8 @@ export type WalletTransaction = {
   currency: string;
   checkout_id: string | null;
   top_up_id: string | null;
+  /** A credited bank deposit, for its receipt. */
+  bank_deposit_id?: string | null;
   created_at: string;
 };
 

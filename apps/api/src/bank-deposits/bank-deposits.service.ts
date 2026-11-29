@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service.js';
 import { CustomerWalletsService } from '../checkout/customer-wallets.js';
+import { type CustomerReceipt, walletReceipt } from '../checkout/receipts.js';
 import { ApiError } from '../common/errors/api-error.js';
 import type { CustomerWithStore } from '../customers/customers.service.js';
 import { PrismaService } from '../database/prisma.service.js';
@@ -141,6 +142,29 @@ export class BankDepositsService {
   async get(customer: CustomerWithStore, id: string) {
     await this.expireDue({ customerId: customer.id });
     return this.present(await this.own(customer, id));
+  }
+
+  /** The payment receipt for a deposit finance credited: what arrived, never what was announced. */
+  async receipt(customer: CustomerWithStore, id: string): Promise<CustomerReceipt> {
+    const row = await this.own(customer, id);
+    if (row.status !== 'credited' || row.creditedAmountMinor === null) {
+      throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'receipt_unavailable', 'A receipt is issued once the deposit is added to your wallet.');
+    }
+    return walletReceipt({
+      type: 'bank_deposit',
+      id: row.id,
+      number: depositNumber(row.number),
+      mode: row.mode,
+      country: row.country,
+      store: customer.store.name,
+      customer: { name: customer.name, email: customer.email },
+      currency: row.currency,
+      amount: Number(row.creditedAmountMinor),
+      method: `${row.method === 'cash' ? 'Cash deposit' : 'Bank transfer'} to ${row.bankName}`,
+      charged: null,
+      reference: row.externalReference ?? row.reference,
+      paidAt: row.decidedAt ?? row.updatedAt,
+    });
   }
 
   /** "I've sent it": finance is told to check the bank. Only while it waits for payment and before it expires. */

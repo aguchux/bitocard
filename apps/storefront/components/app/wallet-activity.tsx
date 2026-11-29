@@ -3,11 +3,12 @@ import type { ReactNode } from "react";
 import { ArrowDownLeft, ArrowUpRight, ChevronRight, Gift } from "lucide-react";
 import { formatFace, type StoreWalletTransaction } from "@bitocard/api-client/storefront";
 import { activityLabel, bonusLabels } from "@/lib/activity";
+import { ReceiptLink } from "@/components/store/receipt-link";
 
 const date = (iso: string) => new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short" }).format(new Date(iso));
 
 /** One line of activity: in (green, arrow in) or out, what it was (a link where it has a page), when, and the amount. */
-function ActivityRow({ credit, label, href, at, amount, bonus = false }: { credit: boolean; label: string; href: string | null; at: string; amount: string; bonus?: boolean }) {
+function ActivityRow({ credit, label, href, at, amount, bonus = false, receipt = null }: { credit: boolean; label: string; href: string | null; at: string; amount: string; bonus?: boolean; receipt?: ReactNode }) {
   return (
     <li className="flex items-center gap-3 py-3">
       <span className={`grid size-10 shrink-0 place-items-center rounded-xl ${credit ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>
@@ -28,6 +29,7 @@ function ActivityRow({ credit, label, href, at, amount, bonus = false }: { credi
         {credit ? "+" : "−"}
         {amount}
       </span>
+      {receipt}
     </li>
   );
 }
@@ -45,6 +47,9 @@ export function MoneyActivityList({ items }: { items: StoreWalletTransaction[] }
           href={item.checkout_id ? `/account/orders/${item.checkout_id}` : null}
           at={item.created_at}
           amount={formatFace(Math.abs(item.amount), item.currency)}
+          receipt={
+            item.top_up_id ? <ReceiptLink kind="top-ups" id={item.top_up_id} variant="compact" label="Receipt" /> : item.bank_deposit_id ? <ReceiptLink kind="bank-deposits" id={item.bank_deposit_id} variant="compact" label="Receipt" /> : null
+          }
         />
       ))}
     </ul>

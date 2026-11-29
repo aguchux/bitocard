@@ -1,4 +1,12 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Module, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Module, Param, ParseUUIDPipe, Patch, Post, Query, Res, UseGuards } from '@nestjs/common';
+import type { Response } from 'express';
+import { sendReceipt } from '../checkout/receipt-file.js';
+import { readReceiptLinkToken, type ReceiptLinkKind, receiptKinds, receiptLinkToken } from '../checkout/receipt-links.js';
+import { CheckoutService } from '../checkout/checkout.service.js';
+import { CustomerWalletsService } from '../checkout/customer-wallets.js';
+import { CustomersService, type CustomerWithStore } from '../customers/customers.service.js';
+import { IntegrationsService } from '../integrations/integrations.service.js';
+import { ApiError } from '../common/errors/api-error.js';
 import { ApiExcludeController } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min } from 'class-validator';
@@ -113,6 +121,16 @@ export class CustomerBankDepositsController {
     return this.deposits.get(caller.customer, id);
   }
 
+  @Get(':id/receipt')
+  receipt(@CurrentCustomer() caller: CustomerCaller, @Param('id', ParseUUIDPipe) id: string) {
+    return this.deposits.receipt(caller.customer, id);
+  }
+
+  @Get(':id/receipt.pdf')
+  async receiptPdf(@CurrentCustomer() caller: CustomerCaller, @Param('id', ParseUUIDPipe) id: string, @Res() res: Response) {
+    await sendReceipt(res, await this.deposits.receipt(caller.customer, id));
+  }
+
   @Post(':id/sent')
   @UseGuards(TransactionPinGuard)
   @HttpCode(HttpStatus.OK)
@@ -191,9 +209,61 @@ export class AdminBankDepositsController {
   }
 }
 
+class ReceiptLinkDto {
+  @IsIn(receiptKinds) kind!: ReceiptLinkKind;
+  @IsUUID() id!: string;
+}
+
+/**
+ * Receipts the BitoCard app opens in the phone's browser (which cannot send the session header): the app asks for a
+ * five-minute signed link, then opens it. Orders, top-ups and bank deposits alike.
+ */
+@ApiExcludeController()
+@ProductOnly('bitocard')
+@Public()
+@Controller('store/receipts')
+export class ReceiptLinksController {
+  constructor(
+    private readonly deposits: BankDepositsService,
+    private readonly checkout: CheckoutService,
+    private readonly wallets: CustomerWalletsService,
+    private readonly customers: CustomersService,
+    private readonly integrations: IntegrationsService,
+  ) {}
+
+  private key() {
+    const key = this.integrations.env.ENCRYPTION_KEY;
+    if (!key) throw new ApiError(HttpStatus.SERVICE_UNAVAILABLE, 'api_error', 'encryption_not_configured', 'Receipts cannot be opened from the app yet. Try again later.');
+    return key;
+  }
+
+  private receipt(customer: CustomerWithStore, kind: ReceiptLinkKind, id: string) {
+    if (kind === 'orders') return this.checkout.receipt(customer, id);
+    if (kind === 'top-ups') return this.wallets.topUpReceipt(customer, id);
+    return this.deposits.receipt(customer, id);
+  }
+
+  @UseGuards(CustomerGuard)
+  @Post('links')
+  @HttpCode(HttpStatus.OK)
+  async link(@CurrentCustomer() caller: CustomerCaller, @Body() body: ReceiptLinkDto) {
+    await this.receipt(caller.customer, body.kind, body.id);
+    const { token, expires_at } = receiptLinkToken(this.key(), { kind: body.kind, id: body.id, sessionId: caller.sessionId });
+    return { object: 'receipt_link' as const, path: `/v1/store/receipts/${token}`, expires_at };
+  }
+
+  @Get(':token')
+  async open(@Param('token') token: string, @Res() res: Response) {
+    const claim = readReceiptLinkToken(this.key(), token);
+    const customer = claim ? await this.customers.bySession(claim.sessionId) : null;
+    if (!claim || !customer) throw new ApiError(HttpStatus.NOT_FOUND, 'not_found_error', 'resource_missing', 'This receipt link has expired. Open the receipt again from the app.');
+    await sendReceipt(res, await this.receipt(customer, claim.kind, claim.id));
+  }
+}
+
 @Module({
   imports: [CheckoutModule, SettingsModule],
-  controllers: [CustomerBankDepositsController, AdminBankDepositsController],
+  controllers: [CustomerBankDepositsController, AdminBankDepositsController, ReceiptLinksController],
   providers: [BankDepositsService],
   exports: [BankDepositsService],
 })

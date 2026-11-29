@@ -10,7 +10,8 @@ import { canDispute } from '@/lib/disputes';
 import { Button, Card, Line, Notice, Page, T, useTheme } from '@/components/ui';
 import { api, ApiError } from '@/lib/api';
 import { formatMoney } from '@/lib/money';
-import { inProgress, recipientOf, statusOf, stepsOf } from '@/lib/orders';
+import { inProgress, receiptLabel, recipientOf, statusOf, stepsOf } from '@/lib/orders';
+import { openReceipt } from '@/lib/receipts';
 import type { CheckoutWithCodes } from '@/lib/types';
 
 /** One order: its status and timeline (asked again every 4 seconds while it moves), what was paid and for what. */
@@ -22,6 +23,7 @@ export default function OrderScreen() {
     queryFn: () => api<CheckoutWithCodes>(`/v1/store/checkouts/${id}`),
     refetchInterval: query => (query.state.data && inProgress(query.state.data.status) ? 4000 : false),
   });
+  const receipt = useMutation({ mutationFn: () => openReceipt('orders', id) });
   const simulate = useMutation({
     mutationFn: (outcome: 'succeeded' | 'failed') => api<CheckoutWithCodes>(`/v1/store/checkouts/${id}/simulate`, { body: { outcome } }),
     onSuccess: () => void order.refetch(),
@@ -87,6 +89,8 @@ export default function OrderScreen() {
         <Line label="Ordered" value={new Date(checkout.created_at).toLocaleString()} />
       </Card>
 
+      {receiptLabel(checkout.status) ? <Button kind="secondary" label={receiptLabel(checkout.status)!} onPress={() => receipt.mutate()} busy={receipt.isPending} /> : null}
+      {receipt.isError ? <Notice tone="bad">{receipt.error instanceof ApiError ? receipt.error.message : 'Your receipt could not be opened. Check your connection.'}</Notice> : null}
       {checkout.failure_reason ? <Notice tone="bad">{checkout.failure_reason}</Notice> : null}
       {checkout.status === 'refunded' ? <Notice tone="good">Your money is back where it came from.</Notice> : null}
       {checkout.checkout_url ? <Button label="Open the payment page" onPress={() => void WebBrowser.openBrowserAsync(checkout.checkout_url!).finally(() => void order.refetch())} /> : null}

@@ -26,3 +26,10 @@ test('the recipient is the number, else the account or email', () => {
   assert.equal(recipientOf({ recipient: { email: 'a@b.co' } }), 'a@b.co');
   assert.equal(recipientOf({ recipient: null }), null);
 });
+
+test('a receipt is offered once paid: a receipt when delivered, a payment receipt otherwise, none unpaid', async () => {
+  const { receiptLabel } = await import('../src/lib/orders.ts');
+  assert.equal(receiptLabel('completed'), 'Download receipt');
+  for (const status of ['paid', 'refund_pending', 'refunded']) assert.equal(receiptLabel(status), 'Download payment receipt');
+  for (const status of ['awaiting_payment', 'failed']) assert.equal(receiptLabel(status), null);
+});

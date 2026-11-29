@@ -43,3 +43,13 @@ export function stepsOf(checkout: Pick<Checkout, 'status' | 'method'>): Step[] {
 
 /** Who or what an order was for: the number topped up, else the email codes went to. */
 export const recipientOf = (checkout: Pick<Checkout, 'recipient'>) => checkout.recipient?.phone ?? checkout.recipient?.account_number ?? checkout.recipient?.email ?? null;
+
+/**
+ * The receipt an order offers, by its status: a receipt once delivered, a payment receipt while paid and on its way or
+ * after a refund, none before it is paid (or when it was never paid).
+ */
+export function receiptLabel(status: string): string | null {
+  if (status === 'completed') return 'Download receipt';
+  if (status === 'paid' || status === 'refund_pending' || status === 'refunded') return 'Download payment receipt';
+  return null;
+}

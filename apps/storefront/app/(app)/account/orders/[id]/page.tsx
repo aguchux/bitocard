@@ -9,6 +9,8 @@ import { currentCustomer, customerApi } from "@/lib/customer";
 import { cancelCheckout, rateGiftCard, simulateCheckout } from "@/lib/account-actions";
 import { cancelErrorText } from "@/lib/cancel-payment";
 import { canDispute } from "@/lib/disputes";
+import { orderHasReceipt, orderReceiptLabel } from "@/lib/receipts";
+import { ReceiptLink } from "@/components/store/receipt-link";
 
 export const metadata: Metadata = { title: "Your order", robots: { index: false, follow: false } };
 
@@ -51,6 +53,11 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
         </div>
         <StatusPill status={order.status} />
       </div>
+      {orderHasReceipt(order.status) ? (
+        <div className="-mt-2 flex flex-wrap gap-3">
+          <ReceiptLink kind="orders" id={order.id} label={orderReceiptLabel(order.status)} />
+        </div>
+      ) : null}
 
       {order.mode === "test" ? (
         <p className="rounded-2xl bg-amber-50 p-4 text-sm text-amber-900">This is a test order: no money moves and the codes are not real.</p>
