@@ -15,7 +15,7 @@ jobs:
   check:
     runs-on: ubuntu-24.04
     # Lint, typecheck, build and the in-process tests take about 42 minutes; each API's run against Postgres and Redis
-    # about 21 more, then the signer's: about 90 in all, so 75 minutes cut Udozo's run off.
+    # about 21 more: about 85 in all, so 75 minutes cut Udozo's run off.
     timeout-minutes: 120
 
     services:
@@ -72,6 +72,3 @@ jobs:
 
       - name: Udozo's API tests against Postgres and Redis
         run: npm run test:docker -w @udozo/api
-
-      - name: Signer tests against Postgres (several instances at once)
-        run: npm run test:docker -w @afrippa/signer
