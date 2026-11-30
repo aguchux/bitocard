@@ -60,3 +60,29 @@ export function topUpBonusText(offer: NonNullable<Promotions["top_up"]>) {
   const cap = offer.max_usd ? `, up to ${usd(offer.max_usd)} a top-up` : "";
   return `Get ${offer.percent}% extra on top-ups${until}${cap}.`;
 }
+
+/**
+ * An Android phone (not a desktop asking for the mobile site, and not a crawler): referral links show these visitors the
+ * Get the app page. Phones with the app installed never get here, as Android opens `/r/<code>` in the app itself.
+ */
+export function isAndroidPhone(userAgent: string | null | undefined) {
+  const agent = userAgent ?? "";
+  return /\bAndroid\b/i.test(agent) && !/bot|crawler|spider|facebookexternalhit|whatsapp/i.test(agent);
+}
+
+/**
+ * The app's Play listing carrying the referral code as Play's install referrer (`ref=<code>`, encoded once more as the
+ * `referrer` parameter), which the app reads on its first launch so the invitation still counts after installing.
+ */
+export function playInstallUrl(appPackage: string, code: string) {
+  const url = new URL("https://play.google.com/store/apps/details");
+  url.searchParams.set("id", appPackage);
+  url.searchParams.set("referrer", `ref=${code}`);
+  return url.href;
+}
+
+/** The app's Android package (`BITOCARD_ANDROID_PACKAGE`, as for the app links), or null until it is set. */
+export function androidPackage(env: Record<string, string | undefined> = process.env) {
+  const value = env.BITOCARD_ANDROID_PACKAGE?.trim() ?? "";
+  return /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/i.test(value) ? value : null;
+}

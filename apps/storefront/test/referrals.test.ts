@@ -51,10 +51,11 @@ beforeEach(() => {
   });
 });
 
-const open = async (code: string) => {
+const open = async (code: string, userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0") => {
   const { GET } = await import("@/app/r/[code]/route");
-  return GET(new NextRequest(`https://0.0.0.0:3000/r/${code}`), { params: Promise.resolve({ code }) });
+  return GET(new NextRequest(`https://0.0.0.0:3000/r/${code}`, { headers: { "user-agent": userAgent } }), { params: Promise.resolve({ code }) });
 };
+const androidPhone = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/130.0 Mobile Safari/537.36";
 
 describe("referral links", () => {
   test("a link keeps the code for 30 days on this site only and opens sign-up with it on bitocard.com (never the container's own address), counting the visit", async () => {
@@ -80,6 +81,35 @@ describe("referral links", () => {
     const res = await open("ABCD2345");
     expect(res.headers.get("location")).toBe("https://bitocard.com/");
     expect(fetchCalls).toEqual([]);
+  });
+});
+
+describe("referral links on Android phones", () => {
+  test("with the app on Play, an Android phone gets the Get the app page with the code, still kept and counted", async () => {
+    vi.stubEnv("BITOCARD_ANDROID_PACKAGE", "com.golojan.bitocard.android");
+    const res = await open("abcd2345", androidPhone);
+    expect(res.headers.get("location")).toBe("https://bitocard.com/get-app?ref=ABCD2345");
+    expect(res.headers.get("set-cookie") ?? "").toMatch(/^bc_ref=ABCD2345;/);
+    expect(fetchCalls.some(url => url.endsWith("/v1/store/promotions/referral-visits"))).toBe(true);
+    // Computers, iPhones and crawlers still go straight to sign-up.
+    expect((await open("abcd2345")).headers.get("location")).toBe("https://bitocard.com/signup?ref=ABCD2345");
+    expect((await open("abcd2345", "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148")).headers.get("location")).toBe("https://bitocard.com/signup?ref=ABCD2345");
+    expect((await open("abcd2345", "WhatsApp/2.24 Android")).headers.get("location")).toBe("https://bitocard.com/signup?ref=ABCD2345");
+    vi.unstubAllEnvs();
+  });
+
+  test("until the app's package is set, Android phones go to sign-up too", async () => {
+    vi.stubEnv("BITOCARD_ANDROID_PACKAGE", "");
+    expect((await open("abcd2345", androidPhone)).headers.get("location")).toBe("https://bitocard.com/signup?ref=ABCD2345");
+    vi.unstubAllEnvs();
+  });
+
+  test("Get the app opens Play with the code as its install referrer", async () => {
+    const { playInstallUrl, androidPackage } = await import("@/lib/referral-links");
+    expect(playInstallUrl("com.golojan.bitocard.android", "ABCD2345")).toBe("https://play.google.com/store/apps/details?id=com.golojan.bitocard.android&referrer=ref%3DABCD2345");
+    expect(androidPackage({ BITOCARD_ANDROID_PACKAGE: " com.golojan.bitocard.android " })).toBe("com.golojan.bitocard.android");
+    expect(androidPackage({ BITOCARD_ANDROID_PACKAGE: "not a package" })).toBeNull();
+    expect(androidPackage({})).toBeNull();
   });
 });
 

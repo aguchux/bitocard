@@ -11,6 +11,7 @@ import { AppLock } from '@/components/app-lock';
 import { inter, useTheme } from '@/components/ui';
 import { UpdateGate } from '@/components/update-gate';
 import { AccountProvider } from '@/lib/account';
+import { takeInstallReferral } from '@/lib/install-referrer';
 import { applyTheme, savedTheme } from '@/lib/preferences';
 
 SplashScreen.preventAutoHideAsync();
@@ -37,6 +38,11 @@ export default function RootLayout() {
   useEffect(() => {
     if (ready) SplashScreen.hideAsync();
   }, [ready]);
+
+  // An install from an invitation (Play's install referrer): its code waits for sign-up.
+  useEffect(() => {
+    void takeInstallReferral();
+  }, []);
 
   if (!ready) return null;
   return (

@@ -64,3 +64,17 @@ export function topUpBonusText(offer: Promotions['top_up'], formatUsd: (cents: n
   const until = offer.ends_at ? ` until ${new Date(offer.ends_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}` : '';
   return `Get ${offer.percent}% extra on every top-up${cap}${until}. The bonus is added to your wallet to spend in the store.`;
 }
+
+/**
+ * The referral code in Play's install referrer, or null. bitocard.com's `/r/<code>` page sends Android visitors to Play
+ * with `referrer=ref%3D<code>`, and Play hands that string (`ref=<code>`, beside Play's own `utm_*` for other installs)
+ * to the app once it is installed, so the invitation counts even though they installed before opening the link.
+ */
+export function referralFromInstall(referrer: string | null | undefined): string | null {
+  if (!referrer) return null;
+  try {
+    return cleanReferralCode(new URLSearchParams(referrer).get('ref'));
+  } catch {
+    return null;
+  }
+}
