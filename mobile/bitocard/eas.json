@@ -28,6 +28,13 @@
         "track": "internal",
         "releaseStatus": "draft"
       }
+    },
+    "release": {
+      "android": {
+        "serviceAccountKeyPath": "./google-service-account.json",
+        "track": "production",
+        "releaseStatus": "draft"
+      }
     }
   }
 }
