@@ -18,6 +18,8 @@ const customer = { object: "customer", id: "c1", email: "ada@example.com", name:
 
 beforeEach(() => {
   vi.stubEnv("API_URL", "https://api.test");
+  // Redirects go to the site's own address, never the request's: behind the cluster's proxy that is the container's (0.0.0.0:3000).
+  vi.stubEnv("UDOZO_URL", "https://udozo.com");
   setRequest({ host: "udozo.com" });
   calls = [];
   reply = () => new Response(null, { status: 204 });
@@ -27,7 +29,7 @@ beforeEach(() => {
   });
 });
 
-const open = (code: string) => GET(new NextRequest(`https://udozo.com/i/${code}`), { params: Promise.resolve({ code }) });
+const open = (code: string) => GET(new NextRequest(`https://0.0.0.0:3000/i/${code}`), { params: Promise.resolve({ code }) });
 
 describe("an invite link", () => {
   test("tells the API it was opened, then opens sign-up with the code, uncached", async () => {

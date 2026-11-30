@@ -53,11 +53,11 @@ beforeEach(() => {
 
 const open = async (code: string) => {
   const { GET } = await import("@/app/r/[code]/route");
-  return GET(new NextRequest(`https://bitocard.com/r/${code}`), { params: Promise.resolve({ code }) });
+  return GET(new NextRequest(`https://0.0.0.0:3000/r/${code}`), { params: Promise.resolve({ code }) });
 };
 
 describe("referral links", () => {
-  test("a link keeps the code for 30 days on this site only and opens sign-up with it, counting the visit", async () => {
+  test("a link keeps the code for 30 days on this site only and opens sign-up with it on bitocard.com (never the container's own address), counting the visit", async () => {
     const res = await open("abcd2345");
     expect(res.status).toBe(307);
     expect(res.headers.get("location")).toBe("https://bitocard.com/signup?ref=ABCD2345");

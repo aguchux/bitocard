@@ -1,4 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server";
+import { siteOrigin } from "@/lib/site";
 import { markets } from "@/lib/api";
 import { marketCookie, marketCookieMaxAge } from "@/lib/market-choice";
 
@@ -11,7 +12,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const choice = (await params).choice.toLowerCase();
   const open = choice === "all" ? null : (await markets()).data.find(market => market.country.toLowerCase() === choice);
   const remember = choice === "all" ? "all" : open ? open.country : null;
-  const response = NextResponse.redirect(new URL(open ? `/${open.country.toLowerCase()}` : "/", request.url), 303);
+  const response = NextResponse.redirect(new URL(open ? `/${open.country.toLowerCase()}` : "/", siteOrigin()), 303);
   response.headers.set("Cache-Control", "no-store");
   if (remember) {
     response.cookies.set(marketCookie, remember, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: marketCookieMaxAge });

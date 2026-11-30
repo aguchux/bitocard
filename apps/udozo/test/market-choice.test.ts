@@ -4,7 +4,7 @@ import { request, setRequest } from "./request";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NextRequest } from "next/server";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const open = [
   { object: "classified_market", country: "GH", name: "Ghana", currency: "GHS", listings: 0, safe_pay: false, install_prompt: false },
@@ -47,7 +47,11 @@ const { GET } = await import("@/app/market/[choice]/route");
 const { default: GlobalHome } = await import("@/app/(global)/page");
 const { CountryMenu } = await import("@/components/country-menu");
 
-const choose = (choice: string) => GET(new NextRequest(`https://udozo.com/market/${choice}`), { params: Promise.resolve({ choice }) });
+// Redirects go to the site's own address, never the request's: behind the cluster's proxy that is the container's (0.0.0.0:3000).
+beforeEach(() => {
+  vi.stubEnv("UDOZO_URL", "https://udozo.com");
+});
+const choose = (choice: string) => GET(new NextRequest(`https://0.0.0.0:3000/market/${choice}`), { params: Promise.resolve({ choice }) });
 
 describe("the remembered country", () => {
   it("reads only a country's two letters or all", () => {
