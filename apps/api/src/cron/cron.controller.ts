@@ -138,6 +138,8 @@ export class CronController {
       orders: () => orders.checkDue(),
       /** Daily: refresh supplier catalogues and costs, BitoCard's and resellers' own. */
       catalogue: async () => ({ suppliers: await suppliers.syncAll(), own: await ownSuppliers.syncAll() }),
+      /** Every minute: carry on catalogue syncs done a chunk at a time (Prestmit's) from where they stopped. */
+      'supplier-sync': () => suppliers.continueRuns(),
       /** Every minute: send the outbox and due webhook retries (runs also start right after each change). */
       webhooks: () => webhooks.run(),
       /**

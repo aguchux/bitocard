@@ -227,3 +227,54 @@ describe('Prestmit’s rate limit', () => {
     }
   });
 });
+
+describe('Prestmit synced a chunk at a time', () => {
+  test('each chunk is some pages, priced and returned with where the next starts and what it found', async () => {
+    const { PrestmitAdapter } = await import('../dist/suppliers/prestmit.adapter.js');
+    const pages = [cards.slice(0, 3), cards.slice(3)];
+    const paged = await fakeService(call => {
+      const url = new URL(call.url, 'http://x');
+      if (url.pathname.endsWith('/fetch-buyable-giftcards')) {
+        const page = Number(url.searchParams.get('page'));
+        return { body: { data: pages[page - 1] ?? [], meta: { current_page: page, last_page: pages.length } } };
+      }
+      if (url.pathname.endsWith('/calculate-payment')) return { body: { NAIRA: Number(field(call.raw, 'price')) * nairaPerDollar, isAvailable: field(call.raw, 'giftCardSKU') !== '501' } };
+      return { status: 404, body: {} };
+    });
+    try {
+      const adapter = new PrestmitAdapter({ apiKey: 'key', apiSecret: 'secret', baseUrl: paged.url, pagesPerChunk: 1, pageGapMs: 0, paceMs: 0 });
+      const scope = { category: 'gift_cards', country: null };
+      const first = await adapter.catalogueChunk(scope, 1);
+      assert.deepEqual([first.next, first.pages, first.pagesTotal, first.items.length], [2, 1, 2, 3]);
+      const second = await adapter.catalogueChunk(scope, 2);
+      assert.deepEqual([second.next, second.items.length, second.stats.listed, second.stats.unpriced, second.stats['region:(none)']], [null, 1, 3, 1, 1]);
+      assert.match(adapter.describeSync({ listed: 6, priced: 4, pre_order: 1, unpriced: 1, 'region:(none)': 1 }), /lists 6 gift cards: 4 priced \(1 on pre-order\), 1 without a region we can read \(regions given: \(none\)\), 1 it could not price/);
+    } finally {
+      await paged.close();
+    }
+  });
+
+  test('the supplier-sync job carries on a run from where it stopped, withdraws what was not seen, and a held run is left alone', async () => {
+    const amazonOffer = await prisma.supplierProduct.findFirstOrThrow({ where: { supplierCode: 'prestmit', sku: '101' } });
+    const stale = await prisma.supplierProduct.create({
+      data: { supplierCode: 'prestmit', sku: 'gone-1', productId: amazonOffer.productId, costCurrency: 'NGN', costRatio: amazonOffer.costRatio, available: true, syncedAt: new Date(Date.now() - 3600_000), meta: { sku: 'gone-1', face_value: '9900' } },
+    });
+    const held = await prisma.supplierSyncRun.create({ data: { supplierCode: 'prestmit', claimedAt: new Date(), startedAt: new Date() } });
+    const job = () => fetch(`${server.base}/v1/cron/supplier-sync`, { headers: { authorization: 'Bearer cron-secret' } }).then(res => res.json());
+    await job();
+    assert.equal((await prisma.supplierSyncRun.findUniqueOrThrow({ where: { id: held.id } })).status, 'running', 'another worker holds it');
+    assert.equal((await prisma.supplierProduct.findUniqueOrThrow({ where: { id: stale.id } })).available, true);
+    // Its worker stopped (a restart): past the lease, the job takes it over and finishes it.
+    await prisma.supplierSyncRun.update({ where: { id: held.id }, data: { claimedAt: new Date(Date.now() - 10 * 60_000) } });
+    const result = await job();
+    const run = await prisma.supplierSyncRun.findUniqueOrThrow({ where: { id: held.id } });
+    assert.equal(run.status, 'done', JSON.stringify(result));
+    assert.ok(run.offersSaved >= 4 && run.pagesDone === 1 && run.pagesTotal === 1);
+    assert.equal((await prisma.supplierProduct.findUniqueOrThrow({ where: { id: stale.id } })).available, false, 'not listed any more: withdrawn');
+    const amazonProduct = await prisma.product.findUniqueOrThrow({ where: { key: amazon } });
+    assert.deepEqual(amazonProduct.fixedValues.map(Number), [2500, 5000], 'values read again from the available offers');
+    const supplier = await admin.get('/v1/admin/suppliers/prestmit');
+    assert.equal(supplier.json.sync_run.status, 'done');
+    assert.equal(supplier.json.last_sync_error, null);
+  });
+});

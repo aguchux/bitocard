@@ -28,6 +28,11 @@
       "product": "bitocard"
     },
     {
+      "job": "supplier-sync",
+      "schedule": "* * * * *",
+      "product": "bitocard"
+    },
+    {
       "job": "orders",
       "schedule": "*/2 * * * *",
       "product": "bitocard"

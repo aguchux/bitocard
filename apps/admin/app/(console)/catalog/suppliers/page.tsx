@@ -151,7 +151,12 @@ function SupplierCard({ supplier }: { supplier: Supplier }) {
         }
       />
       <div className="space-y-4 p-5 sm:p-6">
-        {syncState.data?.running ? (
+        {supplier.sync_run?.status === "running" ? (
+          <Notice tone="blue" title="Sync running, a chunk at a time">
+            {`${supplier.sync_run.pages_done}${supplier.sync_run.pages_total ? ` of ${supplier.sync_run.pages_total}` : ""} pages, ${supplier.sync_run.offers_saved} cards saved so far (started ${formatRelative(supplier.sync_run.started_at)}). Each chunk is saved as it comes and the sync carries on in the background, even across restarts.`}
+            {supplier.sync_run.error ? ` The last chunk failed and will be tried again: ${supplier.sync_run.error}` : ""}
+          </Notice>
+        ) : syncState.data?.running ? (
           <Notice tone="blue" title="Sync running">
             {syncState.data.note}
           </Notice>
@@ -210,7 +215,11 @@ function SupplierCard({ supplier }: { supplier: Supplier }) {
 }
 
 export default function SuppliersPage() {
-  const { data, error, isFetching, refetch } = useSuppliersQuery();
+  const [polling, setPolling] = useState(false);
+  // While a chunked sync runs, its progress is read again every 10 seconds.
+  const { data, error, isFetching, refetch } = useSuppliersQuery(undefined, { pollingInterval: polling ? 10_000 : 0, skipPollingIfUnfocused: true });
+  const running = data?.data.some(supplier => supplier.sync_run?.status === "running") ?? false;
+  if (running !== polling) setPolling(running);
   const [filter, setFilter] = useState<Filter>("live");
   const [search, setSearch] = useState("");
   const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean);

@@ -1368,8 +1368,42 @@ model Supplier {
   markets              SupplierMarket[]
   products             SupplierProduct[]
   fundingMovements     SupplierFundingMovement[]
+  syncRuns             SupplierSyncRun[]
 
   @@map("suppliers")
+}
+
+/// A catalogue sync done a chunk at a time (Prestmit's, priced card by card), so it survives restarts: the admin's
+/// Sync starts it, and the `supplier-sync` job carries on from `cursor` until every page is saved. One running per
+/// supplier (a partial unique index).
+model SupplierSyncRun {
+  id              String    @id @default(uuid()) @db.Uuid
+  supplierCode    String    @map("supplier_code")
+  /// running, done or failed.
+  status          String    @default("running")
+  /// Where the next chunk starts: the scope's index and the supplier's page.
+  scopeIndex      Int       @default(0) @map("scope_index")
+  page            Int       @default(1)
+  pagesDone       Int       @default(0) @map("pages_done")
+  /// The supplier's page count, once it says.
+  pagesTotal      Int?      @map("pages_total")
+  offersSaved     Int       @default(0) @map("offers_saved")
+  productsCreated Int       @default(0) @map("products_created")
+  offersWithdrawn Int       @default(0) @map("offers_withdrawn")
+  /// What the chunks found (counts), for the adapter's report.
+  stats           Json      @default("{}")
+  /// Chunks that failed in a row; a run fails after `maxChunkFailures`.
+  failures        Int       @default(0)
+  lastError       String?   @map("last_error")
+  /// A worker holds the run while a chunk is fetched and saved (a lease).
+  claimedAt       DateTime? @map("claimed_at")
+  startedAt       DateTime  @default(now()) @map("started_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+  finishedAt      DateTime? @map("finished_at")
+  supplier        Supplier  @relation(fields: [supplierCode], references: [code], onDelete: Cascade)
+
+  @@index([supplierCode, startedAt])
+  @@map("supplier_sync_runs")
 }
 
 /// Which supplier BitoCard uses for which category in which market (the reseller's country). Configuration, not code.

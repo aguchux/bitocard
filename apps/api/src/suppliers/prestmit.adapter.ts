@@ -1,7 +1,7 @@
 import { Prisma, type ProductCategory } from '../generated/prisma/client.js';
 import { matchBrand, Prestmit, type PrestmitBuyableCard, type PrestmitBuyTrade } from '../gift-card-sales/prestmit.js';
 import { ProviderError } from '../payments/provider-error.js';
-import type { CatalogueItem, CatalogueScope, Delivery, FulfilmentRequest, FulfilmentResult, SupplierAdapter } from './adapter.js';
+import type { CatalogueChunk, CatalogueItem, CatalogueScope, Delivery, FulfilmentRequest, FulfilmentResult, SupplierAdapter } from './adapter.js';
 import { slug } from './adapter.js';
 
 const Decimal = Prisma.Decimal;
@@ -12,11 +12,12 @@ const Decimal = Prisma.Decimal;
  */
 const paceAbove = 20;
 const defaultPaceMs = 1000;
-/** A catalogue fetched is reused this long: a sync over several markets, or a second sync started meanwhile, prices once. */
-const catalogueReuseMs = 5 * 60 * 1000;
-const fetched = new Map<string, { at: number; cards: Promise<CatalogueItem[]>; report: () => string | null }>();
+/** Pages (25 cards each) in one chunk of a sync: about two minutes of paced pricing, saved before the next. */
+const defaultPagesPerChunk = 4;
+/** Pages between catalogue pages, inside Prestmit's 100 requests a minute. */
+const defaultPageGapMs = 600;
 
-export type PrestmitAdapterOptions = { apiKey?: string; apiSecret?: string; accountPin?: string; baseUrl: string; paceMs?: number; rateLimitWaitMs?: number };
+export type PrestmitAdapterOptions = { apiKey?: string; apiSecret?: string; accountPin?: string; baseUrl: string; paceMs?: number; rateLimitWaitMs?: number; pagesPerChunk?: number; pageGapMs?: number };
 
 /**
  * Prestmit as a gift card supplier (the buy side of its partner API; https://documentation.prestmit.io/, read
@@ -54,30 +55,40 @@ export class PrestmitAdapter implements SupplierAdapter {
     return this.report;
   }
 
-  /**
-   * Prestmit's whole catalogue, whatever the market (gift cards are worldwide). Each market asks, so one fetch is
-   * shared for `catalogueReuseMs` per account, and with a fetch still running; a failed one is never reused.
-   */
+  /** Prestmit's whole catalogue (gift cards are worldwide), chunk by chunk. Syncs use `catalogueChunk` instead. */
   async catalogue(scope: CatalogueScope): Promise<CatalogueItem[]> {
     if (scope.category !== 'gift_cards') return [];
-    const key = `${this.options.baseUrl}|${this.options.apiKey ?? ''}`;
-    const reused = fetched.get(key);
-    if (reused && Date.now() - reused.at < catalogueReuseMs) {
-      const items = await reused.cards;
-      this.report = reused.report();
-      return items;
+    const items: CatalogueItem[] = [];
+    const stats: Record<string, number> = {};
+    for (let page: number | null = 1; page !== null; ) {
+      const chunk: CatalogueChunk = await this.catalogueChunk(scope, page);
+      items.push(...chunk.items);
+      for (const [key, count] of Object.entries(chunk.stats)) stats[key] = (stats[key] ?? 0) + count;
+      page = chunk.next;
     }
-    const cards = this.fetchCatalogue().catch(error => {
-      if (fetched.get(key)?.cards === cards) fetched.delete(key);
-      throw error;
-    });
-    fetched.set(key, { at: Date.now(), cards, report: () => this.report });
-    return cards;
+    this.report = this.describeSync(stats);
+    return gather(items);
   }
 
-  private async fetchCatalogue(): Promise<CatalogueItem[]> {
-    const cards = await this.client.buyableCards();
-    // Pre-order cards are sold too (the owner's decision, 1 December 2026): an order waits until Prestmit releases the code.
+  /**
+   * `pagesPerChunk` pages from `page`, each card priced (calls paced past `paceAbove` cards). Cards without a region we
+   * can read and cards Prestmit cannot price are left out and counted; pre-order cards are sold (the owner's decision,
+   * 1 December 2026: an order waits until Prestmit releases the code).
+   */
+  async catalogueChunk(scope: CatalogueScope, page: number): Promise<CatalogueChunk> {
+    if (scope.category !== 'gift_cards') return { items: [], next: null, pages: 0, pagesTotal: 0, stats: {} };
+    const cards: PrestmitBuyableCard[] = [];
+    let next: number | null = page;
+    let pagesTotal: number | null = null;
+    let pages = 0;
+    while (next !== null && pages < (this.options.pagesPerChunk ?? defaultPagesPerChunk)) {
+      if (pages > 0) await new Promise(resolve => setTimeout(resolve, this.options.pageGapMs ?? defaultPageGapMs));
+      const result = await this.client.buyablePage(next);
+      cards.push(...result.cards);
+      pagesTotal = result.lastPage;
+      pages += 1;
+      next = result.more ? next + 1 : null;
+    }
     const usable = cards.filter(card => card.country);
     const pace = usable.length > paceAbove ? (this.options.paceMs ?? defaultPaceMs) : 0;
     const items: CatalogueItem[] = [];
@@ -85,20 +96,26 @@ export class PrestmitAdapter implements SupplierAdapter {
     for (const card of usable) {
       if (pace && items.length + unpriced > 0) await new Promise(resolve => setTimeout(resolve, pace));
       const item = await this.price(card).catch(error => {
-        // One card Prestmit cannot price is left out, never the whole catalogue.
+        // One card Prestmit cannot price is left out, never the whole chunk.
         if (error instanceof ProviderError && !error.definite) throw error;
         return null;
       });
       if (item) items.push(item);
       else unpriced += 1;
     }
-    const preOrder = cards.filter(card => card.preOrder).length;
-    const unread = cards.filter(card => !card.country);
-    const labels = [...new Set(unread.map(card => card.regionLabel || '(none)'))].slice(0, 8);
-    this.report =
-      `Prestmit lists ${cards.length} gift cards: ${items.length} priced (${preOrder} of them on pre-order), ` +
-      `${unread.length} without a region we can read${unread.length ? ` (regions given: ${labels.join(', ')})` : ''}, ${unpriced} it could not price.`;
-    return gather(items);
+    const stats: Record<string, number> = { listed: cards.length, priced: items.length, pre_order: cards.filter(card => card.preOrder).length, unpriced };
+    for (const card of cards) if (!card.country) stats[`region:${card.regionLabel || '(none)'}`] = (stats[`region:${card.regionLabel || '(none)'}`] ?? 0) + 1;
+    return { items: gather(items), next, pages, pagesTotal, stats };
+  }
+
+  describeSync(stats: Record<string, number>) {
+    const regions = Object.keys(stats).filter(key => key.startsWith('region:'));
+    const unread = regions.reduce((sum, key) => sum + stats[key], 0);
+    const labels = regions.map(key => key.slice('region:'.length)).slice(0, 8);
+    return (
+      `Prestmit lists ${stats.listed ?? 0} gift cards: ${stats.priced ?? 0} priced (${stats.pre_order ?? 0} on pre-order), ` +
+      `${unread} without a region we can read${unread ? ` (regions given: ${labels.join(', ')})` : ''}, ${stats.unpriced ?? 0} it could not price.`
+    );
   }
 
   private async price(card: PrestmitBuyableCard): Promise<CatalogueItem | null> {

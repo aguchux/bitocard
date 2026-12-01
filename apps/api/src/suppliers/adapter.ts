@@ -33,6 +33,9 @@ export type CatalogueItem = {
 /** What to sync: one category, for one country (null for categories bought worldwide, such as gift cards). */
 export type CatalogueScope = { category: ProductCategory; country: string | null };
 
+/** One chunk of a catalogue fetched a chunk at a time: its items, where the next starts, and what it found. */
+export type CatalogueChunk = { items: CatalogueItem[]; next: number | null; pages: number; pagesTotal: number | null; stats: Record<string, number> };
+
 export type RecipientCheck =
   | { valid: true; accountName: string; details: Record<string, string> }
   | { valid: false; reason: string };
@@ -118,6 +121,14 @@ export interface SupplierAdapter {
   catalogue(scope: CatalogueScope): Promise<CatalogueItem[]>;
   /** Optional: what the last catalogue fetch found, so a sync that brings back nothing can say why. */
   syncReport?(): string | null;
+  /**
+   * Optional: the catalogue a chunk at a time, from `page`, for catalogues too long to fetch in one go (Prestmit's,
+   * priced card by card). The sync saves each chunk and the `supplier-sync` job carries on from `next` (null: the
+   * scope is done), so a restart never loses one. `stats` are counts the sync adds up for `describeSync`.
+   */
+  catalogueChunk?(scope: CatalogueScope, page: number): Promise<CatalogueChunk>;
+  /** With `catalogueChunk`: what a whole chunked sync found, in words, from its added-up stats. */
+  describeSync?(stats: Record<string, number>): string;
   /** Pay-TV and bills: confirm a smartcard or meter number before a quote. */
   validateRecipient?(meta: Record<string, unknown>, accountNumber: string): Promise<RecipientCheck>;
   /** Airtime and data: the mobile network a phone number belongs to, by the supplier's own lookup. Null if it cannot tell. */

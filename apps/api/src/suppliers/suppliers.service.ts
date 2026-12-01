@@ -3,7 +3,7 @@ import { ModuleRef } from '@nestjs/core';
 import { AuditService } from '../audit/audit.service.js';
 import { ApiError } from '../common/errors/api-error.js';
 import { PrismaService } from '../database/prisma.service.js';
-import { Prisma, type GiftCardCategory, type GiftCardRedemptionChannel, type Product, type ProductCategory, type Supplier, type SupplierMarket, type SupplierStatus } from '../generated/prisma/client.js';
+import { Prisma, type GiftCardCategory, type GiftCardRedemptionChannel, type Product, type ProductCategory, type Supplier, type SupplierMarket, type SupplierStatus, type SupplierSyncRun } from '../generated/prisma/client.js';
 import { PricingService, worldwideCategories } from '../catalogue/pricing.service.js';
 import { giftCardFacets, inferGiftCardClassification } from '../catalogue/gift-card-taxonomy.js';
 import type { CatalogueItem, CatalogueScope, SupplierAdapter } from './adapter.js';
@@ -17,7 +17,15 @@ const notFound = (what: string) => new ApiError(HttpStatus.NOT_FOUND, 'not_found
 /** Rows per batch when saving a catalogue: well under Postgres's parameter limit, few round trips. */
 /** How long the admin's Sync waits for the result before letting it carry on in the background. */
 const syncAnswerWithinMs = 25_000;
+/** A worker holds a chunked sync this long while it fetches and saves one chunk; past it, another may take over. */
+const chunkLeaseMs = 5 * 60 * 1000;
+/** Chunks failing in a row before a chunked sync gives up (each is tried again by the next job run). */
+const maxChunkFailures = 5;
+/** How long one `supplier-sync` job run keeps taking chunks before returning (the next run carries on). */
+const jobBudgetMs = 4 * 60 * 1000;
 const batchSize = 500;
+/** The latest chunked sync, shown with the supplier. */
+const latestRun = { orderBy: { startedAt: 'desc' as const }, take: 1 };
 
 export function chunks<T>(list: T[], size: number) {
   const out: T[][] = [];
@@ -126,7 +134,8 @@ export type SupplierUpdate = Partial<{
 }>;
 
 /** Admin view of a supplier. Never returned by reseller endpoints. */
-export function presentSupplier(supplier: Supplier & { markets?: SupplierMarket[] }, adapter: Pick<SupplierAdapter, 'configured'>, sandbox = false) {
+export function presentSupplier(supplier: Supplier & { markets?: SupplierMarket[]; syncRuns?: SupplierSyncRun[] }, adapter: Pick<SupplierAdapter, 'configured'>, sandbox = false) {
+  const run = supplier.syncRuns?.[0];
   const configured = adapter.configured();
   return {
     object: 'supplier' as const,
@@ -156,6 +165,23 @@ export function presentSupplier(supplier: Supplier & { markets?: SupplierMarket[
     markets: supplier.markets?.map(m => ({ country: m.countryCode, category: m.category, enabled: m.enabled })),
     last_synced_at: supplier.lastSyncedAt?.toISOString() ?? null,
     last_sync_error: supplier.lastSyncError,
+    /** The latest chunked sync (Prestmit's): how far it got. Null for suppliers synced in one go. */
+    sync_run: run ? presentSyncRun(run) : null,
+  };
+}
+
+function presentSyncRun(run: SupplierSyncRun) {
+  return {
+    status: run.status as 'running' | 'done' | 'failed',
+    pages_done: run.pagesDone,
+    pages_total: run.pagesTotal,
+    offers_saved: run.offersSaved,
+    products_created: run.productsCreated,
+    offers_withdrawn: run.offersWithdrawn,
+    error: run.lastError,
+    started_at: run.startedAt.toISOString(),
+    updated_at: run.updatedAt.toISOString(),
+    finished_at: run.finishedAt?.toISOString() ?? null,
   };
 }
 
@@ -187,12 +213,12 @@ export class SuppliersService {
 
   async list() {
     // BitoCard's own stock is managed under Catalog > Stock, not as an outside supplier.
-    const suppliers = await this.prisma.supplier.findMany({ where: { code: { not: stockSupplier } }, include: { markets: true }, orderBy: { code: 'asc' } });
+    const suppliers = await this.prisma.supplier.findMany({ where: { code: { not: stockSupplier } }, include: { markets: true, syncRuns: latestRun }, orderBy: { code: 'asc' } });
     return { object: 'list' as const, data: suppliers.map(s => presentSupplier(s, this.adapters.get(s.code), this.adapters.sandbox(s.code))) };
   }
 
   async get(code: string) {
-    const supplier = await this.prisma.supplier.findUnique({ where: { code }, include: { markets: true } });
+    const supplier = await this.prisma.supplier.findUnique({ where: { code }, include: { markets: true, syncRuns: latestRun } });
     if (!supplier) throw notFound('supplier');
     return presentSupplier(supplier, this.adapters.get(code), this.adapters.sandbox(code));
   }
@@ -255,7 +281,8 @@ export class SuppliersService {
    * Fetches the supplier catalogue for its enabled markets and maps it onto BitoCard products. Offers the
    * supplier no longer lists become unavailable. Admin settings (product switches, agreed discounts) are kept.
    */
-  async sync(code: string) {
+  /** The supplier, its adapter and what to fetch, or why it cannot be synced. */
+  private async syncable(code: string) {
     const supplier = await this.prisma.supplier.findUnique({ where: { code } });
     if (!supplier) throw notFound('supplier');
     if (code === stockSupplier) {
@@ -282,6 +309,21 @@ export class SuppliersService {
         'supplier_no_markets',
         `Switch on at least one market for ${supplier.name} first (a country and one of its categories). The catalogue is fetched only for switched-on markets; worldwide categories need just one country.`,
       );
+    }
+    return { supplier, adapter, scopes };
+  }
+
+  /**
+   * Fetches the supplier catalogue for its enabled markets and maps it onto BitoCard products. Offers the
+   * supplier no longer lists become unavailable. Admin settings (product switches, agreed discounts) are kept.
+   * A supplier whose catalogue comes in chunks (Prestmit) is synced chunk by chunk to the end, each chunk saved.
+   */
+  async sync(code: string) {
+    const { adapter, scopes } = await this.syncable(code);
+    if (adapter.catalogueChunk) {
+      const run = await this.startRun(code);
+      await this.drive(run.id);
+      return this.runResult(run.id);
     }
     const seen = new Set<string>();
     let created = 0;
@@ -320,6 +362,8 @@ export class SuppliersService {
    * one runs joins it rather than starting another.
    */
   async syncFromAdmin(code: string) {
+    const { adapter } = await this.syncable(code);
+    if (adapter.catalogueChunk) return this.syncChunkedFromAdmin(code);
     let run = this.running.get(code);
     const joined = Boolean(run);
     if (!run) {
@@ -348,10 +392,191 @@ export class SuppliersService {
     const suppliers = await this.prisma.supplier.findMany({ where: { enabled: true, code: { not: stockSupplier } } });
     const results: Record<string, unknown> = {};
     for (const supplier of suppliers) {
-      if (!this.adapters.get(supplier.code).configured()) continue;
+      const adapter = this.adapters.get(supplier.code);
+      if (!adapter.configured()) continue;
+      // A chunked catalogue is only started here: the supplier-sync job takes it a chunk at a time.
+      if (adapter.catalogueChunk) {
+        results[supplier.code] = await this.syncable(supplier.code).then(() => this.startRun(supplier.code)).then(run => ({ sync_run: run.id }), (error: Error) => ({ error: error.message }));
+        continue;
+      }
       results[supplier.code] = await this.sync(supplier.code).catch((error: Error) => ({ error: error.message }));
     }
     return results;
+  }
+
+  // -- Chunked syncs (Prestmit) ---------------------------------------------------------------------------------
+
+  /** The running chunked sync of a supplier, or a new one. Offers saved from `startedAt` on count as seen. */
+  private async startRun(code: string) {
+    const running = await this.prisma.supplierSyncRun.findFirst({ where: { supplierCode: code, status: 'running' } });
+    if (running) return running;
+    try {
+      return await this.prisma.supplierSyncRun.create({ data: { supplierCode: code, startedAt: new Date() } });
+    } catch (error) {
+      // Started by someone else at the same moment (one running per supplier).
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        return this.prisma.supplierSyncRun.findFirstOrThrow({ where: { supplierCode: code, status: 'running' } });
+      }
+      throw error;
+    }
+  }
+
+  /** The admin's Sync of a chunked catalogue: starts (or joins) the run, carries it on after the reply, says how far it is. */
+  private async syncChunkedFromAdmin(code: string) {
+    const existing = await this.prisma.supplierSyncRun.findFirst({ where: { supplierCode: code, status: 'running' } });
+    const run = existing ?? (await this.startRun(code));
+    const driving = this.drive(run.id).catch(error => this.logger.error({ err: error, supplier: code }, 'Chunked sync stopped'));
+    const done = await Promise.race([driving.then(() => true), new Promise<false>(resolve => setTimeout(() => resolve(false), syncAnswerWithinMs).unref?.())]);
+    const current = await this.prisma.supplierSyncRun.findUniqueOrThrow({ where: { id: run.id } });
+    if (done && current.status !== 'running') return this.runResult(run.id);
+    const progress = current.pagesTotal ? `${current.pagesDone} of ${current.pagesTotal} pages` : `${current.pagesDone} pages`;
+    return {
+      object: 'supplier_sync' as const,
+      supplier: code,
+      products_created: current.productsCreated,
+      offers_updated: current.offersSaved,
+      offers_withdrawn: 0,
+      running: true,
+      sync_run: presentSyncRun(current),
+      note:
+        `${existing ? 'A sync of this supplier is already running' : 'The catalogue is being synced'} a chunk at a time (${progress} so far, ${current.offersSaved} cards saved). ` +
+        'Each chunk is saved as it comes, and it carries on in the background, even across restarts. Refresh to see how far it is.',
+    };
+  }
+
+  /** A finished run, in the shape of a sync result. */
+  private async runResult(id: string) {
+    const run = await this.prisma.supplierSyncRun.findUniqueOrThrow({ where: { id } });
+    if (run.status === 'failed') {
+      throw new ApiError(HttpStatus.BAD_GATEWAY, 'api_error', 'supplier_sync_failed', 'The supplier catalogue could not be fetched. Details are on the supplier record.');
+    }
+    const adapter = this.adapters.get(run.supplierCode);
+    const note = run.offersSaved === 0 ? (adapter.describeSync?.(run.stats as Record<string, number>) ?? 'The supplier returned no products for the switched-on markets.') : null;
+    return {
+      object: 'supplier_sync' as const,
+      supplier: run.supplierCode,
+      products_created: run.productsCreated,
+      offers_updated: Math.max(0, run.offersSaved - run.productsCreated),
+      offers_withdrawn: run.offersWithdrawn,
+      ...(run.status === 'running' ? { running: true } : {}),
+      sync_run: presentSyncRun(run),
+      note,
+    };
+  }
+
+  /** Takes chunks of a run until it ends, another worker holds it, or `until` passes. */
+  private async drive(id: string, until = Number.POSITIVE_INFINITY) {
+    while (Date.now() < until && (await this.runChunk(id))) {
+      // next chunk
+    }
+  }
+
+  /**
+   * One chunk of a run: claimed (a lease, so two workers never take the same chunk), fetched, saved, and the run moved
+   * on; the last chunk finishes it. Returns whether there is more to do now. A failed chunk is tried again later;
+   * `maxChunkFailures` in a row fail the run.
+   */
+  async runChunk(id: string): Promise<boolean> {
+    const now = new Date();
+    const claimed = await this.prisma.supplierSyncRun.updateMany({
+      where: { id, status: 'running', OR: [{ claimedAt: null }, { claimedAt: { lt: new Date(now.getTime() - chunkLeaseMs) } }] },
+      data: { claimedAt: now },
+    });
+    if (claimed.count === 0) return false;
+    const run = await this.prisma.supplierSyncRun.findUniqueOrThrow({ where: { id } });
+    const code = run.supplierCode;
+    try {
+      const { adapter, scopes } = await this.syncable(code);
+      if (run.scopeIndex >= scopes.length) {
+        await this.finishRun(run);
+        return false;
+      }
+      const chunk = await adapter.catalogueChunk!(scopes[run.scopeIndex], run.page);
+      const unique = new Map(chunk.items.map(item => [item.sku, item]));
+      const { created, createdKeys } = await this.saveOffers(code, [...unique.values()]);
+      if (adapter.listsNewProducts && createdKeys.size) {
+        await this.prisma.product.updateMany({ where: { key: { in: [...createdKeys] }, listed: false }, data: { listed: true, listedAt: new Date() } });
+      }
+      const stats = { ...(run.stats as Record<string, number>) };
+      for (const [key, count] of Object.entries(chunk.stats)) stats[key] = (stats[key] ?? 0) + count;
+      const nextScope = chunk.next === null ? run.scopeIndex + 1 : run.scopeIndex;
+      const updated = await this.prisma.supplierSyncRun.update({
+        where: { id },
+        data: {
+          scopeIndex: nextScope,
+          page: chunk.next ?? 1,
+          pagesDone: { increment: chunk.pages },
+          pagesTotal: chunk.pagesTotal ?? run.pagesTotal,
+          offersSaved: { increment: unique.size },
+          productsCreated: { increment: created },
+          stats,
+          failures: 0,
+          lastError: null,
+          claimedAt: null,
+        },
+      });
+      if (nextScope >= scopes.length) {
+        await this.finishRun(updated);
+        return false;
+      }
+      return true;
+    } catch (error) {
+      const message = (error as Error).message.slice(0, 500);
+      const failures = run.failures + 1;
+      this.logger.warn({ err: error, supplier: code, run: id, page: run.page, failures }, 'Catalogue sync chunk failed');
+      const gaveUp = failures >= maxChunkFailures || (error instanceof ApiError);
+      await this.prisma.supplierSyncRun.update({
+        where: { id },
+        data: { failures, lastError: message, claimedAt: null, ...(gaveUp ? { status: 'failed', finishedAt: new Date() } : {}) },
+      });
+      if (gaveUp) await this.prisma.supplier.update({ where: { code }, data: { lastSyncError: message } });
+      return false;
+    }
+  }
+
+  /**
+   * The end of a chunked sync: offers not saved since it started are withdrawn (never all of them when nothing came
+   * back), each fixed product's values are read again from its available offers (chunks saw only some of them), and
+   * the supplier is marked synced.
+   */
+  private async finishRun(run: SupplierSyncRun) {
+    const code = run.supplierCode;
+    const withdrawn = run.offersSaved
+      ? await this.prisma.supplierProduct.updateMany({ where: { supplierCode: code, available: true, syncedAt: { lt: run.startedAt } }, data: { available: false } })
+      : { count: 0 };
+    await this.regatherFixedValues(code);
+    await this.prisma.supplierSyncRun.update({ where: { id: run.id }, data: { status: 'done', offersWithdrawn: withdrawn.count, finishedAt: new Date(), claimedAt: null } });
+    const adapter = this.adapters.get(code);
+    await this.prisma.supplier.update({
+      where: { code },
+      data: { lastSyncedAt: new Date(), lastSyncError: run.offersSaved ? null : (adapter.describeSync?.(run.stats as Record<string, number>) ?? 'The supplier returned no products.').slice(0, 500) },
+    });
+  }
+
+  /** A fixed product whose every available offer names its one value (`meta.face_value`) sells exactly those values. */
+  private async regatherFixedValues(code: string) {
+    const products = await this.prisma.product.findMany({
+      where: { denominationType: 'fixed', supplierProducts: { some: { supplierCode: code } } },
+      select: { id: true, fixedValues: true, supplierProducts: { where: { available: true }, select: { meta: true } } },
+    });
+    const updates: Array<() => Promise<unknown>> = [];
+    for (const product of products) {
+      const values = product.supplierProducts.map(offer => (offer.meta as Record<string, unknown> | null)?.face_value);
+      if (!values.length || values.some(value => typeof value !== 'string')) continue;
+      const sorted = [...new Set(values as string[])].map(BigInt).sort((a, b) => (a < b ? -1 : 1));
+      if (sorted.join() === product.fixedValues.join()) continue;
+      updates.push(() => this.prisma.product.update({ where: { id: product.id }, data: { fixedValues: sorted } }));
+    }
+    await inGroups(updates);
+  }
+
+  /** The `supplier-sync` job: carries on every running chunked sync whose worker stopped, within the run's budget. */
+  async continueRuns() {
+    const until = Date.now() + jobBudgetMs;
+    const runs = await this.prisma.supplierSyncRun.findMany({ where: { status: 'running' }, orderBy: { startedAt: 'asc' } });
+    for (const run of runs) await this.drive(run.id, until);
+    const after = await this.prisma.supplierSyncRun.findMany({ where: { id: { in: runs.map(run => run.id) } } });
+    return { runs: after.map(run => ({ supplier: run.supplierCode, ...presentSyncRun(run) })) };
   }
 
   /**

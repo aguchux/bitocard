@@ -319,6 +319,20 @@ export type Supplier = {
   markets?: Array<{ country: string; category: ProductCategory; enabled: boolean }>;
   last_synced_at: string | null;
   last_sync_error: string | null;
+  /** The latest chunked sync (Prestmit's whole catalogue, a chunk at a time): how far it got. Null for suppliers synced in one go. */
+  sync_run?: SupplierSyncRun | null;
+};
+export type SupplierSyncRun = {
+  status: 'running' | 'done' | 'failed';
+  pages_done: number;
+  pages_total: number | null;
+  offers_saved: number;
+  products_created: number;
+  offers_withdrawn: number;
+  error: string | null;
+  started_at: string;
+  updated_at: string;
+  finished_at: string | null;
 };
 export type SupplierOffer = {
   id: string;

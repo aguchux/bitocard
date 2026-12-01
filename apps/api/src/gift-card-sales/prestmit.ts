@@ -255,17 +255,26 @@ export class Prestmit {
     for (let page = 1; page <= maxPages; page += 1) {
       // Pages a little apart, inside Prestmit's 100 requests a minute.
       if (page > 1) await new Promise(resolve => setTimeout(resolve, this.options.pageGapMs ?? 600));
-      const body = record(await this.call('GET', '/giftcard-trade/buy/fetch-buyable-giftcards', { page: String(page), perPage: '25' }));
-      const rows = list(body.data);
-      for (const row of rows) {
-        const card = this.buyable(row);
-        if (card) cards.push(card);
-      }
-      const meta = record(body.meta);
-      const last = Number(meta.last_page);
-      if (!rows.length || (Number.isFinite(last) && page >= last) || (!Number.isFinite(last) && rows.length < 25)) break;
+      const result = await this.buyablePage(page);
+      cards.push(...result.cards);
+      if (!result.more) break;
     }
     return cards;
+  }
+
+  /** One page (25 cards) of the buyable catalogue, whether more follow, and the page count when Prestmit says. */
+  async buyablePage(page: number): Promise<{ cards: PrestmitBuyableCard[]; more: boolean; lastPage: number | null }> {
+    const body = record(await this.call('GET', '/giftcard-trade/buy/fetch-buyable-giftcards', { page: String(page), perPage: '25' }));
+    const rows = list(body.data);
+    const cards: PrestmitBuyableCard[] = [];
+    for (const row of rows) {
+      const card = this.buyable(row);
+      if (card) cards.push(card);
+    }
+    const last = Number(record(body.meta).last_page);
+    const lastPage = Number.isFinite(last) && last > 0 ? last : null;
+    const more = rows.length > 0 && (lastPage !== null ? page < lastPage : rows.length >= 25);
+    return { cards, more, lastPage };
   }
 
   private buyable(value: unknown): PrestmitBuyableCard | null {
