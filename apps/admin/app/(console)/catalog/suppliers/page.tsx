@@ -155,6 +155,7 @@ function SupplierCard({ supplier }: { supplier: Supplier }) {
           <Notice tone="blue" title="Sync running, a chunk at a time">
             {`${supplier.sync_run.pages_done}${supplier.sync_run.pages_total ? ` of ${supplier.sync_run.pages_total}` : ""} pages, ${supplier.sync_run.offers_saved} cards saved so far (started ${formatRelative(supplier.sync_run.started_at)}). Each chunk is saved as it comes and the sync carries on in the background, even across restarts.`}
             {supplier.sync_run.error ? ` The last chunk failed and will be tried again: ${supplier.sync_run.error}` : ""}
+            {supplier.sync_run.summary ? <span className="mt-1 block">{`So far: ${supplier.sync_run.summary}`}</span> : null}
           </Notice>
         ) : syncState.data?.running ? (
           <Notice tone="blue" title="Sync running">

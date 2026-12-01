@@ -134,7 +134,7 @@ export type SupplierUpdate = Partial<{
 }>;
 
 /** Admin view of a supplier. Never returned by reseller endpoints. */
-export function presentSupplier(supplier: Supplier & { markets?: SupplierMarket[]; syncRuns?: SupplierSyncRun[] }, adapter: Pick<SupplierAdapter, 'configured'>, sandbox = false) {
+export function presentSupplier(supplier: Supplier & { markets?: SupplierMarket[]; syncRuns?: SupplierSyncRun[] }, adapter: Pick<SupplierAdapter, 'configured' | 'describeSync'>, sandbox = false) {
   const run = supplier.syncRuns?.[0];
   const configured = adapter.configured();
   return {
@@ -166,12 +166,15 @@ export function presentSupplier(supplier: Supplier & { markets?: SupplierMarket[
     last_synced_at: supplier.lastSyncedAt?.toISOString() ?? null,
     last_sync_error: supplier.lastSyncError,
     /** The latest chunked sync (Prestmit's): how far it got. Null for suppliers synced in one go. */
-    sync_run: run ? presentSyncRun(run) : null,
+    sync_run: run ? presentSyncRun(run, adapter) : null,
   };
 }
 
-function presentSyncRun(run: SupplierSyncRun) {
+function presentSyncRun(run: SupplierSyncRun, adapter?: Pick<SupplierAdapter, 'describeSync'>) {
+  const stats = run.stats as Record<string, number>;
   return {
+    /** What the chunks found so far, in words (cards listed, priced, left out and why). */
+    summary: adapter?.describeSync && Object.keys(stats).length ? adapter.describeSync(stats) : null,
     status: run.status as 'running' | 'done' | 'failed',
     pages_done: run.pagesDone,
     pages_total: run.pagesTotal,
@@ -411,7 +414,10 @@ export class SuppliersService {
     const running = await this.prisma.supplierSyncRun.findFirst({ where: { supplierCode: code, status: 'running' } });
     if (running) return running;
     try {
-      return await this.prisma.supplierSyncRun.create({ data: { supplierCode: code, startedAt: new Date() } });
+      const run = await this.prisma.supplierSyncRun.create({ data: { supplierCode: code, startedAt: new Date() } });
+      // A new run: an older sync's failure no longer stands (the run sets its own if it fails).
+      await this.prisma.supplier.update({ where: { code }, data: { lastSyncError: null } });
+      return run;
     } catch (error) {
       // Started by someone else at the same moment (one running per supplier).
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
@@ -437,7 +443,7 @@ export class SuppliersService {
       offers_updated: current.offersSaved,
       offers_withdrawn: 0,
       running: true,
-      sync_run: presentSyncRun(current),
+      sync_run: presentSyncRun(current, this.adapters.get(code)),
       note:
         `${existing ? 'A sync of this supplier is already running' : 'The catalogue is being synced'} a chunk at a time (${progress} so far, ${current.offersSaved} cards saved). ` +
         'Each chunk is saved as it comes, and it carries on in the background, even across restarts. Refresh to see how far it is.',
@@ -459,7 +465,7 @@ export class SuppliersService {
       offers_updated: Math.max(0, run.offersSaved - run.productsCreated),
       offers_withdrawn: run.offersWithdrawn,
       ...(run.status === 'running' ? { running: true } : {}),
-      sync_run: presentSyncRun(run),
+      sync_run: presentSyncRun(run, adapter),
       note,
     };
   }
@@ -576,7 +582,7 @@ export class SuppliersService {
     const runs = await this.prisma.supplierSyncRun.findMany({ where: { status: 'running' }, orderBy: { startedAt: 'asc' } });
     for (const run of runs) await this.drive(run.id, until);
     const after = await this.prisma.supplierSyncRun.findMany({ where: { id: { in: runs.map(run => run.id) } } });
-    return { runs: after.map(run => ({ supplier: run.supplierCode, ...presentSyncRun(run) })) };
+    return { runs: after.map(run => ({ supplier: run.supplierCode, ...presentSyncRun(run, this.adapters.get(run.supplierCode)) })) };
   }
 
   /**

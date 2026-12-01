@@ -278,3 +278,23 @@ describe('Prestmit synced a chunk at a time', () => {
     assert.equal(supplier.json.last_sync_error, null);
   });
 });
+
+describe('Prestmit’s regions', () => {
+  test('codes, 3-letter codes, country names and worldwide words are read; a region given as plain words too', async () => {
+    const { prestmitCountry, Prestmit } = await import('../dist/gift-card-sales/prestmit.js');
+    assert.deepEqual(['US', 'usa', 'GBR', 'United Kingdom', 'Germany', 'Côte d’Ivoire', 'Global', 'Worldwide', 'Narnia', ''].map(prestmitCountry), ['US', 'US', 'GB', 'GB', 'DE', 'CI', 'WW', 'WW', null, null]);
+    const shapes = [
+      { sku: 1, title: 'A', minPrice: 10, maxPrice: 10, currency: { code: 'USD' }, regions: ['Canada'] },
+      { sku: 2, title: 'B', minPrice: 10, maxPrice: 10, currency: { code: 'EUR' }, regions: [{ name: 'Europe' }, { name: 'France' }] },
+      { sku: 3, title: 'C', minPrice: 10, maxPrice: 10, currency: { code: 'USD' }, regions: [], country: { code: 'AUS' } },
+      { sku: 4, title: 'D', minPrice: 10, maxPrice: 10, currency: { code: 'USD' }, regions: [{ name: 'Global' }] },
+    ];
+    const paged = await fakeService(() => ({ body: { data: shapes, meta: { last_page: 1 } } }));
+    try {
+      const page = await new Prestmit({ apiKey: 'k', apiSecret: 's', baseUrl: paged.url }).buyablePage(1);
+      assert.deepEqual(page.cards.map(card => card.country), ['CA', 'FR', 'AU', 'WW']);
+    } finally {
+      await paged.close();
+    }
+  });
+});

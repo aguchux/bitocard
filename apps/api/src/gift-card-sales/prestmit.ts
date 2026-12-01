@@ -95,10 +95,55 @@ const countries: Record<string, string> = {
   NORWAY: 'NO', DENMARK: 'DK', FINLAND: 'FI', PORTUGAL: 'PT', BRAZIL: 'BR', 'HONG KONG': 'HK', 'SOUTH KOREA': 'KR', TURKEY: 'TR', 'SAUDI ARABIA': 'SA',
 };
 
+/** ISO 3166 alpha-3 codes Prestmit may give, to alpha-2. */
+const alpha3: Record<string, string> = {
+  USA: 'US', GBR: 'GB', CAN: 'CA', AUS: 'AU', DEU: 'DE', FRA: 'FR', ESP: 'ES', ITA: 'IT', NLD: 'NL', NZL: 'NZ', CHE: 'CH', IRL: 'IE', SGP: 'SG',
+  MEX: 'MX', BEL: 'BE', AUT: 'AT', SWE: 'SE', POL: 'PL', JPN: 'JP', ARE: 'AE', ZAF: 'ZA', NGA: 'NG', GHA: 'GH', KEN: 'KE', NOR: 'NO', DNK: 'DK',
+  FIN: 'FI', PRT: 'PT', BRA: 'BR', HKG: 'HK', KOR: 'KR', TUR: 'TR', SAU: 'SA', IND: 'IN', CHN: 'CN', EGY: 'EG', PHL: 'PH', MYS: 'MY', IDN: 'ID',
+  THA: 'TH', ARG: 'AR', COL: 'CO', CHL: 'CL', PER: 'PE', ISR: 'IL', QAT: 'QA', KWT: 'KW', BHR: 'BH', OMN: 'OM', GRC: 'GR', CZE: 'CZ', HUN: 'HU',
+  ROU: 'RO', LUX: 'LU', PAK: 'PK', BGD: 'BD', VNM: 'VN', TWN: 'TW', UKR: 'UA', RUS: 'RU', SVK: 'SK', SVN: 'SI', HRV: 'HR', BGR: 'BG', LTU: 'LT',
+  LVA: 'LV', EST: 'EE', CYP: 'CY', MLT: 'MT', ISL: 'IS', JOR: 'JO', LBN: 'LB', MAR: 'MA', TUN: 'TN', DZA: 'DZ', CMR: 'CM', CIV: 'CI', SEN: 'SN',
+  UGA: 'UG', TZA: 'TZ', RWA: 'RW', ZMB: 'ZM', ETH: 'ET', DOM: 'DO', PRI: 'PR', CRI: 'CR', PAN: 'PA', URY: 'UY', ECU: 'EC', GTM: 'GT',
+};
+
+/** Words Prestmit uses for cards usable in any country: their product's country is `WW`. */
+const worldwide = new Set(['GLOBAL', 'WORLDWIDE', 'WORLD WIDE', 'INTERNATIONAL', 'WW', 'ALL', 'ALL COUNTRIES', 'ANY']);
+
+/** Every country's English name (from Node's own list) to its code, read once. */
+let byName: Map<string, string> | null = null;
+function countryByName(text: string) {
+  if (!byName) {
+    byName = new Map();
+    const names = new Intl.DisplayNames(['en'], { type: 'region' });
+    for (let a = 65; a <= 90; a += 1) {
+      for (let b = 65; b <= 90; b += 1) {
+        const code = String.fromCharCode(a, b);
+        let name: string | undefined;
+        try {
+          name = names.of(code);
+        } catch {
+          name = undefined;
+        }
+        if (name && name !== code) byName.set(name.toUpperCase().replace(/[^A-Z]/g, ''), code);
+      }
+    }
+  }
+  return byName.get(text.replace(/[^A-Z]/g, '')) ?? null;
+}
+
+/** A region as Prestmit gives it (a code, a 3-letter code, a country's name, or "Global") to its country code, else null. */
 export const prestmitCountry = (value: unknown) => {
   const text = String(value ?? '').trim().toUpperCase();
+  if (!text) return null;
+  if (worldwide.has(text)) return 'WW';
   // A region may come as its 2-letter code already.
-  return countries[text] ?? (/^[A-Z]{2}$/.test(text) && text !== 'UK' ? text : null);
+  return countries[text] ?? alpha3[text] ?? (/^[A-Z]{2}$/.test(text) && text !== 'UK' ? text : null) ?? countryByName(text);
+};
+
+/** A sell card's country: as above, but a worldwide one stays null (sell offers without a country take every country). */
+const sellCountry = (value: unknown) => {
+  const country = prestmitCountry(value);
+  return country === 'WW' ? null : country;
 };
 
 export function prestmitForm(value: unknown): PrestmitCard['form'] {
@@ -209,7 +254,7 @@ export class Prestmit {
           rate: rate.toFixed(4),
           minimum: Math.max(1, Math.ceil(Number(card.minimum) || 1)),
           form: prestmitForm(card.form),
-          country: prestmitCountry(card.country),
+          country: sellCountry(card.country),
           countryLabel: String(card.country ?? ''),
           category: String(category.name ?? card.name ?? '').trim(),
           terms: typeof card.terms === 'string' && card.terms.trim() ? card.terms.trim() : null,
@@ -284,7 +329,11 @@ export class Prestmit {
     const max = Number(card.maxPrice);
     const currency = String(record(card.currency).code ?? '').toUpperCase();
     if (!sku || !Number.isFinite(min) || !Number.isFinite(max) || min <= 0 || max < min || !/^[A-Z]{3}$/.test(currency)) return null;
-    const region = list(card.regions).map(record)[0];
+    // Regions may be objects ({ code, name }) or plain words; the first one we can read decides the country.
+    const regions = [...list(card.regions), ...(card.region !== undefined ? [card.region] : []), ...(card.country !== undefined ? [card.country] : [])].map(value =>
+      typeof value === 'string' ? { code: value, name: value } : record(value),
+    );
+    const region = regions.find(entry => prestmitCountry(entry.code) ?? prestmitCountry(entry.name) ?? prestmitCountry(entry.iso) ?? prestmitCountry(entry.slug)) ?? regions[0];
     const description = record(card.description);
     return {
       sku,
@@ -293,8 +342,8 @@ export class Prestmit {
       minPrice: min,
       maxPrice: max,
       currency,
-      country: prestmitCountry(region?.code) ?? prestmitCountry(region?.name),
-      regionLabel: String(region?.code ?? region?.name ?? '').trim(),
+      country: prestmitCountry(region?.code) ?? prestmitCountry(region?.name) ?? prestmitCountry(region?.iso) ?? prestmitCountry(region?.slug),
+      regionLabel: String(region?.code ?? region?.name ?? (regions.length ? JSON.stringify(regions[0]).slice(0, 40) : '')).trim(),
       category: String(list(card.categories).map(record)[0]?.name ?? '').trim(),
       imageUrl: typeof card.imageUrl === 'string' && card.imageUrl.startsWith('https://') ? card.imageUrl : null,
       preOrder: card.preOrder === true,

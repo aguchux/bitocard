@@ -323,6 +323,8 @@ export type Supplier = {
   sync_run?: SupplierSyncRun | null;
 };
 export type SupplierSyncRun = {
+  /** What the chunks found so far, in words. */
+  summary: string | null;
   status: 'running' | 'done' | 'failed';
   pages_done: number;
   pages_total: number | null;
