@@ -50,6 +50,7 @@ import { SpinsModule } from './spins/spins.module.js';
 import { PromotionsModule } from './promotions/promotions.controller.js';
 import { GiftCardSalesModule } from './gift-card-sales/gift-card-sales.controller.js';
 import { AirtimeModule } from './airtime/airtime.controller.js';
+import { GiftsModule } from './gifts/gifts.controller.js';
 import { ContactsModule } from './contacts/contacts.js';
 import { BankDepositsModule } from './bank-deposits/bank-deposits.controller.js';
 import { ManualTopUpsModule } from './top-ups/manual-top-ups.module.js';
@@ -129,6 +130,7 @@ export class AppModule {
         PromotionsModule,
         GiftCardSalesModule,
         AirtimeModule,
+        GiftsModule,
         ContactsModule,
         BankDepositsModule,
         VpnModule,

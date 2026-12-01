@@ -1,0 +1,293 @@
+// Gifts (docs/BITOCARD_GIFTS_PLAN.md, phase 1): a customer sends airtime by link, paid now from their wallet (locked),
+// and someone signed in at the same store claims it to their number: an ordinary checkout paid from the lock. A failed
+// claim reopens the gift; cancelled, expired or failed three times, the lock goes back to the sender.
+import assert from 'node:assert/strict';
+import { after, before, describe, test } from 'node:test';
+import { adminClient, lastEmailCode, startApp } from './helpers.mjs';
+import { fakeReloadly } from './fakes.mjs';
+
+let server;
+let reloadly;
+let admin;
+let prisma;
+let ledger;
+let gifts;
+let mtn;
+let airtel;
+
+before(async () => {
+  reloadly = await fakeReloadly();
+  server = await startApp({ env: reloadly.env });
+  admin = await adminClient(server);
+  prisma = server.app.get((await import('../dist/database/prisma.service.js')).PrismaService);
+  ledger = server.app.get((await import('../dist/ledger/ledger.service.js')).LedgerService);
+  gifts = server.app.get((await import('../dist/gifts/gifts.service.js')).GiftsService);
+  for (const source of ['open_exchange_rates', 'flutterwave']) {
+    await prisma.exchangeRate.create({ data: { currency: 'NGN', source, unitsPerUsd: 1500, fetchedAt: new Date(Date.now() + 3600_000) } });
+  }
+  assert.equal((await admin.post('/v1/admin/suppliers/reloadly/sync')).status, 200);
+  mtn = await prisma.product.findUniqueOrThrow({ where: { key: 'airtime:NG:mtn:topup' } });
+  airtel = await prisma.product.findFirstOrThrow({ where: { category: 'airtime', country: 'NG', brand: 'airtel' } });
+  assert.equal((await admin.post('/v1/admin/products/listing', { listed: true, product_ids: [mtn.id, airtel.id] })).status, 200);
+});
+
+after(async () => {
+  await server?.close();
+  await reloadly?.close();
+});
+
+const ledgerOk = async () => assert.equal((await admin.get('/v1/admin/ledger/check')).json.ok, true);
+const giftsOn = async enabled => assert.equal((await admin.put('/v1/admin/switches/gifts', { enabled })).status, 200);
+
+function store() {
+  let token = null;
+  const request = async (method, path, body) => {
+    const res = await fetch(`${server.base}${path}`, {
+      method,
+      headers: {
+        ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+        ...(token ? { 'bitocard-customer-session': token, 'bitocard-transaction-pin': '246802' } : {}),
+        ...(method === 'POST' ? { 'idempotency-key': `gift-${Date.now()}-${Math.random()}` } : {}),
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+    const text = await res.text();
+    const json = text ? JSON.parse(text) : null;
+    if (json?.session?.token) token = json.session.token;
+    return { status: res.status, json };
+  };
+  return { get: path => request('GET', path), post: (path, body = {}) => request('POST', path, body) };
+}
+
+let counter = 0;
+async function customer(name = 'Chidi Okafor') {
+  const shopper = store();
+  const email = `gift${(counter += 1)}-${Date.now()}@example.com`;
+  const signup = await shopper.post('/v1/store/account/signup', { name, email, password: 'correct horse battery', country: 'NG' });
+  assert.equal(signup.status, 201, JSON.stringify(signup.json));
+  assert.equal((await shopper.post('/v1/store/account/email/verify', { code: await lastEmailCode(server.app, email) })).status, 200);
+  assert.equal((await shopper.post('/v1/store/account/transaction-pin/code')).status, 200);
+  assert.equal((await shopper.post('/v1/store/account/transaction-pin', { code: await lastEmailCode(server.app, email), pin: '246802' })).status, 200);
+  shopper.id = signup.json.customer.id;
+  shopper.email = email;
+  return shopper;
+}
+
+/** Money in a customer's live naira wallet (as a top-up would leave it). */
+async function fund(shopper, amount) {
+  await ledger.post({
+    mode: 'live',
+    type: 'adjustment',
+    reference: `test-fund:${shopper.id}:${Date.now()}:${Math.random()}`,
+    description: 'Test funds',
+    lines: [
+      { account: { kind: 'adjustments', currency: 'NGN' }, debit: BigInt(amount) },
+      { account: { kind: 'customer_wallet', currency: 'NGN', customerId: shopper.id }, credit: BigInt(amount) },
+    ],
+  });
+}
+
+const balance = async (customerId, kind = 'customer_wallet') =>
+  Number((await prisma.ledgerAccount.findFirst({ where: { kind, customerId, mode: 'live', currency: 'NGN' } }))?.balanceMinor ?? 0n);
+
+const tokenOf = url => url.split('/g/')[1];
+
+async function send(sender, body) {
+  const preview = await sender.post('/v1/store/gifts', { kind: 'airtime', visibility: 'private', ...body, preview: true });
+  assert.equal(preview.status, 201, JSON.stringify(preview.json));
+  const sent = await sender.post('/v1/store/gifts', { kind: 'airtime', visibility: 'private', ...body, expected_amount: preview.json.amount, terms_version: preview.json.terms_version });
+  assert.equal(sent.status, 201, JSON.stringify(sent.json));
+  return sent.json;
+}
+
+describe('gifts', () => {
+  before(() => giftsOn(true));
+
+  test('off until switched on: nothing can be sent', async () => {
+    await giftsOn(false);
+    const sender = await customer();
+    assert.equal((await sender.get('/v1/store/gifts/options')).json.available, false);
+    const refused = await sender.post('/v1/store/gifts', { kind: 'airtime', visibility: 'private', product_id: mtn.id, amount: 100_000 });
+    assert.deepEqual([refused.status, refused.json.error.code], [403, 'gifts_unavailable']);
+    await giftsOn(true);
+    const options = (await sender.get('/v1/store/gifts/options')).json;
+    assert.deepEqual([options.available, options.kinds, options.visibilities], [true, ['airtime'], ['private']]);
+  });
+
+  test('sending locks the price from the wallet; terms, the price and the balance are checked first', async () => {
+    const sender = await customer();
+    const base = { kind: 'airtime', visibility: 'private', product_id: mtn.id, amount: 100_000, message: 'Happy birthday!' };
+    const preview = await sender.post('/v1/store/gifts', { ...base, preview: true });
+    assert.equal(preview.status, 201, JSON.stringify(preview.json));
+    assert.ok(preview.json.amount > 0 && preview.json.amount <= 100_000, 'airtime never costs more than its face value');
+    const noTerms = await sender.post('/v1/store/gifts', base);
+    assert.deepEqual([noTerms.status, noTerms.json.error.code], [409, 'terms_not_accepted']);
+    const changed = await sender.post('/v1/store/gifts', { ...base, terms_version: preview.json.terms_version, expected_amount: preview.json.amount + 1 });
+    assert.equal(changed.json.error.code, 'price_changed');
+    const empty = await sender.post('/v1/store/gifts', { ...base, terms_version: preview.json.terms_version });
+    assert.deepEqual([empty.status, empty.json.error.code], [402, 'wallet_balance_low']);
+    const link = await sender.post('/v1/store/gifts', { ...base, message: 'Call me on 0803 123 4567', terms_version: preview.json.terms_version });
+    assert.deepEqual([link.status, link.json.error.param], [400, 'message']);
+
+    await fund(sender, 500_000);
+    const gift = await send(sender, base);
+    assert.match(gift.url, /\/g\/bcg_[A-Za-z0-9_-]{22}$/);
+    assert.match(gift.number, /^G-\d{6}$/);
+    assert.deepEqual([gift.status, gift.network, gift.sender_name, gift.message], ['open', 'mtn', 'Chidi O.', 'Happy birthday!']);
+    assert.equal(await balance(sender.id), 500_000 - gift.locked);
+    assert.equal(await balance(sender.id, 'customer_wallet_locked'), gift.locked);
+    assert.equal((await sender.get(`/v1/store/gifts/${gift.id}`)).json.url, gift.url, 'the sender sees the link again');
+    await ledgerOk();
+  });
+
+  test('claimed by someone signed in: the airtime goes to their number, the rest of the lock back to the sender', async () => {
+    const sender = await customer();
+    await fund(sender, 500_000);
+    const gift = await send(sender, { product_id: mtn.id, amount: 100_000 });
+    const token = tokenOf(gift.url);
+
+    const view = await fetch(`${server.base}/v1/store/gifts/claim/${token}`).then(res => res.json());
+    assert.deepEqual([view.status, view.face_value, view.sender_name, view.network, view.phone], ['open', 100_000, 'Chidi O.', 'mtn', null]);
+    assert.equal((await fetch(`${server.base}/v1/store/gifts/claim/bcg_${'x'.repeat(22)}`)).status, 404);
+
+    const signedOut = store();
+    assert.equal((await signedOut.post(`/v1/store/gifts/claim/${token}`, { phone: '08031234567' })).status, 401);
+
+    const friend = await customer('Ada Eze');
+    const wrong = await friend.post(`/v1/store/gifts/claim/${token}`, { phone: '08021234567' });
+    assert.deepEqual([wrong.status, wrong.json.error.code], [400, 'network_mismatch']);
+    const claimed = await friend.post(`/v1/store/gifts/claim/${token}`, { phone: '08031234567' });
+    assert.equal(claimed.status, 200, JSON.stringify(claimed.json));
+    assert.deepEqual([claimed.json.status, claimed.json.claimed_by_you, claimed.json.phone], ['claimed', true, '+2348031234567']);
+
+    const topup = Object.values(reloadly.state.transactions).at(-1);
+    assert.match(topup.request.recipientPhone.number, /2348031234567$/);
+    const row = await prisma.gift.findUniqueOrThrow({ where: { id: gift.id } });
+    const checkout = await prisma.checkout.findUniqueOrThrow({ where: { id: row.checkoutId } });
+    assert.deepEqual([checkout.gateway, checkout.status, checkout.customerId], ['gift', 'completed', sender.id]);
+    assert.equal(await balance(sender.id), 500_000 - Number(checkout.amountMinor), 'the sender paid only the price');
+    assert.equal(await balance(sender.id, 'customer_wallet_locked'), 0);
+
+    const mine = (await sender.get(`/v1/store/gifts/${gift.id}`)).json;
+    assert.deepEqual([mine.status, mine.claimed_by], ['claimed', { phone: '+2348031234567' }]);
+    const notice = await prisma.notification.findFirst({ where: { customerId: sender.id, type: 'customer.gift.claimed' } });
+    assert.match(notice.body, /claimed by \+2348031234567/);
+    const again = await (await customer()).post(`/v1/store/gifts/claim/${token}`, { phone: '08039876543' });
+    assert.equal(again.json.error.code, 'gift_already_claimed');
+    await ledgerOk();
+  });
+
+  test('any network: the claimer’s number decides the product; one that cannot be supplied now leaves the gift open', async () => {
+    const sender = await customer();
+    await fund(sender, 500_000);
+    const gift = await send(sender, { country: 'NG', amount: 100_000 });
+    assert.equal(gift.network, null);
+    const friend = await customer();
+    // The fake's Airtel offer cannot be priced: refused in the gift's words, nothing taken, the gift still open.
+    const notNow = await friend.post(`/v1/store/gifts/claim/${tokenOf(gift.url)}`, { phone: '08021234567' });
+    assert.deepEqual([notNow.status, notNow.json.error.code], [409, 'gift_unavailable']);
+    assert.equal((await sender.get(`/v1/store/gifts/${gift.id}`)).json.status, 'open');
+    assert.equal(await balance(sender.id, 'customer_wallet_locked'), gift.locked);
+    const claimed = await friend.post(`/v1/store/gifts/claim/${tokenOf(gift.url)}`, { phone: '08031234567' });
+    assert.equal(claimed.status, 200, JSON.stringify(claimed.json));
+    assert.equal(claimed.json.status, 'claimed');
+    const row = await prisma.gift.findUniqueOrThrow({ where: { id: gift.id } });
+    const checkout = await prisma.checkout.findUniqueOrThrow({ where: { id: row.checkoutId } });
+    const quote = await prisma.quote.findUniqueOrThrow({ where: { id: checkout.quoteId } });
+    assert.equal(quote.productId, mtn.id, 'an MTN number, so MTN airtime');
+    assert.equal(await balance(sender.id, 'customer_wallet_locked'), 0);
+    await ledgerOk();
+  });
+
+  test('a failed claim reopens the gift with its money back in the lock; three failures end it', async () => {
+    const sender = await customer();
+    await fund(sender, 500_000);
+    const gift = await send(sender, { product_id: mtn.id, amount: 100_000 });
+    const token = tokenOf(gift.url);
+    const friend = await customer();
+    reloadly.state.orderReply = { status: 'FAILED' };
+    try {
+      const first = await friend.post(`/v1/store/gifts/claim/${token}`, { phone: '08031234567' });
+      assert.equal(first.status, 200, JSON.stringify(first.json));
+      assert.equal(first.json.status, 'open');
+      assert.match(first.json.failure_reason, /could not be sent/);
+      assert.equal(await balance(sender.id, 'customer_wallet_locked'), gift.locked, 'the whole lock again');
+      assert.equal(await balance(sender.id), 500_000 - gift.locked);
+      await friend.post(`/v1/store/gifts/claim/${token}`, { phone: '08031234567' });
+      const third = await friend.post(`/v1/store/gifts/claim/${token}`, { phone: '08031234567' });
+      assert.equal(third.json.status, 'failed');
+    } finally {
+      reloadly.state.orderReply = { status: 'SUCCESSFUL' };
+    }
+    assert.equal(await balance(sender.id), 500_000, 'everything back with the sender');
+    assert.equal(await balance(sender.id, 'customer_wallet_locked'), 0);
+    assert.ok(await prisma.notification.findFirst({ where: { customerId: sender.id, type: 'customer.gift.failed' } }));
+    const claims = await prisma.giftClaim.findMany({ where: { giftId: gift.id } });
+    assert.deepEqual(claims.map(claim => claim.outcome), ['failed', 'failed', 'failed']);
+    await ledgerOk();
+  });
+
+  test('two people claiming at once: one gets it, the other is told it is taken; the airtime is sent once', async () => {
+    const sender = await customer();
+    await fund(sender, 500_000);
+    const gift = await send(sender, { product_id: mtn.id, amount: 100_000 });
+    const [a, b] = await Promise.all([customer(), customer()]);
+    const sentBefore = Object.keys(reloadly.state.transactions).length;
+    const results = await Promise.all([
+      a.post(`/v1/store/gifts/claim/${tokenOf(gift.url)}`, { phone: '08031234567' }),
+      b.post(`/v1/store/gifts/claim/${tokenOf(gift.url)}`, { phone: '08039876543' }),
+    ]);
+    assert.deepEqual(results.map(result => result.status).sort(), [200, 409]);
+    assert.equal(results.find(result => result.status === 409).json.error.code, 'gift_already_claimed');
+    assert.equal(Object.keys(reloadly.state.transactions).length, sentBefore + 1);
+    assert.equal(await prisma.checkout.count({ where: { giftId: gift.id } }), 1);
+    await ledgerOk();
+  });
+
+  test('cancelled or expired: the lock goes back once; a named recipient only', async () => {
+    const sender = await customer();
+    await fund(sender, 500_000);
+    const cancelled = await send(sender, { product_id: mtn.id, amount: 100_000 });
+    const done = await sender.post(`/v1/store/gifts/${cancelled.id}/cancel`);
+    assert.equal(done.json.status, 'cancelled');
+    assert.equal((await sender.post(`/v1/store/gifts/${cancelled.id}/cancel`)).json.error.code, 'gift_not_open');
+    assert.equal(await balance(sender.id), 500_000);
+    const claim = await (await customer()).post(`/v1/store/gifts/claim/${tokenOf(cancelled.url)}`, { phone: '08031234567' });
+    assert.equal(claim.json.error.code, 'gift_ended');
+
+    const named = await send(sender, { product_id: mtn.id, amount: 100_000, recipient_email: 'someone.else@example.com' });
+    const stranger = await customer();
+    assert.equal((await stranger.post(`/v1/store/gifts/claim/${tokenOf(named.url)}`, { phone: '08031234567' })).json.error.code, 'gift_not_for_you');
+    assert.equal((await stranger.get(`/v1/store/gifts/${named.id}`)).status, 404, "never another customer's gift");
+
+    await prisma.gift.update({ where: { id: named.id }, data: { expiresAt: new Date(Date.now() - 1000) } });
+    assert.equal((await gifts.job()).expired, 1);
+    assert.equal((await gifts.job()).expired, 0, 'safe to run twice');
+    assert.equal(await balance(sender.id), 500_000);
+    assert.equal((await sender.get(`/v1/store/gifts/${named.id}`)).json.status, 'expired');
+    await ledgerOk();
+  });
+
+  test('limits per market; admins see gifts without their link and cancel them', async () => {
+    const sender = await customer();
+    await fund(sender, 1_000_000);
+    const set = await admin.put('/v1/admin/gifts/settings/NG', { max_per_day: 1 });
+    assert.equal(set.status, 200, JSON.stringify(set.json));
+    try {
+      const gift = await send(sender, { product_id: mtn.id, amount: 100_000 });
+      const second = await sender.post('/v1/store/gifts', { kind: 'airtime', visibility: 'private', product_id: mtn.id, amount: 100_000, terms_version: '2026-12-01' });
+      assert.equal(second.json.error.code, 'gift_daily_limit');
+
+      const listed = await admin.get(`/v1/admin/gifts?q=${gift.number}`);
+      assert.equal(listed.json.data.length, 1);
+      assert.equal(JSON.stringify(listed.json).includes('bcg_'), false, 'never the link');
+      const cancelled = await admin.post(`/v1/admin/gifts/${gift.id}/cancel`, { reason: 'Reported as sent by mistake' });
+      assert.equal(cancelled.json.status, 'cancelled');
+      assert.ok(await prisma.auditLog.findFirst({ where: { action: 'gift.cancelled', targetId: gift.id } }));
+      assert.equal(await balance(sender.id), 1_000_000);
+    } finally {
+      await admin.put('/v1/admin/gifts/settings/NG', { max_per_day: 20 });
+    }
+    await ledgerOk();
+  });
+});

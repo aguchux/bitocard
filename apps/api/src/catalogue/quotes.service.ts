@@ -192,6 +192,28 @@ export class QuotesService {
     return presentQuote(quote);
   }
 
+  /**
+   * What one unit of a product at this face value would cost the customer now, tax included, without saving a quote or
+   * checking a recipient (gifts: the price locked before anyone has given a number). BitoCard-sourced offers only, as a
+   * hosted store's wallet checkout buys. Throws as `create` does when the product cannot be sold.
+   */
+  async estimate(resellerId: string, mode: LedgerMode, productId: string, faceValue: number) {
+    const ctx = await this.pricing.context(resellerId, mode);
+    ctx.own.clear();
+    const product = await this.prisma.product.findUnique({ where: { id: productId }, include: offersInclude });
+    if (!product) throw invalid('No such product.', 'product_id', 'resource_missing');
+    const reason = this.pricing.unavailableReason(ctx, product);
+    if (reason) throw reason;
+    const face = BigInt(faceValue);
+    if (product.denominationType === 'fixed' ? !product.fixedValues.includes(face) : face < (product.minValueMinor ?? 1n) || face > (product.maxValueMinor ?? face)) {
+      throw invalid('This face value is not offered for the product.', 'face_value');
+    }
+    const priced = await this.pricing.choose(ctx, product, face);
+    let price = priced.price;
+    if (ctx.country.categories.some(c => c.category === product.category && c.taxable)) price = (await this.tax.calculate(ctx.country.code, priced.price, mode)).gross;
+    return { priceMinor: price, currency: ctx.currency, product };
+  }
+
   async get(resellerId: string, mode: LedgerMode, id: string) {
     const quote = await this.prisma.quote.findFirst({ where: { id, resellerId, mode }, include: { product: true } });
     if (!quote) throw new ApiError(HttpStatus.NOT_FOUND, 'not_found_error', 'resource_missing', 'No such quote.');

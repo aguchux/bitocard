@@ -67,6 +67,11 @@ export const switchDefinitions = {
     description:
       "The airtime exchange on bitocard.com: customers sell unused airtime to BitoCard (sent to its collector lines, credited to their wallet after a hold) and buy airtime from the pool at a discount, with the pool shown to everyone. Off until the networks and lawyers have cleared it.",
   },
+  gifts: {
+    scopes: ['global', 'country', 'reseller'],
+    description:
+      "Gifts: customers send airtime as a gift by link from their wallet (locked until claimed); the receiver signs in at the same store and claims it to their number. Unclaimed gifts return to the sender when they expire. Off until the gift terms are published.",
+  },
   bank_deposits: {
     scopes: ['global', 'country'],
     description:

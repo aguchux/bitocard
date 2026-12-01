@@ -1,4 +1,5 @@
 import { AirtimeModule } from '../airtime/airtime.controller.js';
+import { GiftsModule } from '../gifts/gifts.controller.js';
 import { BankDepositsModule } from '../bank-deposits/bank-deposits.controller.js';
 import { GiftCardSalesModule } from '../gift-card-sales/gift-card-sales.controller.js';
 import { Module } from '@nestjs/common';
@@ -18,5 +19,5 @@ import { ClassifiedsModule } from '../classifieds/classifieds.module.js';
 import { ShopAssistantModule } from '../classifieds/assistant/assistant.module.js';
 import { ResaleModule } from '../resale/resale.module.js';
 
-@Module({ imports: [CheckoutModule, FxModule, PaymentsModule, PayoutsModule, BillingModule, OrdersModule, IdentityModule, ResellerIntegrationsModule, DomainsModule, StoresModule, SupportModule, ClassifiedsModule, ShopAssistantModule, ResaleModule, GiftCardSalesModule, AirtimeModule, BankDepositsModule], controllers: [CronController] })
+@Module({ imports: [CheckoutModule, FxModule, PaymentsModule, PayoutsModule, BillingModule, OrdersModule, IdentityModule, ResellerIntegrationsModule, DomainsModule, StoresModule, SupportModule, ClassifiedsModule, ShopAssistantModule, ResaleModule, GiftCardSalesModule, AirtimeModule, BankDepositsModule, GiftsModule], controllers: [CronController] })
 export class CronModule {}

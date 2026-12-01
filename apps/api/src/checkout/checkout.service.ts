@@ -89,6 +89,8 @@ export class CheckoutService implements OnModuleInit {
   private readonly logger = new Logger('Checkout');
   /** Sandbox only: the order outcome to simulate for a checkout being paid now (see `simulate`). */
   private readonly sandboxOrders = new Map<string, 'completed' | 'failed'>();
+  /** Gifts (`GiftsService`): told when a gift's checkout is delivered, or failed and its money is back in the lock. */
+  private giftHooks: { settled(giftId: string, checkoutId: string, outcome: 'completed' | 'failed'): Promise<void> } | null = null;
 
   constructor(
     private readonly invoices: InvoicesService,
@@ -107,6 +109,11 @@ export class CheckoutService implements OnModuleInit {
     private readonly house: HouseService,
     private readonly pricing: PricingService,
   ) {}
+
+  /** Gifts register here (their module imports this one). */
+  onGift(hooks: NonNullable<CheckoutService['giftHooks']>) {
+    this.giftHooks = hooks;
+  }
 
   onModuleInit() {
     this.payments.onCheckout({ paid: id => this.paid(id), failed: id => this.unpaid(id) });
@@ -162,7 +169,9 @@ export class CheckoutService implements OnModuleInit {
         ? presentMethod(checkout.gateway)
         : checkout.gateway === 'wallet'
           ? walletMethod
-          : { object: 'payment_method' as const, id: checkout.gateway, label: 'Sandbox', description: 'Simulated payment', networks: [] as string[] },
+          : checkout.gateway === 'gift'
+            ? { object: 'payment_method' as const, id: 'gift', label: 'Gift', description: 'Paid when the gift was sent', networks: [] as string[] }
+            : { object: 'payment_method' as const, id: checkout.gateway, label: 'Sandbox', description: 'Simulated payment', networks: [] as string[] },
       checkout_url: checkout.status === 'awaiting_payment' && checkout.payment?.status === 'pending' ? checkout.payment.checkoutUrl : null,
       recipient: checkout.quote.recipient ?? null,
       gift_card_review: checkout.giftCardReview ? { rating: checkout.giftCardReview.rating, review: checkout.giftCardReview.review, updated_at: checkout.giftCardReview.updatedAt.toISOString() } : null,
@@ -459,6 +468,71 @@ export class CheckoutService implements OnModuleInit {
     }
     await this.placeOrder(id);
     return this.present((await this.load({ id }))!);
+  }
+
+  /**
+   * A gift being claimed (docs/BITOCARD_GIFTS_PLAN.md): an ordinary checkout on the sender's account, the claimer's
+   * number its recipient, paid from what the sender locked when making the gift. Only the price leaves the lock (to the
+   * seller's `customer_payments`, as a wallet purchase); the rest stays there until the gift settles. Refused, with
+   * nothing taken, when the price now is more than was locked (`gift_price_changed`) or the product cannot be sold.
+   * Returns the checkout once its order is placed (delivered, failed or still on its way).
+   */
+  async claimGift(input: {
+    giftId: string;
+    store: Store;
+    senderId: string;
+    sellerId: string;
+    mode: Checkout['mode'];
+    productId: string;
+    faceValue: bigint;
+    phone: string;
+    lockedMinor: bigint;
+    currency: string;
+    productName: string;
+  }) {
+    const presented = await this.quotes.create(
+      input.sellerId,
+      input.mode,
+      { product_id: input.productId, face_value: Number(input.faceValue), recipient: { phone: input.phone }, customer_reference: input.senderId },
+      { ownSources: false, storeId: input.store.id },
+    );
+    const quote = await this.prisma.quote.findUniqueOrThrow({ where: { id: presented.id } });
+    if (quote.currency !== input.currency || quote.priceMinor > input.lockedMinor) {
+      throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'gift_price_changed', 'This gift cannot be claimed right now: its price has changed. Its sender has been told.');
+    }
+    const id = randomUUID();
+    const entry = await this.ledger.prepare({
+      mode: input.mode,
+      type: 'gift_claim',
+      reference: `gift:${input.giftId}:pay:${id}`,
+      resellerId: input.sellerId,
+      description: `Gift claimed: ${input.productName} for ${input.phone}`,
+      metadata: { gift_id: input.giftId, checkout_id: id },
+      lines: [
+        { account: { kind: 'customer_wallet_locked', currency: quote.currency, customerId: input.senderId }, debit: quote.priceMinor },
+        { account: { kind: 'customer_payments', currency: quote.currency, resellerId: input.sellerId }, credit: quote.priceMinor },
+      ],
+    });
+    await this.prisma.$transaction(async tx => {
+      await tx.checkout.create({
+        data: {
+          id,
+          storeId: input.store.id,
+          customerId: input.senderId,
+          resellerId: input.sellerId,
+          mode: input.mode,
+          quoteId: quote.id,
+          gateway: 'gift',
+          giftId: input.giftId,
+          amountMinor: quote.priceMinor,
+          currency: quote.currency,
+          status: 'paid',
+        },
+      });
+      await this.ledger.write(tx, entry);
+    });
+    await this.placeOrder(id);
+    return this.prisma.checkout.findUniqueOrThrow({ where: { id } });
   }
 
   /**
@@ -767,7 +841,9 @@ export class CheckoutService implements OnModuleInit {
     const recipient = { customerId: checkout.customerId, storeId: checkout.storeId };
     if (outcome === 'completed') {
       const done = await this.prisma.checkout.updateMany({ where: { id: checkout.id, status: 'paid' }, data: { status: 'completed' } });
-      if (done.count === 1) {
+      // A gift's sender hears from the gift itself, not as an order of their own.
+      if (done.count === 1 && checkout.giftId) await this.giftHooks?.settled(checkout.giftId, checkout.id, 'completed');
+      else if (done.count === 1) {
         await this.inbox.customer(recipient, 'customer.order.completed', {
           subject: checkout.id,
           title: `${product.name} delivered`,
@@ -783,7 +859,8 @@ export class CheckoutService implements OnModuleInit {
       where: { id: checkout.id, status: { in: ['paid', 'completed'] } },
       data: { status: 'refund_pending', refundKind: 'undelivered', failureReason: 'Your order could not be completed. Your payment is being refunded.' },
     });
-    if (moved.count === 1) {
+    if (moved.count === 1 && checkout.giftId) await this.refund(checkout.id);
+    else if (moved.count === 1) {
       await this.inbox.customer(recipient, 'customer.order.failed', {
         subject: checkout.id,
         title: `${product.name} could not be delivered`,
@@ -813,8 +890,8 @@ export class CheckoutService implements OnModuleInit {
    */
   async refund(checkoutId: string) {
     const found = await this.prisma.checkout.findUnique({ where: { id: checkoutId }, include: { payment: true } });
-    // Paid from the wallet: straight back to it (no gateway).
-    if (found?.status === 'refund_pending' && found.gateway === 'wallet') {
+    // Paid from the wallet (or a gift's lock): straight back to it (no gateway).
+    if (found?.status === 'refund_pending' && (found.gateway === 'wallet' || found.gateway === 'gift')) {
       await this.refunded(found.id);
       return (await this.prisma.checkout.findUniqueOrThrow({ where: { id: found.id } })).status;
     }
@@ -869,6 +946,10 @@ export class CheckoutService implements OnModuleInit {
     // Paid through BitoCard's gateway: what the customer paid leaves `customer_payments` (to the gateway, or back to the
     // customer's wallet when they paid from it). The reseller's own gateway never touched BitoCard's ledger.
     const toWallet = checkout.gateway === 'wallet';
+    // A gift's undelivered claim goes back into the sender's lock (the gift reopens); a delivered one an admin refunded
+    // goes to their spendable wallet, as the gift is over.
+    const toLock = checkout.gateway === 'gift' && checkout.refundKind !== 'admin';
+    const toSender = checkout.gateway === 'gift' && !toLock;
     const entry = checkout.connectionId
       ? null
       : await this.ledger.prepare({
@@ -888,9 +969,11 @@ export class CheckoutService implements OnModuleInit {
                   { account: { kind: 'customer_wallet' as const, currency: checkout.walletCurrency, customerId: checkout.customerId }, credit: checkout.walletAmountMinor },
                 ]
               : [
-                  toWallet
-                    ? { account: { kind: 'customer_wallet' as const, currency: checkout.currency, customerId: checkout.customerId }, credit: checkout.amountMinor }
-                    : { account: { kind: 'provider_balance' as const, currency: checkout.currency, provider: checkout.payment!.provider }, credit: checkout.amountMinor },
+                  toLock
+                    ? { account: { kind: 'customer_wallet_locked' as const, currency: checkout.currency, customerId: checkout.customerId }, credit: checkout.amountMinor }
+                    : toWallet || toSender
+                      ? { account: { kind: 'customer_wallet' as const, currency: checkout.currency, customerId: checkout.customerId }, credit: checkout.amountMinor }
+                      : { account: { kind: 'provider_balance' as const, currency: checkout.currency, provider: checkout.payment!.provider }, credit: checkout.amountMinor },
                 ]),
           ],
         });
@@ -900,6 +983,10 @@ export class CheckoutService implements OnModuleInit {
       return claimed.count === 1;
     });
     if (!done) return;
+    if (toLock) {
+      await this.giftHooks?.settled(checkout.giftId!, checkout.id, 'failed');
+      return;
+    }
     // BitoCard keeps its gateway fee only for a sale that was delivered.
     if (checkout.feeChargeId && checkout.refundKind !== 'admin') {
       await this.returnFee(checkout.feeChargeId, 'The order was not delivered').catch(error => this.logger.error({ err: error, checkoutId }, 'Gateway fee not returned'));
@@ -907,7 +994,7 @@ export class CheckoutService implements OnModuleInit {
     await this.inbox.customer({ customerId: checkout.customerId, storeId: checkout.storeId }, 'customer.order.refunded', {
       subject: checkout.id,
       title: `${checkout.walletCurrency && checkout.walletAmountMinor ? formatMoney(checkout.walletAmountMinor, checkout.walletCurrency) : formatMoney(checkout.amountMinor, checkout.currency)} refunded`,
-      body: toWallet ? 'Your refund is back in your wallet, ready to spend.' : 'Your refund has been sent to how you paid. Banks and mobile money providers can take a few days to show it.',
+      body: toWallet || toSender ? 'Your refund is back in your wallet, ready to spend.' : 'Your refund has been sent to how you paid. Banks and mobile money providers can take a few days to show it.',
       link: `/account/orders/${checkout.id}`,
       mode: checkout.mode,
     });

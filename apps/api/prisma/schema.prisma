@@ -2808,6 +2808,9 @@ model Checkout {
   refundKind        String?         @map("refund_kind")
   refundedAt        DateTime?       @map("refunded_at")
   failureReason     String?         @map("failure_reason")
+  /// Made by claiming a gift (docs/BITOCARD_GIFTS_PLAN.md): paid from the sender's locked money (`gateway: gift`), and
+  /// refunded back to it, never to their spendable wallet; the gift then reopens.
+  giftId            String?         @map("gift_id") @db.Uuid
   createdAt         DateTime        @default(now()) @map("created_at")
   updatedAt         DateTime        @updatedAt @map("updated_at")
   store             Store           @relation(fields: [storeId], references: [id])
@@ -2818,6 +2821,7 @@ model Checkout {
 
   @@index([customerId, createdAt])
   @@index([status, updatedAt])
+  @@index([giftId])
   @@map("checkouts")
 }
 
@@ -5211,4 +5215,89 @@ model ReferralVisitDay {
 
   @@id([customerId, day, channel])
   @@map("referral_visit_days")
+}
+
+/// A gift (docs/BITOCARD_GIFTS_PLAN.md): airtime (data and gift cards to come) a customer pays for now from their wallet
+/// (`locked_minor` moved to `customer_wallet_locked`) and someone else claims later by its link. Claiming makes an
+/// ordinary checkout on the sender's account (`checkout_id`), paid from the lock. A failed claim reopens it; an
+/// unclaimed one returns the lock to the sender's wallet when it expires or is cancelled.
+model Gift {
+  id             String     @id @default(uuid()) @db.Uuid
+  /// Shown as G-000123.
+  number         Int        @unique @default(autoincrement())
+  storeId        String     @map("store_id") @db.Uuid
+  /// The account selling (as for a checkout): the store's reseller, or BitoCard's house account for the product's market.
+  resellerId     String     @map("reseller_id") @db.Uuid
+  senderId       String     @map("sender_id") @db.Uuid
+  mode           LedgerMode
+  /// `airtime` (data and gift_card later).
+  kind           String
+  /// `private` (claimed signed in); `public` later.
+  visibility     String
+  country        String     @db.Char(2)
+  /// The network (brand) the gift is for; null: any network, chosen by the claimer's number.
+  network        String?
+  /// The product for a one-network gift; null for any network.
+  productId      String?    @map("product_id") @db.Uuid
+  faceValueMinor BigInt     @map("face_value_minor")
+  faceCurrency   String     @map("face_currency") @db.Char(3)
+  /// What is locked from the sender's wallet: the most the claim may cost.
+  lockedMinor    BigInt     @map("locked_minor")
+  currency       String     @db.Char(3)
+  message        String?
+  senderName     String     @map("sender_name")
+  /// Private gifts only: only a customer with this confirmed email may claim it.
+  recipientEmail String?    @map("recipient_email")
+  tokenHash      String     @unique @map("token_hash")
+  tokenSealed    String     @map("token_sealed")
+  termsVersion   String     @map("terms_version")
+  /// open, claiming, claimed, failed, expired, cancelled.
+  status         String     @default("open")
+  expiresAt      DateTime   @map("expires_at")
+  claimFailures  Int        @default(0) @map("claim_failures")
+  claimerId      String?    @map("claimer_id") @db.Uuid
+  /// Encrypted.
+  claimerPhone   String?    @map("claimer_phone")
+  claimedAt      DateTime?  @map("claimed_at")
+  checkoutId     String?    @unique @map("checkout_id") @db.Uuid
+  failureReason  String?    @map("failure_reason")
+  endedAt        DateTime?  @map("ended_at")
+  createdAt      DateTime   @default(now()) @map("created_at")
+  updatedAt      DateTime   @updatedAt @map("updated_at")
+
+  @@index([senderId, createdAt])
+  @@index([status, expiresAt])
+  @@map("gifts")
+}
+
+/// Every attempt to claim a gift, with who and what happened (numbers only as HMACs).
+model GiftClaim {
+  id         String   @id @default(uuid()) @db.Uuid
+  giftId     String   @map("gift_id") @db.Uuid
+  customerId String?  @map("customer_id") @db.Uuid
+  phoneHash  String?  @map("phone_hash")
+  /// claimed, refused, failed.
+  outcome    String
+  code       String?
+  checkoutId String?  @map("checkout_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@index([giftId, createdAt])
+  @@index([phoneHash, createdAt])
+  @@map("gift_claims")
+}
+
+/// A market's gift limits (defaults in code where a market has no row).
+model GiftSetting {
+  country           String   @id @db.Char(2)
+  maxOpenPerSender  Int      @map("max_open_per_sender")
+  maxGiftMinor      BigInt?  @map("max_gift_minor")
+  maxLockedMinor    BigInt?  @map("max_locked_minor")
+  maxPerDay         Int      @map("max_per_day")
+  defaultExpiryDays Int      @map("default_expiry_days")
+  maxExpiryDays     Int      @map("max_expiry_days")
+  claimsPerPhoneDay Int      @map("claims_per_phone_day")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  @@map("gift_settings")
 }

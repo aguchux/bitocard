@@ -1,6 +1,6 @@
 # Gifts: send airtime, data and gift cards by link (plan, 1 December 2026)
 
-**Status:** planned, nothing built. Behind a new switch, `gifts`, off by default.
+**Status:** phase 1 built 1 December 2026 (see **Build progress** at the end); local only, not deployed. Behind the `gifts` switch, off by default.
 
 ## What the owner asked
 
@@ -227,3 +227,29 @@ Each goes to the inbox, push and email (`customer.gift.claimed|failed|expired|ne
 - **Gifts paid by card at the time of sending, without a wallet?** Recommended: wallet only at first (top up first), since the lock is a wallet movement.
 - **Default expiry?** Recommended: 30 days, with 90 the longest.
 - **Gift card claims across countries** (a US Amazon card claimed by someone in Nigeria)? Recommended: allowed. The card is the product, and the claimer just receives a code.
+
+## Build progress
+
+**Phase 1 (built, 1 December 2026): private airtime gifts, in the API only.**
+
+- **Data:** migration `20270306000000_gifts` adds `gifts`, `gift_claims`, `gift_settings` and `checkouts.gift_id`.
+- **Switch and job:** the switch `gifts` (global, country or reseller). The hourly `gifts` job (`23 * * * *`, BitoCard's) ends unclaimed gifts.
+- **Code:** `apps/api/src/gifts/` (`GiftsService`, `CustomerGiftsController`, `AdminGiftsController`, `GiftsModule`).
+- **Sending:** `GET /v1/store/gifts/options`, then `POST /v1/store/gifts` with `{ kind: airtime, visibility: private, product_id | country, amount, message?, expires_in_days?, recipient_email?, preview?, expected_amount?, terms_version }`.
+  - It needs the transaction PIN (`TransactionPinGuard`) and the sender's identity check where the market's airtime rule asks for one.
+  - It locks the price now (`QuotesService.estimate`; for any network, the dearest of the country's airtime products on sale), plus 5% when the price is in another currency than the face value.
+  - Refusals: `terms_not_accepted`, `price_changed`, `wallet_balance_low`, `too_many_gifts`, `gift_daily_limit`, `gift_limit_reached`, `gift_too_large` and `gift_unavailable`.
+  - `GET /v1/store/gifts(/:id)` gives the sender their gifts, with the link. `POST /v1/store/gifts/:id/cancel` cancels one.
+- **Claiming:** `GET /v1/store/gifts/claim/:token` is public and `no-store`. `POST /v1/store/gifts/claim/:token { phone, network? }` needs a signed-in customer of the same store with a confirmed email.
+  - The number's network is detected (`network_mismatch` for a one-network gift; `network_required` when an any-network gift's number cannot be told).
+  - At most 5 claims per number a day (`claim_limit`).
+  - `CheckoutService.claimGift` makes the checkout (`gateway: gift`), paid `gift:<id>:pay:<checkout>` from the lock.
+  - Refusals: `gift_already_claimed`, `gift_ended`, `gift_not_for_you`, `gift_price_changed` (the sender is told) and `gift_unavailable`.
+- **Settling:**
+  - Delivered: what the lock still holds goes back (`gift:<id>:unlock`), and the sender is told who claimed it (`customer.gift.claimed`).
+  - Failed: the refund goes back into the lock and the gift reopens; after 3 failures it ends `failed` with everything back (`customer.gift.failed`).
+  - Cancelled or expired: everything back (`customer.gift.expired`).
+  - A delivered gift order that finance refunds goes to the sender's spendable wallet.
+- **Admins:** `GET /v1/admin/gifts(?status&q)` and `/:id` with its claims (never the link or the claimer's number). `POST /v1/admin/gifts/:id/cancel { reason }` (operations, audited `gift.cancelled`). `GET|PUT /v1/admin/gifts/settings/:country` (finance with step-up for changes; audited `gift.settings_changed`).
+- **Tests:** `apps/api/test/gifts.test.mjs` (PGlite and Docker).
+- **Not yet:** public gifts, the `/g/` pages and card image, every screen, data and gift cards, resellers' API, and the app (phases 2 to 5).

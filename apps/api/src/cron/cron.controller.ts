@@ -1,5 +1,6 @@
 import { AirtimeExchangeService } from '../airtime/airtime.service.js';
 import { BankDepositsService } from '../bank-deposits/bank-deposits.service.js';
+import { GiftsService } from '../gifts/gifts.service.js';
 import { GiftCardSalesService } from '../gift-card-sales/gift-card-sales.service.js';
 import { ListingsService } from '../classifieds/listings.service.js';
 import { ListingMediaService } from '../classifieds/media.service.js';
@@ -90,6 +91,7 @@ export class CronController {
     giftCardSales: GiftCardSalesService,
     airtime: AirtimeExchangeService,
     bankDeposits: BankDepositsService,
+    gifts: GiftsService,
   ) {
     this.jobs = {
       /** Hourly. */
@@ -161,6 +163,8 @@ export class CronController {
       airtime: () => airtime.job(),
       /** Hourly: bank deposit requests nobody said they paid within their window expire. */
       'bank-deposits': () => bankDeposits.job(),
+      /** Hourly: gifts not claimed in time end, their money back with the sender. */
+      gifts: () => gifts.job(),
       /**
        * Every 15 minutes: BitoCard Shop listings past their time expire, videos stuck processing fail, open offers past
        * their time expire, unread messages are emailed, chats a year old are deleted, and Safe pay orders past a deadline

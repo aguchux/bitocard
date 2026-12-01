@@ -107,6 +107,11 @@
       "job": "bank-deposits",
       "schedule": "17 * * * *",
       "product": "bitocard"
+    },
+    {
+      "job": "gifts",
+      "schedule": "23 * * * *",
+      "product": "bitocard"
     }
   ]
 }
