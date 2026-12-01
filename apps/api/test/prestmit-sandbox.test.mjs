@@ -160,3 +160,14 @@ test('a request that never got an answer says why, not only "fetch failed"', asy
   assert.equal(networkError(new TypeError('fetch failed', { cause: new Error('unexpected redirect') }), url), 'fetch failed: unexpected redirect (dev-api.prestmit.io)');
   assert.equal(networkError(new DOMException('timed out', 'TimeoutError'), url), 'no answer in time (dev-api.prestmit.io)');
 });
+
+test('a Prestmit address typed without /partners/v1 still reaches the partner API', async () => {
+  const { urlsFor } = await import('../dist/integrations/endpoints.js');
+  const at = (url, environment) => urlsFor({ PRESTMIT_API_URL: url, PRESTMIT_SANDBOX: environment === 'sandbox' }, environment).PRESTMIT_API_URL;
+  assert.equal(at('https://dev-api.prestmit.io', 'sandbox'), 'https://dev-api.prestmit.io/partners/v1');
+  assert.equal(at('https://dev-api.prestmit.io/partners/', 'sandbox'), 'https://dev-api.prestmit.io/partners/v1');
+  assert.equal(at('https://dev-api.prestmit.io/partners/v1/', 'sandbox'), 'https://dev-api.prestmit.io/partners/v1/');
+  assert.equal(at('https://api.prestmit.io', 'live'), 'https://api.prestmit.io/partners/v1');
+  assert.equal(at('https://api.prestmit.io/partners/v1', 'sandbox'), 'https://dev-api.prestmit.io/partners/v1');
+  assert.equal(at('http://127.0.0.1:9999/fake', 'sandbox'), 'http://127.0.0.1:9999/fake');
+});

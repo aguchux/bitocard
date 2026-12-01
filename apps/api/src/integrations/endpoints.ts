@@ -85,9 +85,14 @@ export function inSandbox(config: Config, id: string) {
 /** One provider address for an environment: an override when set, otherwise the live or sandbox address. */
 function resolve(config: Config, address: Address, environment: Environment) {
   const set = config[address.key];
-  if (address.key === 'PRESTMIT_API_URL' && environment === 'sandbox' && typeof set === 'string') {
-    const host = URL.parse(set)?.hostname;
-    if (host === 'api.prestmit.io' || host === 'prestmit.com' || host === 'www.prestmit.com') return address.sandbox;
+  if (address.key === 'PRESTMIT_API_URL' && typeof set === 'string') {
+    const parsed = URL.parse(set);
+    const host = parsed?.hostname;
+    if (environment === 'sandbox' && (host === 'api.prestmit.io' || host === 'prestmit.com' || host === 'www.prestmit.com')) return address.sandbox;
+    // Prestmit's partner API lives under /partners/v1; an address typed without it answers 404 to everything.
+    if ((host === 'api.prestmit.io' || host === 'dev-api.prestmit.io') && parsed && !/^\/partners\/v1\/?$/.test(parsed.pathname)) {
+      return `${parsed.origin}/partners/v1`;
+    }
   }
   if (typeof set === 'string' && set !== address.live) return set;
   return environment === 'sandbox' ? address.sandbox : address.live;

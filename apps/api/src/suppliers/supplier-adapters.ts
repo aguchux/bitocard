@@ -61,7 +61,7 @@ export class SupplierAdapters {
           apiKey: live('prestmit') ? config.PRESTMIT_API_KEY : undefined,
           apiSecret: live('prestmit') ? config.PRESTMIT_API_SECRET : undefined,
           accountPin: config.PRESTMIT_ACCOUNT_PIN,
-          baseUrl: config.PRESTMIT_API_URL,
+          baseUrl: urlsFor(config, 'live').PRESTMIT_API_URL,
         }),
         new VpnresellersAdapter((() => {
           const credentials = integrations.supplier('vpnresellers');
