@@ -1,9 +1,14 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Put, Query, Res } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
-import { IsBoolean, IsIn, IsInt, IsOptional, IsString, Length, Max, Min, ValidateIf } from 'class-validator';
+import type { Response } from 'express';
+import { IsBoolean, IsDateString, IsIn, IsInt, IsOptional, IsString, Length, Max, Min, ValidateIf } from 'class-validator';
 import { AdminRoles, type Caller, CurrentCaller, RealmOnly, StepUp, requireStepUp } from '../auth/caller.js';
 import { adminId } from '../countries/countries.controller.js';
-import type { ResellerStatus } from '../generated/prisma/client.js';
+import type { LedgerMode, ResellerStatus } from '../generated/prisma/client.js';
+import { AuditService } from '../audit/audit.service.js';
+import { reportRange } from '../reports/range.js';
+import { resellerReportPdf } from './reseller-report-pdf.js';
+import { ResellerReportService } from './reseller-report.service.js';
 import { AdminResellersService } from './admin-resellers.service.js';
 
 const statuses = ['pending', 'active', 'suspended'] as const;
@@ -34,11 +39,32 @@ class StoreLimitDto {
   @IsString() @Length(5, 500) reason: string;
 }
 
+class ReportDto {
+  /** Live (the default) or the sandbox. */
+  @IsOptional() @IsIn(['live', 'test']) mode?: LedgerMode;
+  /** The period's start (inclusive); with neither, all time. */
+  @IsOptional() @IsDateString() from?: string;
+  /** The period's end: a plain date covers that whole day. */
+  @IsOptional() @IsDateString() to?: string;
+}
+
+/** The report's period: both ends, one end, or all time. */
+function reportPeriod(query: ReportDto) {
+  if (query.from && query.to) return reportRange(query.from, query.to);
+  if (query.from) return { from: new Date(query.from), to: undefined };
+  if (query.to) return { from: undefined, to: reportRange('1970-01-01', query.to).to };
+  return { from: undefined, to: undefined };
+}
+
 @ApiExcludeController()
 @RealmOnly('admin')
 @Controller('admin')
 export class AdminResellersController {
-  constructor(private readonly resellers: AdminResellersService) {}
+  constructor(
+    private readonly resellers: AdminResellersService,
+    private readonly reports: ResellerReportService,
+    private readonly audit: AuditService,
+  ) {}
 
   @AdminRoles('operations', 'support', 'finance')
   @Get('resellers')
@@ -98,5 +124,30 @@ export class AdminResellersController {
   @Get('resellers/:id/history')
   history(@Param('id', ParseUUIDPipe) id: string) {
     return this.resellers.history(id);
+  }
+
+  /** Everything about one reseller: account, team, checks, stores, wallets, fundings, orders, payouts and activity. */
+  @AdminRoles('operations', 'support', 'finance')
+  @Get('resellers/:id/report')
+  report(@Param('id', ParseUUIDPipe) id: string, @Query() query: ReportDto) {
+    return this.reports.build(id, { mode: query.mode ?? 'live', ...reportPeriod(query) });
+  }
+
+  /** The same report as a PDF; each download is audited, as the file leaves BitoCard's systems. */
+  @AdminRoles('operations', 'support', 'finance')
+  @Get('resellers/:id/report.pdf')
+  async reportPdf(@CurrentCaller() caller: Caller, @Param('id', ParseUUIDPipe) id: string, @Query() query: ReportDto, @Res() res: Response) {
+    const report = await this.reports.build(id, { mode: query.mode ?? 'live', ...reportPeriod(query) });
+    const pdf = await resellerReportPdf(report);
+    await this.audit.record({ actorId: adminId(caller), action: 'reseller.report_exported', targetType: 'reseller', targetId: id, after: { mode: report.mode, from: report.period.from, to: report.period.to } });
+    const slug = report.account.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'reseller';
+    res.set({
+      'content-type': 'application/pdf',
+      'content-length': String(pdf.length),
+      'cache-control': 'no-store, private',
+      'content-disposition': `attachment; filename="bitocard-reseller-${slug}-${report.generated_at.slice(0, 10)}.pdf"`,
+      'x-content-type-options': 'nosniff',
+    });
+    res.end(pdf);
   }
 }

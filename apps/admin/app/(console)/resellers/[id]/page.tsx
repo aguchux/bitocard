@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useParams } from "next/navigation";
-import { Ban, CheckCircle2, Landmark, ReceiptText, RotateCcw, ShieldCheck, Wallet } from "lucide-react";
+import { Ban, CheckCircle2, FileText, Landmark, ReceiptText, RotateCcw, ShieldCheck, Wallet } from "lucide-react";
 import {
   ActionDialog,
   Button,
@@ -79,6 +79,10 @@ export default function ResellerPage() {
               <>
                 <AppLink href={`/orders/fundings?reseller_id=${reseller.id}`} className="inline-flex min-h-11 items-center gap-2 rounded-xl px-4 text-sm font-semibold text-muted hover:bg-white hover:text-ink"><Wallet className="size-4" aria-hidden />Fundings</AppLink>
                 <AppLink href={`/orders/reserved-accounts?reseller_id=${reseller.id}`} className="inline-flex min-h-11 items-center gap-2 rounded-xl px-4 text-sm font-semibold text-muted hover:bg-white hover:text-ink"><Landmark className="size-4" aria-hidden />Static accounts</AppLink>
+                <AppLink href={`/resellers/${reseller.id}/report`} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-line bg-white px-4 text-sm font-semibold text-ink hover:bg-canvas">
+                  <FileText className="size-4" aria-hidden />
+                  Report
+                </AppLink>
                 {operator ? (
                   <>
                     <AppLink href={`/orders?reseller=${reseller.id}`} className="inline-flex min-h-11 items-center gap-2 rounded-xl px-4 text-sm font-semibold text-muted hover:bg-white hover:text-ink">

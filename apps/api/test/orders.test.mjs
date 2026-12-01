@@ -474,3 +474,43 @@ describe('tax, receipts and refunds', () => {
     await ledgerOk();
   });
 });
+
+describe('the admin reseller report', () => {
+  test('support sees everything about a reseller in one report (no supplier names), and finance downloads it as an audited PDF', async () => {
+    const { browser, resellerId, email } = await funded();
+    const q = await quote(browser, { product_id: await amazon(), face_value: 1000, quantity: 1, customer_reference: 'cust-report' }, sandbox);
+    assert.equal((await browser.post('/v1/orders', { quote_id: q.id }, sandbox)).status, 201);
+
+    const support = await adminClient(server, ['support']);
+    const res = await support.get(`/v1/admin/resellers/${resellerId}/report?mode=test`);
+    assert.equal(res.status, 200, JSON.stringify(res.json));
+    const report = res.json;
+    assert.deepEqual([report.object, report.mode, report.account.id, report.account.name, report.account.owner.email], ['reseller_report', 'test', resellerId, 'Ada Digital', email]);
+    assert.equal(report.team.length, 1);
+    assert.equal(report.team[0].role, 'owner');
+    assert.equal(report.summary.orders.count, 1);
+    assert.deepEqual([report.orders.data[0].status, report.orders.data[0].customer_reference, report.orders.data[0].price], ['completed', 'cust-report', q.price]);
+    assert.ok(report.wallets.some(w => w.kind === 'reseller_funding'));
+    // The test funding and the order's charge are both on the ledger, with what each did to the wallet.
+    assert.ok(report.ledger.data.some(e => e.wallet_change === 50_000_000));
+    assert.ok(report.ledger.data.some(e => e.wallet_change < 0));
+    assert.doesNotMatch(JSON.stringify(report), /reloadly/i, 'suppliers are never named');
+
+    // A period with nothing in it.
+    const empty = (await support.get(`/v1/admin/resellers/${resellerId}/report?mode=test&from=2020-01-01&to=2020-01-31`)).json;
+    assert.deepEqual([empty.orders.total, empty.ledger.total, empty.period.from], [0, 0, '2020-01-01T00:00:00.000Z']);
+
+    const finance = await adminClient(server, ['finance']);
+    const cookie = [...finance.jar].map(([name, value]) => `${name}=${value}`).join('; ');
+    const pdf = await fetch(`${server.base}/v1/admin/resellers/${resellerId}/report.pdf?mode=test`, { headers: { cookie } });
+    assert.equal(pdf.status, 200);
+    assert.equal(pdf.headers.get('content-type'), 'application/pdf');
+    assert.match(pdf.headers.get('content-disposition'), /attachment; filename="bitocard-reseller-ada-digital-\d{4}-\d{2}-\d{2}\.pdf"/);
+    assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0, 5).toString(), '%PDF-');
+    const audited = await prisma.auditLog.findFirst({ where: { action: 'reseller.report_exported', targetId: resellerId } });
+    assert.ok(audited, 'the export is audited');
+
+    assert.equal((await support.get(`/v1/admin/resellers/00000000-0000-4000-8000-000000000000/report`)).status, 404);
+    assert.notEqual((await browser.get(`/v1/admin/resellers/${resellerId}/report`)).status, 200, 'resellers cannot read it');
+  });
+});

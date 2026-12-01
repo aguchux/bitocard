@@ -558,6 +558,7 @@ export * from './bank-deposits';
 export * from './team';
 export * from './marketing';
 export * from './contact-messages';
+export * from './reseller-report';
 export * from './connect';
 export * from './signup-journeys';
 export * from './posting-journeys';
