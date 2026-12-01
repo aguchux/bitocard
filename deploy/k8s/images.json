@@ -40,22 +40,6 @@
     "args": "APP=@bitocard/admin\nAPP_DIR=apps/admin\nSITE_URL=https://admin.bitocard.com\nAPI_URL=https://api.bitocard.com\nSTOREFRONT_URL=https://bitocard.com\nLEGALS_URL=https://legals.bitocard.com\nSHQ_URL=https://shq.bitocard.com"
   },
   {
-    "name": "bitocard_legals",
-    "image": "golojan/bitocard_legals",
-    "deployment": "legals",
-    "pkg": "@bitocard/legals",
-    "dockerfile": "deploy/k8s/web.Dockerfile",
-    "args": "APP=@bitocard/legals\nAPP_DIR=apps/legals\nSITE_URL=https://legals.bitocard.com\nAPI_URL=https://api.bitocard.com\nSTOREFRONT_URL=https://bitocard.com\nLEGALS_URL=https://legals.bitocard.com\nSHQ_URL=https://shq.bitocard.com"
-  },
-  {
-    "name": "bitocard_docs",
-    "image": "golojan/bitocard_docs",
-    "deployment": "docs",
-    "pkg": "@bitocard/docs",
-    "dockerfile": "deploy/k8s/web.Dockerfile",
-    "args": "APP=@bitocard/docs\nAPP_DIR=apps/docs\nSITE_URL=https://docs.bitocard.com\nAPI_URL=https://api.bitocard.com\nSTOREFRONT_URL=https://bitocard.com\nLEGALS_URL=https://legals.bitocard.com\nSHQ_URL=https://shq.bitocard.com"
-  },
-  {
     "name": "bitocard_verify",
     "image": "golojan/bitocard_verify",
     "deployment": "verify",

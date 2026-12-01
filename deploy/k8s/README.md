@@ -8,7 +8,7 @@ The databases stay on Neon and Redis on Upstash, as today.
 deploy/k8s/
   kustomization.yaml   everything: shared, bitocard, udozo
   shared/              the namespace, the Cloudflare Tunnel, the image pull secret, the apps' network policy
-  bitocard/            api.bitocard.com, bitocard.com (and resellers' store subdomains), shq, admin, legals, docs, verify
+  bitocard/            api.bitocard.com, bitocard.com (and resellers' store subdomains), shq, admin, verify
   udozo/               api.udozo.com, udozo.com (store subdomains and own domains), shq, admin, connect, pos, verify
   bootstrap/           Traefik (and its small size), once per cluster
   */env/               settings and secrets: *.env never committed, *.env.example committed
@@ -78,7 +78,7 @@ Settings and secrets changes are also `deploy.sh`'s, never CI's. Run by hand, th
 | App | Image |
 |---|---|
 | BitoCard's API, Udozo's API | `golojan/bitocard_api`, `golojan/bitocard_udozo_api` |
-| BitoCard: storefront, shq, admin, legals, docs, verify | `golojan/bitocard_storefront` … `golojan/bitocard_verify` |
+| BitoCard: storefront, shq, admin, verify | `golojan/bitocard_storefront` … `golojan/bitocard_verify` |
 | Udozo: udozo.com, shq, admin, connect, pos, verify | `golojan/bitocard_udozo`, `golojan/bitocard_udozo_shq` … `golojan/bitocard_udozo_verify` |
 
 ## Deploying
@@ -117,7 +117,7 @@ service **HTTP** `traefik.traefik.svc.cluster.local:80`, and Traefik sends each 
 | Hostname | Covers |
 |---|---|
 | `bitocard.com` | the storefront |
-| `*.bitocard.com` | every BitoCard subdomain (api, shq, admin, legals, docs, verify) and resellers' stores |
+| `*.bitocard.com` | every BitoCard subdomain (api, shq, admin, verify) and resellers' stores; legals and docs have their own records (below) |
 | `udozo.com` | udozo.com |
 | `*.udozo.com` | every Udozo subdomain (api, shq, admin, connect, pos, verify) and resellers' stores |
 
@@ -136,8 +136,6 @@ its id). A record can only point at the tunnel when it is proxied.
 | `api.bitocard.com` | proxied, to the droplet | bitocard-api |
 | `shq.bitocard.com` | CNAME to Vercel, DNS only | shq |
 | `admin.bitocard.com` | CNAME to Vercel, DNS only | admin |
-| `legals.bitocard.com` | CNAME to Vercel, DNS only | legals |
-| `docs.bitocard.com` | CNAME to Vercel, DNS only | docs |
 | `verify.bitocard.com` | CNAME to Vercel, DNS only | verify |
 | `<store>.bitocard.com` | one DNS-only CNAME to Vercel per store (`StoreHostsService`) | storefront: one proxied `*.bitocard.com` CNAME to the tunnel replaces them |
 | `udozo.com` | A to Vercel, DNS only | udozo |
@@ -153,6 +151,8 @@ its id). A record can only point at the tunnel when it is proxied.
 The apex records (`bitocard.com`, `udozo.com`) become CNAMEs too: Cloudflare allows that at the apex (CNAME flattening).
 
 **Not moving** (they stay on Vercel; keep their records as they are):
+- `legals.bitocard.com` and `docs.bitocard.com`: moved back to Vercel on 1 December 2026 to free the node's memory (see
+  Legals and docs on Vercel below).
 - `shop.bitocard.com`: a Vercel project with no app in this repository any more.
 - `afrippa.com` and its subdomains: Afrippa's own zone and projects.
 
@@ -206,3 +206,30 @@ Each API keeps its own Upstash database, as on the droplet and Vercel. `UPSTASH_
 4. **The droplet.** Stop BitoCard's droplet API once `api.bitocard.com` points here. Suppliers that allowlist an
    address (Remita) need the cluster's outgoing address: the nodes' public IPs, or a NAT gateway.
 5. **Vercel.** Delete the projects only after a week on the cluster.
+
+## Legals and docs on Vercel
+
+`legals.bitocard.com` (apps/legals) and `docs.bitocard.com` (apps/docs) are not on the cluster: they are static sites
+needing nothing from it, so they run on Vercel (De-Golojan Team) and leave the node's memory to the APIs. Each project:
+
+| | legals | docs |
+|---|---|---|
+| Project | `bitocard-legals` | `bitocard-docs` |
+| Root Directory | `apps/legals` | `apps/docs` |
+| Install, build and ignore commands | from `apps/legals/vercel.json` | from `apps/docs/vercel.json` |
+| Environment | `VERCEL_DEEP_CLONE=true` (production and preview) | the same |
+| "Skip deployments when there are no changes to the root directory or its dependencies" | on | **off**: docs is built from `apps/api/openapi.json`, outside its folder, which its ignore command checks |
+| Domain | `legals.bitocard.com` | `docs.bitocard.com` |
+
+DNS (bitocard.com's Cloudflare zone): each host a **DNS-only** (grey) `CNAME` to `cname.vercel-dns.com`, replacing the
+proxied CNAME to the tunnel, once its project serves the domain. **Only after both hosts answer from Vercel**, take
+them off the cluster (the routes of every BitoCard host are one Ingress, so applying it before the DNS moves would
+leave both sites unreachable):
+
+```sh
+kubectl -n bitocard apply -f deploy/k8s/bitocard/ingress.yaml        # the routes without legals and docs
+kubectl -n bitocard delete deployment legals docs
+kubectl -n bitocard delete service legals docs
+```
+
+Never `kubectl apply -k` for this: it resets every Deployment's image to `:latest`.

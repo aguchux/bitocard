@@ -17,12 +17,12 @@ export const namespace = 'bitocard';
  * it signs requests with its API's store server secret. `wildcard` serves resellers' store subdomains; `build` adds
  * build-time values.
  */
+// legals.bitocard.com and docs.bitocard.com are on Vercel (1 December 2026, to free the node's memory): static sites
+// that need nothing from the cluster. Their projects build apps/legals and apps/docs (see deploy/k8s/README.md).
 export const frontends = [
   { name: 'storefront', dir: 'apps/storefront', pkg: '@bitocard/storefront', product: 'bitocard', hosts: ['bitocard.com', 'www.bitocard.com'], wildcard: '*.bitocard.com', site: 'https://bitocard.com', storeSecret: true },
   { name: 'shq', dir: 'apps/shq', pkg: '@bitocard/shq', product: 'bitocard', hosts: ['shq.bitocard.com'], site: 'https://shq.bitocard.com' },
   { name: 'admin', dir: 'apps/admin', pkg: '@bitocard/admin', product: 'bitocard', hosts: ['admin.bitocard.com'], site: 'https://admin.bitocard.com' },
-  { name: 'legals', dir: 'apps/legals', pkg: '@bitocard/legals', product: 'bitocard', hosts: ['legals.bitocard.com'], site: 'https://legals.bitocard.com' },
-  { name: 'docs', dir: 'apps/docs', pkg: '@bitocard/docs', product: 'bitocard', hosts: ['docs.bitocard.com'], site: 'https://docs.bitocard.com' },
   { name: 'verify', dir: 'apps/verify', pkg: '@bitocard/verify', product: 'bitocard', hosts: ['verify.bitocard.com'], site: 'https://verify.bitocard.com' },
   { name: 'udozo', dir: 'apps/udozo', pkg: '@udozo/web', product: 'udozo', hosts: ['udozo.com', 'www.udozo.com'], wildcard: '*.udozo.com', site: 'https://udozo.com', storeSecret: true, catchAll: true },
   { name: 'udozo-shq', dir: 'apps/udozo-shq', pkg: '@udozo/shq', product: 'udozo', hosts: ['shq.udozo.com'], site: 'https://shq.udozo.com' },

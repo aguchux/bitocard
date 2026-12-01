@@ -38,6 +38,4 @@ images:
   - { name: golojan/bitocard_storefront, newTag: latest }
   - { name: golojan/bitocard_shq, newTag: latest }
   - { name: golojan/bitocard_admin, newTag: latest }
-  - { name: golojan/bitocard_legals, newTag: latest }
-  - { name: golojan/bitocard_docs, newTag: latest }
   - { name: golojan/bitocard_verify, newTag: latest }
