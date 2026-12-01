@@ -1,0 +1,229 @@
+# Gifts: send airtime, data and gift cards by link (plan, 1 December 2026)
+
+**Status:** planned, nothing built. Behind a new switch, `gifts`, off by default.
+
+## What the owner asked
+
+As a marketing tool, customers of bitocard.com and of resellers' stores send **airtime, data and gift cards as gifts**:
+
+- The sender chooses what to send, confirms, and **their wallet is debited at once**.
+- They get a **link** whose preview is a drawn **card image (PNG)** showing the amount, with a **Claim** button under it.
+- **Public (open) gifts:** anyone with the link claims, with no account. For airtime and data they type a mobile number, the network is detected, they press Claim, and a status page follows the top-up until it is done.
+- **Private gifts:** the receiver must sign in, or create an account, to claim.
+- **Airtime** may be for a chosen network or **any network** (chosen when it is claimed). **Data** must name its network and plan when the gift is made, because plans belong to networks.
+- **Gift cards** are sent the same way, public or private, and are **claimed to an email address**.
+- The sender accepts terms when sending: a claimed gift is not refunded, including when the wrong person claims it.
+- The sender is told when it is claimed and **which number claimed it**.
+
+## How it works, in one paragraph
+
+A gift is **a purchase the sender pays for now and the claimer completes later**. Making it moves the money from the sender's wallet into their locked wallet (`customer_wallet_locked`, the account the airtime exchange already uses). Claiming it turns it into an ordinary store checkout on the sender's account, paid from that locked money, with the claimer's number or email as the recipient. So pricing, supplier routing, "unclear is not failed", receipts, refunds and the store's margin are all the checkout code that already runs. Nothing is bought from a supplier until the gift is claimed. An unclaimed gift goes back to the sender's wallet when it expires or is cancelled, so BitoCard never keeps unclaimed money.
+
+## The sender
+
+**Who can send:**
+
+- a signed-in customer of bitocard.com or of a published reseller store where `gifts` is on (global, country or reseller);
+- with a confirmed email;
+- in the store's own mode (a sandbox store's gifts are sandbox gifts, with `SANDBOX-` deliveries).
+
+**What a gift holds:**
+
+| Kind | Chosen when making it | Chosen when claiming it |
+|---|---|---|
+| Airtime, one network | country, network, amount | the number (must be on that network) |
+| Airtime, any network | country, amount | the number; its network is detected and decides the product |
+| Data | country, network, plan | the number (must be on that network) |
+| Gift card | the product and value (quantity 1) | the email address the code goes to |
+
+Every gift also has:
+
+- **visibility:** `public` or `private`;
+- an optional **message** of up to 140 characters (no links, phone numbers or codes, cleaned as notes are elsewhere);
+- the sender's **display name** (first name and initial by default);
+- **expiry:** 1 to 90 days, 30 by default, at most the market's limit;
+- for private gifts only, optionally **who may claim it**: an email address. Only a customer with that confirmed email can claim it. Without one, any signed-in customer of the store can.
+
+**What the sender pays, and what is locked:**
+
+- **Airtime and data:** these are discount products, so they never sell above face value. The sender locks the **face value** (in their wallet's currency, as checkout pays today). At claim, the checkout charges the real price, which is at most face value, and the difference goes straight back to the sender's wallet. For "any network" the face value is the amount, whatever network wins.
+- **Gift cards:** these are sold by rate, and the rate can move. The sender locks the price quoted now plus a **cushion** set by admins (`gift_price_cushion_bps`, 5% by default), shown as "up to". At claim, the actual price is charged and the rest is returned. If the price has moved past the cushion, the claim waits, the sender is asked to add the difference or cancel, and the claimer is told "This gift is being updated by its sender".
+- The sender's identity check follows the category rules as checkout does (gift cards need it where the market says so), checked **when the gift is made**, since the sender is the buyer.
+
+**Making a gift** is `POST /v1/store/gifts` with `{ kind, product_key | network, amount | value, visibility, message?, expires_in_days?, recipient_email?, preview?, expected_amount? }`:
+
+- First with `preview: true`, which returns what will be locked and the terms version.
+- Then the real call, with `expected_amount` and the current `terms_version`. A changed price is `price_changed`; terms not accepted are `terms_not_accepted`.
+- The new gift and its ledger entry are written in one transaction: `gift:<id>:lock`, from `customer_wallet` to `customer_wallet_locked`.
+- A wallet that is too low is `wallet_balance_low`, saying how much to add.
+- The answer carries the link **once**, and again on the sender's own gift page.
+
+**Limits** (per market, admin-set; refusal code in brackets):
+
+- open gifts per sender (20, `too_many_gifts`);
+- value per gift (`gift_too_large`);
+- total locked in open gifts per sender (`gift_limit_reached`);
+- new gifts per sender per day (`gift_daily_limit`).
+
+These keep a compromised account from emptying its wallet into links.
+
+**Cancelling:** `POST /v1/store/gifts/:id/cancel` works only while the gift is `open`, never during a claim. It unlocks the money (`gift:<id>:unlock`) and kills the link at once.
+
+**Expiry:** the hourly `gifts` job unlocks expired gifts the same way and tells the sender.
+
+## The link and the card image
+
+- **The token:** the link is `https://<store host>/g/<token>`. The token is `bcg_` plus 22 random URL-safe characters. Only its SHA-256 is looked up; it is also kept encrypted (`ENCRYPTION_KEY`) so the sender can see the link again. **The link is the gift's value for public gifts**, so it is handled like a code: never logged (redacted like `/a/` order links), never put in webhooks, never shown to admins.
+- **Pages are never indexed:** `/g/` pages are `noindex, nofollow`, disallowed in robots.txt, and sent with `Referrer-Policy: no-referrer`. Indexing a claimable link would hand the gift to anyone searching.
+- **The SEO work** goes into an indexed landing page, **`/gifts`** ("Send airtime, data and gift cards as a gift"). It has its own Open Graph card and JSON-LD, and is linked from the footer and the Mobile catalogue. A link shared on WhatsApp, X or Facebook previews as the gift's card.
+- **The card image:** `/g/<token>/card.png` is drawn by the storefront with `ImageResponse`, as udozo.com's seller cards are. It is 1200 × 630, on Open Graph and Twitter (`summary_large_image`), and its address is the token's, so it is private like the page. It shows:
+  - the amount in its currency (₦2,000 Airtime, 1.5 GB Data, $25 Amazon gift card);
+  - the network's or brand's logo from the brand registry (any-network airtime shows "Any network");
+  - "A gift from Chidi A." and the message;
+  - the store's name and logo (bitocard.com's, or the reseller's: never BitoCard's on a reseller's store);
+  - a drawn **Claim** button.
+
+  Once the gift is claimed, expired or cancelled, the image says so ("Claimed", "This gift has ended"), and is cached for 10 minutes at most. A **Download card** button on the sender's page saves the same PNG for sharing as a picture, with the link sent beside it.
+- **The page** (`/g/<token>`, server-rendered from `GET /v1/store/gifts/claim/:token`) shows the same card, the message and a big **Claim** button. Below that come the claim steps, or "Sign in to claim" for a private gift.
+
+## Claiming
+
+**A public airtime or data gift:**
+
+1. Type the mobile number. It must be the gift's country's (`PhoneInput` locked to it).
+2. Its network is shown as it is typed (`GET /v1/store/network-detect`, the existing majority vote).
+3. Checks:
+   - **One network:** the detected network must be the gift's (`network_mismatch`, "This gift is for MTN numbers"). A ported number the detection gets wrong is refused by the supplier, which reopens the gift.
+   - **Any network:** the detected network chooses the product. If it cannot be told, the claimer picks the network from the list.
+4. Press **Claim**: `POST /v1/store/gifts/claim/:token { phone, network? }`. Above the button: "Airtime sent to this number cannot be taken back."
+5. The gift is claimed in one conditional update (`open` → `claiming`). The checkout is created and paid from the locked money (`gift:<id>:pay`: `customer_wallet_locked` to the seller's `customer_payments`, the difference back to the sender's wallet), and the order is placed. A second click, or a second person, gets `gift_already_claimed`.
+6. The page becomes the **status page**. It polls the claim every 3 seconds: Sending, then Delivered (with the network's reference) or Not delivered.
+
+**A public gift card:** the claimer types an email address and presses Claim.
+
+- The code is **emailed there only** (the existing delivery email, under the store's name). It is not shown on the page, because the sender also holds the link and could read it.
+- The email carries the order page link, proved by the emailed code (`access.method: email`), as for resellers' customers today.
+
+**A private gift:**
+
+- **Claim** first signs the person in at the store (`/signin?next=/g/<token>`, sign-up offered), with a confirmed email (and the named email when the sender set one: `gift_not_for_you`).
+- Then come the same steps:
+  - **Airtime and data:** the number is prefilled from their confirmed numbers, or they can type another.
+  - **Gift cards:** the code goes to their account's email, and the order appears in their Orders as "Gift from Chidi A.".
+- The claimer's account is linked to the gift (`claimer_customer_id`).
+
+**What happens to the money:**
+
+| What happened | Money | Gift |
+|---|---|---|
+| Delivered | The store's margin and BitoCard's wholesale settle as in any checkout | `claimed` |
+| Clearly failed (refused number, plan withdrawn) | The checkout's refund goes **back to the locked wallet** (`gift:<id>:relock`), not the sender's spendable balance | `open` again; the claimer is told why and may try another number. After 3 failed claims it is `failed` and the money is unlocked to the sender |
+| Unclear | The order waits as every order does ("unclear is not failed") | `claiming` until it settles |
+| Product no longer sold (plan gone) | Nothing taken | Claim refused (`gift_unavailable`); the sender is told and may cancel |
+
+**Abuse limits on claiming:**
+
+- every claim route is a sensitive route, on the strict per-address limit;
+- per gift, 10 claim attempts an hour;
+- per phone number, 5 gift claims a day across all gifts (`claim_limit`);
+- per address, 20 a day;
+- every attempt is recorded in `gift_claims` with its outcome, and the number and address only as HMACs.
+
+These stop bots harvesting public links that were posted publicly.
+
+## Telling people
+
+**The sender** is told when:
+
+- the gift is claimed and delivered: "Your ₦2,000 MTN airtime gift was claimed by 0803 123 4567";
+- a claim failed;
+- it expired;
+- it needs a top-up (gift cards).
+
+Each goes to the inbox, push and email (`customer.gift.claimed|failed|expired|needs_funds`). The claimer's full number is shown to the sender, as the owner asked; for gift cards the email is masked (`ch…@gmail.com`). The privacy notice must say so.
+
+**The claimer**, if they have an account, is told of delivery like any order. A public claimer has the status page and, for gift cards, the email.
+
+## Where it shows
+
+**Storefront (bitocard.com and resellers' stores):**
+
+- **Account > Gifts** (`/account/gifts`): Sent, with each gift's status, link, Copy, Share to WhatsApp, Download card and Cancel; and Received, the private gifts claimed into this account.
+- **Send a gift** (`/account/gifts/new`): kind, then network and amount or plan, or a gift card; public or private; message; expiry; the price and what is locked; the terms tick; Send.
+- A **Send as a gift** button on airtime, data and gift card pages (`?gift=1` opens the form filled in).
+- `/g/<token>` and its card image; `/gifts` (indexed).
+- A gift tile among Home's "I want to" cards.
+
+**The mobile app** (`mobile/bitocard`): Send a gift, Gifts, and links to `/g/*` opened in the app (added to `appLink`, `app.json` intent filters and app-links at once). This is the last phase.
+
+**Admin:**
+
+- **Orders > Gifts** (`GET /v1/admin/gifts?status&kind&q`; support reads, operations act). Each gift with its checkout and claim attempts; never the token or link.
+- **Cancel with refund** (`POST /v1/admin/gifts/:id/cancel { reason }`, audited `gift.cancelled`).
+- Settings per market for the limits, the default and longest expiry, and the gift card cushion (`PUT /v1/admin/gifts/settings/:country`, finance, step-up, audited).
+
+**SHQ:** the reseller sees gifts made on their stores (Orders > **Gifts**, sessions only). Each claimed gift is an ordinary order with its margin.
+
+**Reseller API** (API-first): `/v1/gifts` (scopes `gifts:read`, `gifts:write`) lets a reseller's own system make, list and cancel gifts for their customers by `customer_reference`. The links point at the reseller's published store, or at bitocard.com's neutral claim page when they have none. Webhook events: `gift.created`, `gift.claimed`, `gift.expired`, `gift.cancelled`, carrying the gift without its link. All of it is documented in `apps/docs`. This is phase 4.
+
+## Data
+
+**`gifts`:**
+
+- `id`, `number` (`G-000123`), `store_id`, `reseller_id` (the seller), `sender_customer_id`, `mode`;
+- `kind` (`airtime`, `data`, `gift_card`), `visibility`, `country`, `network` (null: any), `product_key` (null for any-network airtime);
+- `face_value_minor`, `face_currency`, `locked_minor`, `currency`;
+- `message`, `sender_name`, `recipient_email` (private only);
+- `token_hash` (unique), `token_encrypted`, `terms_version`;
+- `status` (`open`, `claiming`, `claimed`, `failed`, `expired`, `cancelled`), `expires_at`;
+- `claim_failures`, `claimer_customer_id`, `claimer_phone` (encrypted), `claimer_email` (encrypted), `claimed_at`, `checkout_id`;
+- `created_at`, `updated_at`.
+
+**Other tables:**
+
+- `gift_claims`: one row per attempt, holding the phone and address HMACs, the outcome and the error code.
+- `gift_settings`: one row per market.
+
+**`checkouts.gift_id`:** a checkout made by a claim is paid by method `gift`, with no gateway. Its refunds go to the gift, not the wallet (`CheckoutService.refund` branches on it), and the sender's order list names it "Gift to …".
+
+**Ledger:** the references `gift:<id>:lock`, `:pay`, `:relock` and `:unlock`, each posted once. `customer_wallet_locked` never goes below zero. The gift's own reconciliation checks that each open gift's `locked_minor` equals its lock less its pay and unlock entries.
+
+## Phases
+
+1. **API core.**
+   - Migration and switch, settings, making, cancelling and expiring gifts (ledger), and private airtime claims through the checkout.
+   - Tests on PGlite and Docker, including two claims racing and a failed order reopening the gift.
+2. **Public claims and sharing.**
+   - Public airtime claims with network detection, and the status page.
+   - The card PNG and the `/g/` page, the abuse limits, and the indexed `/gifts` page.
+   - Account > Gifts, Send a gift, and notifications.
+3. **Data and gift cards.**
+   - Data plans with network matching, gift cards claimed to email, and the gift card cushion with "needs funds".
+4. **Resellers.**
+   - Resellers' stores (the store's brand on the card), SHQ's Gifts, the reseller API and webhook events, and the docs.
+5. **The app, and giveaways.**
+   - The mobile app's screens.
+   - Optionally, **giveaway gifts** for marketing: one link, many claims ("the first 100 people get ₦200"), funded by the sender or, for BitoCard's own campaigns, by admins from the `promotions` account. Each claim is a separate checkout, with one claim per number and per account.
+   - Optionally, a claimer who signs up through a gift counts as the sender's referral.
+
+## Legal owed before `gifts` goes on
+
+- **Terms of use, a new Gifts section:**
+  - the link is like cash, and a public gift can be claimed by anyone who has it;
+  - no refund once claimed, including a wrong number or the wrong person;
+  - unclaimed gifts return to the sender's wallet at expiry;
+  - the sender is responsible for who they share it with;
+  - limits and abuse rules.
+- **Reseller terms:** gifts made on their stores, and their margin.
+- **Privacy notice:**
+  - the claimer's number, or masked email, is shown to the sender;
+  - claim attempts are kept as hashes, and for how long;
+  - the gift's message is shown to whoever has the link.
+- **Lawyers' review:** whether an open, transferable gift link is a stored-value or gift-voucher instrument in any market (the money is always the sender's until claimed or returned, which should keep it a purchase for a third party), and gift card rules on onward transfer.
+
+## Open decisions (each with a recommended default)
+
+- **The claimer's number shown to the sender in full?** Recommended: yes, as asked, for airtime and data; masked email for gift cards.
+- **Gifts paid by card at the time of sending, without a wallet?** Recommended: wallet only at first (top up first), since the lock is a wallet movement.
+- **Default expiry?** Recommended: 30 days, with 90 the longest.
+- **Gift card claims across countries** (a US Amazon card claimed by someone in Nigeria)? Recommended: allowed. The card is the product, and the claimer just receives a code.
