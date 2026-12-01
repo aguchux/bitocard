@@ -1,7 +1,7 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Injectable, Param, ParseUUIDPipe, Post } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsIn, IsInt, IsNumber, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
+import { IsIn, IsInt, IsNumber, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
 import { randomUUID } from 'node:crypto';
 import { AdminRoles, type Caller, CurrentCaller, personOf, RealmOnly } from '../auth/caller.js';
 import { AuditService } from '../audit/audit.service.js';

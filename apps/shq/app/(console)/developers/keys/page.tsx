@@ -43,6 +43,8 @@ const scopeLabels: Record<ApiKeyScope, string> = {
   "disputes:write": "Handle disputes",
   "support:read": "Read support tickets",
   "support:write": "Open and answer support tickets",
+  "gifts:read": "See gifts",
+  "gifts:write": "Make and cancel gifts",
 };
 
 const isPast = (iso: string | null) => Boolean(iso && new Date(iso).getTime() <= Date.now());

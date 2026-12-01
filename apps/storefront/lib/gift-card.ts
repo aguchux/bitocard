@@ -27,3 +27,26 @@ export function giftCardLines(gift: Pick<GiftClaimView, "face_value" | "face_cur
     button: gift.status === "claimed" ? "Claimed" : gift.status === "claiming" ? "Being sent" : ended ? "Ended" : "Claim",
   };
 }
+
+/** The card's main colour: the store's own (a 6-digit hex colour), else BitoCard's navy. Never anything else reaches the drawing. */
+export function giftCardColor(color: string | null | undefined) {
+  return color && /^#[0-9a-f]{6}$/i.test(color) ? color : "#070f4c";
+}
+
+/**
+ * The store's logo for the card, as a data address: only an https PNG or JPEG under 1 MB, fetched within 3 seconds;
+ * otherwise null (the card shows the store's name alone).
+ */
+export async function giftCardLogo(url: string | null | undefined) {
+  if (!url || !/^https:\/\//.test(url)) return null;
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(3000), redirect: "error" });
+    const type = response.headers.get("content-type")?.split(";")[0]?.trim() ?? "";
+    if (!response.ok || !["image/png", "image/jpeg"].includes(type)) return null;
+    const bytes = Buffer.from(await response.arrayBuffer());
+    if (bytes.length > 1_000_000) return null;
+    return `data:${type};base64,${bytes.toString("base64")}`;
+  } catch {
+    return null;
+  }
+}

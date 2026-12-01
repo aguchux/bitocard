@@ -1775,6 +1775,8 @@ model Order {
   /// A storefront customer's order (checkout); they see it in their account.
   customerId                String?          @map("customer_id") @db.Uuid
   customer                  Customer?        @relation(fields: [customerId], references: [id])
+  /// A claim of a gift a reseller's own system made (`gifts.source = api`): its outcome settles the gift.
+  giftId                    String?          @map("gift_id") @db.Uuid
   reseller                  Reseller         @relation(fields: [resellerId], references: [id])
   store                     Store?           @relation(fields: [storeId], references: [id], onDelete: SetNull)
   product                   Product          @relation(fields: [productId], references: [id])
@@ -1786,6 +1788,7 @@ model Order {
   @@index([storeId])
   @@index([resellerId, createdAt])
   @@index([status, nextCheckAt])
+  @@index([giftId])
   @@index([productId, completedAt])
   @@map("orders")
 }
@@ -5222,56 +5225,68 @@ model ReferralVisitDay {
 /// ordinary checkout on the sender's account (`checkout_id`), paid from the lock. A failed claim reopens it; an
 /// unclaimed one returns the lock to the sender's wallet when it expires or is cancelled.
 model Gift {
-  id             String     @id @default(uuid()) @db.Uuid
+  id                String     @id @default(uuid()) @db.Uuid
   /// Shown as G-000123.
-  number         Int        @unique @default(autoincrement())
-  storeId        String     @map("store_id") @db.Uuid
+  number            Int        @unique @default(autoincrement())
+  storeId           String     @map("store_id") @db.Uuid
   /// The account selling (as for a checkout): the store's reseller, or BitoCard's house account for the product's market.
-  resellerId     String     @map("reseller_id") @db.Uuid
-  senderId       String     @map("sender_id") @db.Uuid
-  mode           LedgerMode
+  resellerId        String     @map("reseller_id") @db.Uuid
+  /// The store customer who sent it; null for a gift a reseller's own system made through the API (`source: api`).
+  senderId          String?    @map("sender_id") @db.Uuid
+  /// `store` (a store customer sent it, paid from their wallet) or `api` (a reseller's own system, paid from the reseller's wallet).
+  source            String     @default("store")
+  /// API gifts: the reseller's own reference for the customer who sent it.
+  customerReference String?    @map("customer_reference")
+  /// API gifts: the hold on the reseller's wallet while it waits to be claimed.
+  holdId            String?    @map("hold_id") @db.Uuid
+  /// API gifts: the order its claim placed.
+  orderId           String?    @unique @map("order_id") @db.Uuid
+  /// API gifts in the sandbox: the outcome a claim's order simulates (`completed`, `failed` or `pending`).
+  simulate          String?
+  mode              LedgerMode
   /// `airtime`, `data` or `gift_card`.
-  kind           String
+  kind              String
   /// `private` (claimed signed in); `public` later.
-  visibility     String
-  country        String     @db.Char(2)
+  visibility        String
+  country           String     @db.Char(2)
   /// The network (brand) the gift is for; null: any network, chosen by the claimer's number.
-  network        String?
+  network           String?
   /// The product for a one-network gift; null for any network.
-  productId      String?    @map("product_id") @db.Uuid
-  faceValueMinor BigInt     @map("face_value_minor")
-  faceCurrency   String     @map("face_currency") @db.Char(3)
+  productId         String?    @map("product_id") @db.Uuid
+  faceValueMinor    BigInt     @map("face_value_minor")
+  faceCurrency      String     @map("face_currency") @db.Char(3)
   /// What is locked from the sender's wallet: the most the claim may cost.
-  lockedMinor    BigInt     @map("locked_minor")
-  currency       String     @db.Char(3)
-  message        String?
-  senderName     String     @map("sender_name")
+  lockedMinor       BigInt     @map("locked_minor")
+  currency          String     @db.Char(3)
+  message           String?
+  senderName        String     @map("sender_name")
   /// Private gifts only: only a customer with this confirmed email may claim it. (Public gifts: anyone with the link,
   /// signed in or not; `claimer_id` is null when claimed without an account.)
-  recipientEmail String?    @map("recipient_email")
-  tokenHash      String     @unique @map("token_hash")
-  tokenSealed    String     @map("token_sealed")
-  termsVersion   String     @map("terms_version")
+  recipientEmail    String?    @map("recipient_email")
+  tokenHash         String     @unique @map("token_hash")
+  tokenSealed       String     @map("token_sealed")
+  termsVersion      String     @map("terms_version")
   /// open, claiming, claimed, failed, expired, cancelled.
-  status         String     @default("open")
-  expiresAt      DateTime   @map("expires_at")
-  claimFailures  Int        @default(0) @map("claim_failures")
-  claimerId      String?    @map("claimer_id") @db.Uuid
+  status            String     @default("open")
+  expiresAt         DateTime   @map("expires_at")
+  claimFailures     Int        @default(0) @map("claim_failures")
+  claimerId         String?    @map("claimer_id") @db.Uuid
   /// Encrypted.
-  claimerPhone   String?    @map("claimer_phone")
+  claimerPhone      String?    @map("claimer_phone")
   /// Gift cards: the email address the code was sent to. Encrypted.
-  claimerEmail   String?    @map("claimer_email")
+  claimerEmail      String?    @map("claimer_email")
   /// Gift cards: the price moved past what is locked; the sender adds this much (or cancels) before it can be claimed.
-  needsMinor     BigInt?    @map("needs_minor")
-  claimedAt      DateTime?  @map("claimed_at")
-  checkoutId     String?    @unique @map("checkout_id") @db.Uuid
-  failureReason  String?    @map("failure_reason")
-  endedAt        DateTime?  @map("ended_at")
-  createdAt      DateTime   @default(now()) @map("created_at")
-  updatedAt      DateTime   @updatedAt @map("updated_at")
+  needsMinor        BigInt?    @map("needs_minor")
+  claimedAt         DateTime?  @map("claimed_at")
+  checkoutId        String?    @unique @map("checkout_id") @db.Uuid
+  failureReason     String?    @map("failure_reason")
+  endedAt           DateTime?  @map("ended_at")
+  createdAt         DateTime   @default(now()) @map("created_at")
+  updatedAt         DateTime   @updatedAt @map("updated_at")
 
   @@index([senderId, createdAt])
   @@index([status, expiresAt])
+  @@index([resellerId, mode, createdAt])
   @@map("gifts")
 }
 

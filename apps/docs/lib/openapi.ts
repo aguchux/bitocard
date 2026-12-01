@@ -122,7 +122,7 @@ export const operations: Operation[] = Object.entries(document.paths).flatMap(([
  * sections are what SHQ (the reseller dashboard) uses with its own sign-in; `public` needs no sign-in.
  */
 export const sections: Array<{ title: string; kind: "api" | "dashboard" | "public"; tags: string[] }> = [
-  { title: "Core API", kind: "api", tags: ["Account", "Catalogue", "Quotes", "Orders", "VPN", "Wallet", "Payouts", "Customers", "Disputes", "Support"] },
+  { title: "Core API", kind: "api", tags: ["Account", "Catalogue", "Quotes", "Orders", "VPN", "Wallet", "Payouts", "Customers", "Gifts", "Disputes", "Support"] },
   { title: "Webhooks and events", kind: "api", tags: ["Webhooks", "Events"] },
   { title: "Stores and markets", kind: "api", tags: ["Stores", "Countries", "Exchange rates", "Plans", "Invoices", "Settings"] },
   { title: "Dashboard (SHQ)", kind: "dashboard", tags: ["Authentication", "API keys", "Team", "Notifications", "Integrations"] },
@@ -153,6 +153,8 @@ export const tagIntros: Record<string, string> = {
   Customers: "Check your customers' identity by your own customer reference: BVN in Nigeria, ID document and face check elsewhere.",
   Disputes:
     "Your customers' disputes, your own disputes with BitoCard and chargebacks. You investigate customers' disputes and chargebacks first: resolve them yourself, or escalate them to BitoCard with a report and a recommendation. BitoCard decides and executes anything that moves money.",
+  Gifts:
+    "Gifts your customers give by a link: airtime, data or a gift card that anyone with the link claims, with no account. What the gift's order may cost you is held from your wallet until it is claimed or ends; the claim is then an ordinary order. Your store customers' gifts are listed too, without their links.",
   Support:
     "Support tickets: your customers' questions to your store, and yours to BitoCard. Answer customers' tickets, add staff notes, resolve them or pass them to BitoCard; ask BitoCard your own questions. Customers on your hosted store open their tickets there.",
   Webhooks: "Endpoints that receive signed events, their delivery logs, resends and test events.",

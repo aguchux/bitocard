@@ -1,6 +1,6 @@
 # Gifts: send airtime, data and gift cards by link (plan, 1 December 2026)
 
-**Status:** phases 1 to 3 built 1 December 2026 (see **Build progress** at the end); local only, not deployed. Behind the `gifts` switch, off by default.
+**Status:** phases 1 to 4 built 1 December 2026 (see **Build progress** at the end); local only, not deployed. Behind the `gifts` switch, off by default.
 
 ## What the owner asked
 
@@ -286,3 +286,29 @@ Each goes to the inbox, push and email (`customer.gift.claimed|failed|expired|ne
 - **Storefront:** Send a gift has Airtime, Data and Gift card (`/account/gifts/new?kind=`; a gift card from its page's **Send as a gift**, `?card=<key>`, also on data plans and airtime); the claim form asks a gift card's email; the sender's gift page has **Add** when it needs more; the card image names the plan or gift card with the brand's icon.
 - **Tests:** `apps/api/test/gifts.test.mjs` (data, gift cards public and private, the cushion, needs and add funds), `apps/storefront/test/gifts.test.ts`.
 - **Not yet:** resellers' API and their brand on the card (phase 4), and the app and giveaways (phase 5).
+
+**Phase 4 (built, 1 December 2026): resellers.**
+
+- **Data:** migration `20270307000000_reseller_gifts`:
+  - `gifts.source` (`store` or `api`), `customer_reference`, `hold_id`, `order_id`, `simulate`, and `sender_id` nullable (a check ties them together);
+  - `orders.gift_id`.
+- **The reseller API** (`ResellerGiftsController`, `/v1/gifts`, tag Gifts, scopes `gifts:read` and `gifts:write`, BitoCard's only):
+  - `POST /v1/gifts { kind, product_id | country, amount?, customer_reference, sender_name, message?, expires_in_days?, preview?, expected_amount?, simulate? }` makes a **public** gift for one of the reseller's own customers (private is refused: their customers hold no store account).
+  - It holds from the reseller's wallet what its order will cost them (`QuotesService.estimate(…, { wholesale: true })`: wholesale and tax, plus the market's cushion for gift cards), reference `gift:<id>:hold`.
+  - The market's limits apply per `customer_reference`. Live needs an active account (`reseller_not_verified`).
+  - `GET /v1/gifts` (`?status&source&customer_reference`) and `GET /v1/gifts/:id` list every gift sold through the reseller: their own with the link (`url`), their store customers' without the link or who claimed it. `POST /v1/gifts/:id/cancel` cancels their own (`gift_sent_by_customer` for a customer's).
+- **Where it is claimed:** on the gift's store (the API key's, else the reseller's oldest published store) once it is published; until then on bitocard.com's neutral claim page under the store's name. Anyone with the link claims it; a signed-in customer is ignored.
+- **Claiming one** places an ordinary order on the reseller's account (`GiftsService.claimApi`):
+  - it is quoted for the claimer's number or email, with the customer reference;
+  - the gift's hold goes back, then `OrdersService.create(…, { giftId })` holds what the order costs now;
+  - an order not placed holds the gift's money again and reopens it (or ends it, when the wallet no longer covers it).
+- **Settling:** the order's outcome reaches the gift (`OrdersService.onGiftOrder`, `GiftsService.orderSettled`). Delivered: claimed. Failed: held again (`gift:<id>:hold:<order>`, once per order) and reopened, or ended after three failures.
+- **Repairs:** the hourly `gifts` job settles claims whose order settled unseen, and releases the holds of ended gifts.
+- **Webhook events** (`gift.created`, `gift.claimed`, `gift.failed`, `gift.expired`, `gift.cancelled`) carry `GiftSummary`, never the link:
+  - they cover the reseller's own gifts and their store customers' alike, recorded in the transaction that changes the gift;
+  - none for BitoCard's house accounts.
+- **SHQ:** Orders > **Gifts** (`/gifts`): every gift with its status, who made it and who claimed it, and the reseller's own open gifts' **Copy link** and **Cancel**; API keys can be given the two gift scopes.
+- **The card:** the gift's page and card image carry the store's brand: its logo (an https PNG or JPEG, fetched within 3 seconds) beside its name, and its main colour leading the card (`store.logo_url` and `store.color` on the claim view).
+- **Docs:** the Gifts guide (`apps/docs/content/gifts.md`), the reference's Gifts section, the five events and the changelog.
+- **Tests:** `apps/api/test/gifts.test.mjs` (resellers' own gifts: hold and claim as an order, failed claims, cancel and expiry, store customers' gifts without a link, scopes and gates; PGlite and Docker), `apps/shq/test/gifts.test.tsx`, `apps/storefront/test/gifts.test.ts`.
+- **Not yet:** the app and giveaways (phase 5). The reseller terms still owe a Gifts clause (see Legal owed).

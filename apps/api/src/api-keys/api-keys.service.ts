@@ -25,10 +25,12 @@ export const apiKeyScopes = [
   'support:write',
   'resale:read',
   'resale:write',
+  'gifts:read',
+  'gifts:write',
 ] as const;
 
-/** Scopes that belong to one product (docs/UDOZO_SPINOFF_PLAN.md): resale is Udozo's; the rest are both products'. */
-const scopeOwners: Partial<Record<(typeof apiKeyScopes)[number], Product>> = { 'resale:read': 'udozo', 'resale:write': 'udozo' };
+/** Scopes that belong to one product (docs/UDOZO_SPINOFF_PLAN.md): resale is Udozo's, gifts BitoCard's; the rest are both products'. */
+const scopeOwners: Partial<Record<(typeof apiKeyScopes)[number], Product>> = { 'resale:read': 'udozo', 'resale:write': 'udozo', 'gifts:read': 'bitocard', 'gifts:write': 'bitocard' };
 
 /** The scopes a product's API keys can hold. */
 export const apiKeyScopesFor = (product: Product) => apiKeyScopes.filter(scope => (scopeOwners[scope] ?? product) === product);

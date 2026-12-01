@@ -184,6 +184,49 @@ export const eventObjectSchemas: Record<string, Schema> = {
     description: 'A support ticket, without its messages (read them with `GET /v1/support/tickets/{id}`).',
     additionalProperties: false,
   },
+  GiftSummary: {
+    ...objectSchema('Gift', {
+      object: str('Always `gift`.', { const: 'gift' }),
+      id: str('Gift ID.', { format: 'uuid' }),
+      number: str('The gift number people quote, for example `G-000123`.'),
+      mode,
+      source: str('`api`: you made it for one of your customers (`POST /v1/gifts`), paid from your wallet. `store`: a customer of your hosted store sent it from their store wallet.', { enum: ['api', 'store'] }),
+      kind: str('What it is: `airtime`, `data` or `gift_card`.', { enum: ['airtime', 'data', 'gift_card'] }),
+      visibility: str('`public`: anyone with the link claims it. `private`: claimed signed in at your store (store customers’ gifts only).', { enum: ['public', 'private'] }),
+      status: str(
+        '`open` (waiting to be claimed), `claiming` (its order is on its way), `claimed` (delivered), or ended: `failed` (its claims failed), `expired` (not claimed in time) or `cancelled`. An ended gift’s money is back where it came from.',
+        { enum: ['open', 'claiming', 'claimed', 'failed', 'expired', 'cancelled'] },
+      ),
+      store_id: str('Your store it belongs to: where it is claimed once the store is published.', { format: 'uuid' }),
+      customer_reference: nullableStr('Your own reference for the customer who sent it (`api` gifts).'),
+      sender_name: str('Who it is from, as the claimer sees it: a first name and initial, for example `Chidi O.`.'),
+      country: str('The country of the airtime or data (or the gift card’s own), ISO 3166 alpha-2.'),
+      network: nullableStr('The network (or gift card brand) it is for; null for airtime on any network, chosen by the claimer’s number.'),
+      product_id: nullableStr('The product (a one-network top-up, a data plan or a gift card); null for airtime on any network.', { format: 'uuid' }),
+      product_name: nullableStr('The product’s name.'),
+      face_value: int('The value given, in minor units of `face_currency`.'),
+      face_currency: str('The currency of the value (a gift card’s own).'),
+      locked: money('What is held for it while it waits: for your own gifts, from your wallet (what its order may cost you)'),
+      currency: str('The currency of `locked`.'),
+      message: nullableStr('The sender’s message, shown to whoever has the link.'),
+      expires_at: time('When it ends if nobody claims it.'),
+      claimed_at: nullableTime('When it was delivered.'),
+      claimed_by: {
+        type: ['object', 'null'],
+        description: 'Your own gifts, once claimed: the number it was sent to in full, or the email address masked (a gift card). Null for store customers’ gifts (the sender sees it on your store).',
+        required: ['phone', 'email'],
+        additionalProperties: false,
+        properties: { phone: nullableStr('The mobile number, in international format.'), email: nullableStr('The email address, masked: `a***@example.com`.') },
+      },
+      order_id: nullableStr('Your own gifts: the order its claim placed (`GET /v1/orders/{id}`), once claimed.', { format: 'uuid' }),
+      claim_failures: int('Claims whose order failed. The gift reopens after each, and ends `failed` after the third.'),
+      failure_reason: nullableStr('Why the last claim failed, in words the claimer saw.'),
+      created_at: time('When it was made.'),
+      updated_at: time('When it last changed. Use it to ignore an older event that arrives after a newer one.'),
+    }),
+    description: 'A gift, without its link (the link is the gift’s value: read it with `GET /v1/gifts/{id}`).',
+    additionalProperties: false,
+  },
   ResaleOrder: {
     ...objectSchema('ResaleOrder', {
       object: str('Always `resale_order`.', { const: 'resale_order' }),
@@ -400,6 +443,38 @@ const exampleVerification = (status: string, extra: Schema = {}) => ({
   reason: null,
   created_at: '2026-10-06T09:00:00.000Z',
   decided_at: '2026-10-06T09:04:10.000Z',
+  ...extra,
+});
+
+export const exampleGift = (extra: Record<string, unknown> = {}) => ({
+  object: 'gift',
+  id: '0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f',
+  number: 'G-000123',
+  mode: 'live',
+  source: 'api',
+  kind: 'airtime',
+  visibility: 'public',
+  status: 'open',
+  store_id: '5a1d7c3e-2b4f-4e6a-9c8d-7f0e1b2a3c4d',
+  customer_reference: 'cust_8842',
+  sender_name: 'Chidi O.',
+  country: 'NG',
+  network: 'mtn',
+  product_id: '8c1f4e2a-5b3d-4a7e-9f6c-2d1e0b9a8c7f',
+  product_name: 'MTN Nigeria airtime',
+  face_value: 200000,
+  face_currency: 'NGN',
+  locked: 196000,
+  currency: 'NGN',
+  message: 'Happy birthday!',
+  expires_at: '2026-12-31T09:00:00.000Z',
+  claimed_at: null,
+  claimed_by: null,
+  order_id: null,
+  claim_failures: 0,
+  failure_reason: null,
+  created_at: '2026-12-01T09:00:00.000Z',
+  updated_at: '2026-12-01T09:00:00.000Z',
   ...extra,
 });
 
@@ -658,6 +733,57 @@ export const eventDocs: Record<EventType, EventDoc> = {
     ].join('\n\n'),
     example: exampleResaleOrder({ status: 'released', courier: 'GIG Logistics', tracking_number: 'GIG123456789', tracking_url: 'https://giglogistics.com/track/GIG123456789', delivered_at: '2026-10-28T15:30:00.000Z', reseller_fee: 500000, earnings: 9500000, accepted_at: '2026-10-26T10:02:00.000Z', updated_at: '2026-10-29T08:00:00.000Z' }),
   },
+  'gift.created': {
+    schema: 'GiftSummary',
+    summary: 'A gift was made',
+    description: [
+      'Fires once when a gift is made: by you for one of your customers (`POST /v1/gifts`, `source: api`, its cost held from your wallet), or by a customer of your hosted store from their store wallet (`source: store`).',
+      'The link is never in the event: read it with `GET /v1/gifts/{id}` (your own gifts only) and give it to your customer.',
+      'Does not fire for a `preview`, which makes nothing, nor for gifts on BitoCard’s own store.',
+      'Nothing comes before it. Followed by `gift.claimed`, or by one of `gift.expired`, `gift.cancelled` and `gift.failed`.',
+    ].join('\n\n'),
+    example: exampleGift(),
+  },
+  'gift.claimed': {
+    schema: 'GiftSummary',
+    summary: 'A gift was claimed and delivered',
+    description: [
+      'Fires once when the claim’s order is delivered. For your own gifts, `claimed_by` says who claimed it (the number in full, an email masked) and `order_id` is the order: its cost was taken from your wallet as for any order, and the gift’s hold went back.',
+      'Does not fire while the order is still on its way (`claiming`), nor for a claim whose order failed: the gift reopens then, and ends `failed` after its third failed claim.',
+      'Comes after `gift.created`. Nothing follows it.',
+    ].join('\n\n'),
+    example: exampleGift({ status: 'claimed', claimed_at: '2026-12-02T14:05:00.000Z', claimed_by: { phone: '+2348031234567', email: null }, order_id: '3d8b0f25-6c4e-4a7b-9f2d-1e0c8b6a4f32', updated_at: '2026-12-02T14:05:00.000Z' }),
+  },
+  'gift.failed': {
+    schema: 'GiftSummary',
+    summary: 'A gift could not be delivered',
+    description: [
+      'Fires once when a gift ends because its claims failed three times, or (your own gifts) because your wallet no longer covered it after a failed claim. Everything held for it is back in your wallet (or the sender’s store wallet).',
+      'Does not fire for each failed claim: the gift reopens after the first and second, with `claim_failures` and `failure_reason` updated.',
+      'Comes after `gift.created`. Nothing follows it.',
+    ].join('\n\n'),
+    example: exampleGift({ status: 'failed', claim_failures: 3, failure_reason: 'The gift could not be delivered.', updated_at: '2026-12-03T10:00:00.000Z' }),
+  },
+  'gift.expired': {
+    schema: 'GiftSummary',
+    summary: 'A gift was not claimed in time',
+    description: [
+      'Fires once when an open gift reaches `expires_at` without being claimed (checked hourly). Everything held for it is back in your wallet (or the sender’s store wallet), and its link stops working.',
+      'Does not fire for a gift being claimed at that moment (`claiming`): its order decides, and it ends `claimed` or reopens.',
+      'Comes after `gift.created`. Nothing follows it.',
+    ].join('\n\n'),
+    example: exampleGift({ status: 'expired', updated_at: '2026-12-31T09:23:00.000Z' }),
+  },
+  'gift.cancelled': {
+    schema: 'GiftSummary',
+    summary: 'A gift was cancelled',
+    description: [
+      'Fires once when an open gift is cancelled: by you (`POST /v1/gifts/{id}/cancel`), by the store customer who sent it, or by BitoCard. Everything held for it is back where it came from, and its link stops working.',
+      'Does not fire for a gift being claimed (`claiming`), which cannot be cancelled.',
+      'Comes after `gift.created`. Nothing follows it.',
+    ].join('\n\n'),
+    example: exampleGift({ status: 'cancelled', updated_at: '2026-12-01T12:00:00.000Z' }),
+  },
 };
 
 const exampleEventIds: Record<EventType, string> = {
@@ -682,6 +808,11 @@ const exampleEventIds: Record<EventType, string> = {
   'support_ticket.message_received': '6d14c5d6-e7f8-4a9b-8cad-2e3f4a5b6c8e',
   'resale_order.created': '7e25d6e7-f8a9-4b0c-9dbe-3f4a5b6c7d9f',
   'resale_order.updated': '8f36e7f8-a9b0-4c1d-8ecf-4a5b6c7d8e0a',
+  'gift.created': '9a47f8a9-b0c1-4d2e-9fd0-5b6c7d8e9f1b',
+  'gift.claimed': 'ab58a9b0-c1d2-4e3f-8ae1-6c7d8e9f0a2c',
+  'gift.failed': 'bc69b0c1-d2e3-4f4a-9bf2-7d8e9f0a1b3d',
+  'gift.expired': 'cd7ac1d2-e3f4-4a5b-8c03-8e9f0a1b2c4e',
+  'gift.cancelled': 'de8bd2e3-f4a5-4b6c-9d14-9f0a1b2c3d5f',
 };
 
 const exampleTime = (object: object) => {

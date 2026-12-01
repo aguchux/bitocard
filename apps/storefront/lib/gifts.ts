@@ -56,7 +56,8 @@ export type GiftClaimView = {
   face_currency: string;
   sender_name: string;
   message: string | null;
-  store: { name: string; subdomain: string };
+  /** The store's brand for the card and page: its name, logo (https, or null) and main colour. */
+  store: { name: string; subdomain: string; logo_url?: string | null; color?: string };
   expires_at: string;
   claimed_at: string | null;
   claimed_by_you: boolean;

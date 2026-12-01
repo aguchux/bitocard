@@ -38,6 +38,7 @@ const reviewCheckMs = 6 * 3600 * 1000;
 type OrderWithProduct = Order & { product: Product };
 
 /** Told when a customer's checkout order settles, so the checkout can close or refund the customer. */
+export type GiftOrderListener = { settled(giftId: string, orderId: string, outcome: 'completed' | 'failed'): Promise<void> };
 export type CheckoutOrderListener = {
   settled(orderId: string, outcome: 'completed' | 'failed' | 'refunded'): Promise<void>;
   /** The checkout that paid for an order: whether it was paid into the reseller's own gateway. */
@@ -69,6 +70,7 @@ export const receiptNumber = (number: number | null) => (number === null ? null 
 export class OrdersService {
   private readonly logger = new Logger('Orders');
   private checkoutListener: CheckoutOrderListener | null = null;
+  private giftListener: GiftOrderListener | null = null;
 
   constructor(
     private readonly invoices: InvoicesService,
@@ -91,6 +93,21 @@ export class OrdersService {
   /** The checkout service listens for its customers' orders (registered once at start-up). */
   onCheckoutOrder(listener: CheckoutOrderListener) {
     this.checkoutListener = listener;
+  }
+
+  /** Gifts listen for the orders their claims placed (a reseller's own gifts, made through the API). */
+  onGiftOrder(listener: GiftOrderListener) {
+    this.giftListener = listener;
+  }
+
+  private async tellGift(order: Pick<Order, 'id' | 'giftId'>, outcome: 'completed' | 'failed') {
+    if (!order.giftId) return;
+    try {
+      await this.giftListener?.settled(order.giftId, order.id, outcome);
+    } catch (error) {
+      // The gifts job repairs anything this missed (a claimed gift whose order settled).
+      this.logger.error({ err: error, orderId: order.id, giftId: order.giftId }, 'A gift could not handle its settled order; the gifts job retries');
+    }
   }
 
   private async tellCheckout(order: Pick<Order, 'id' | 'customerId'>, outcome: 'completed' | 'failed' | 'refunded') {
@@ -190,6 +207,8 @@ export class OrdersService {
     input: { quote_id: string; simulate?: 'completed' | 'failed' | 'pending' },
     checkout?: { customerId: string; funding?: 'customer' | 'wallet' },
     storeId?: string,
+    /** A claim of a reseller's own gift: the gift it settles. */
+    gift?: { giftId: string },
   ) {
     if (input.simulate && mode !== 'test') throw testModeOnly();
     const store = await this.storeFor(resellerId, storeId, checkout?.customerId);
@@ -258,6 +277,7 @@ export class OrdersService {
             recipient: quote.recipient ?? undefined,
             customerReference: quote.customerReference,
             customerId: checkout?.customerId ?? null,
+            giftId: gift?.giftId ?? null,
             holdId: hold?.id ?? null,
             source: quote.source,
             connectionId: quote.connectionId,
@@ -571,6 +591,7 @@ export class OrdersService {
       await this.settle(order.id);
       await this.emailDeliveries(order.id);
       await this.tellCheckout(order, 'completed');
+      await this.tellGift(order, 'completed');
     }
   }
 
@@ -719,6 +740,7 @@ export class OrdersService {
     }
     this.logger.log({ orderId, detail }, 'Order failed');
     await this.tellCheckout(order, 'failed');
+    await this.tellGift(order, 'failed');
   }
 
   /** Checks orders whose next check is due, and repairs completed orders whose ledger entries were interrupted. Run every few minutes. */

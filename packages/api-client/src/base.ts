@@ -162,6 +162,7 @@ export const tagTypes = [
   'Invoice',
   'Reseller',
   'Verification',
+  'Gift',
   'Order',
   'Supplier',
   'SupplierFunding',

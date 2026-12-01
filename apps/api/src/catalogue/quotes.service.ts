@@ -197,7 +197,7 @@ export class QuotesService {
    * checking a recipient (gifts: the price locked before anyone has given a number). BitoCard-sourced offers only, as a
    * hosted store's wallet checkout buys. Throws as `create` does when the product cannot be sold.
    */
-  async estimate(resellerId: string, mode: LedgerMode, productId: string, faceValue: number) {
+  async estimate(resellerId: string, mode: LedgerMode, productId: string, faceValue: number, options: { wholesale?: boolean } = {}) {
     const ctx = await this.pricing.context(resellerId, mode);
     ctx.own.clear();
     const product = await this.prisma.product.findUnique({ where: { id: productId }, include: offersInclude });
@@ -209,8 +209,14 @@ export class QuotesService {
       throw invalid('This face value is not offered for the product.', 'face_value');
     }
     const priced = await this.pricing.choose(ctx, product, face);
+    const taxable = ctx.country.categories.some(c => c.category === product.category && c.taxable);
+    // What the reseller pays for an order of it (`wholesale`, a reseller's own gifts): wholesale plus the tax on the price, as an order holds.
+    if (options.wholesale) {
+      const tax = taxable ? (await this.tax.calculate(ctx.country.code, priced.price, mode)).tax : 0n;
+      return { priceMinor: priced.wholesale + tax, currency: ctx.currency, product };
+    }
     let price = priced.price;
-    if (ctx.country.categories.some(c => c.category === product.category && c.taxable)) price = (await this.tax.calculate(ctx.country.code, priced.price, mode)).gross;
+    if (taxable) price = (await this.tax.calculate(ctx.country.code, priced.price, mode)).gross;
     return { priceMinor: price, currency: ctx.currency, product };
   }
 

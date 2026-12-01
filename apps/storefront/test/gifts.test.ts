@@ -227,3 +227,23 @@ describe("the gift's card and its pages", () => {
     expect(rules.disallow).toContain("/g/");
   });
 });
+
+describe("the store's brand on the card", () => {
+  test("its colour only as a hex colour; its logo only an https PNG or JPEG, else nothing", async () => {
+    const { giftCardColor, giftCardLogo } = await import("@/lib/gift-card");
+    expect(giftCardColor("#12AB34")).toBe("#12AB34");
+    expect(giftCardColor("red; background:url(x)")).toBe("#070f4c");
+    expect(giftCardColor(undefined)).toBe("#070f4c");
+    expect(await giftCardLogo("http://example.com/logo.png")).toBeNull();
+    expect(await giftCardLogo(null)).toBeNull();
+    const original = globalThis.fetch;
+    try {
+      globalThis.fetch = vi.fn(async () => new Response(new Uint8Array([137, 80, 78, 71]), { headers: { "content-type": "image/png" } })) as typeof fetch;
+      expect(await giftCardLogo("https://cdn.example.com/logo.png")).toBe("data:image/png;base64,iVBORw==");
+      globalThis.fetch = vi.fn(async () => new Response("<svg/>", { headers: { "content-type": "image/svg+xml" } })) as typeof fetch;
+      expect(await giftCardLogo("https://cdn.example.com/logo.svg")).toBeNull();
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+});

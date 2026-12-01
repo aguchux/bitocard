@@ -25,6 +25,11 @@ export const eventTypes = [
   'support_ticket.message_received',
   'resale_order.created',
   'resale_order.updated',
+  'gift.created',
+  'gift.claimed',
+  'gift.failed',
+  'gift.expired',
+  'gift.cancelled',
 ] as const;
 
 export type EventType = (typeof eventTypes)[number];
@@ -47,6 +52,11 @@ export const eventOwners: Partial<Record<EventType, Product>> = {
   'dispute.returned': 'bitocard',
   'dispute.contested': 'bitocard',
   'dispute.resolved': 'bitocard',
+  'gift.created': 'bitocard',
+  'gift.claimed': 'bitocard',
+  'gift.failed': 'bitocard',
+  'gift.expired': 'bitocard',
+  'gift.cancelled': 'bitocard',
   'resale_order.created': 'udozo',
   'resale_order.updated': 'udozo',
 };

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { ImageResponse } from "next/og";
 import { loadFonts, ogImageSize } from "@bitocard/ui/og-image";
 import { networkIcon } from "@/lib/airtime-rules";
-import { giftCardLines } from "@/lib/gift-card";
+import { giftCardColor, giftCardLines, giftCardLogo } from "@/lib/gift-card";
 import { giftView } from "@/lib/gifts";
 
 /** A bundled SVG as a data address, or null. */
@@ -33,13 +33,21 @@ export async function GET(_request: Request, { params }: { params: Promise<{ tok
   const { token } = await params;
   const gift = await giftView(token);
   if (!gift) return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
-  const [fonts, mark] = await Promise.all([loadFonts(), icon(gift)]);
+  const [fonts, mark, logo] = await Promise.all([loadFonts(), icon(gift), giftCardLogo(gift.store.logo_url)]);
+  // The store's brand: its colour leads the card, and its logo sits beside its name (a reseller's, never BitoCard's on their store).
+  const color = giftCardColor(gift.store.color);
   const lines = giftCardLines(gift);
   const response = new ImageResponse(
     (
-      <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", justifyContent: "space-between", padding: "56px 64px", background: "linear-gradient(135deg, #070f4c 0%, #1b2a8a 55%, #ff2382 130%)", color: "#ffffff", fontFamily: "Inter, sans-serif" }}>
+      <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", justifyContent: "space-between", padding: "56px 64px", background: `linear-gradient(135deg, ${color} 0%, ${color} 35%, #ff2382 140%)`, color: "#ffffff", fontFamily: "Inter, sans-serif" }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          <div style={{ display: "flex", fontSize: 30, fontWeight: 800 }}>{gift.store.name}</div>
+          <div style={{ display: "flex", alignItems: "center", gap: 16, fontSize: 30, fontWeight: 800 }}>
+            {logo ? (
+              // eslint-disable-next-line @next/next/no-img-element -- ImageResponse renders plain img elements
+              <img src={logo} alt="" width={56} height={56} style={{ borderRadius: 14, background: "#ffffff", padding: 6, objectFit: "contain" }} />
+            ) : null}
+            {gift.store.name}
+          </div>
           <div style={{ display: "flex", padding: "10px 22px", borderRadius: 30, background: "rgba(255,255,255,0.16)", fontSize: 22, fontWeight: 800, letterSpacing: 3, textTransform: "uppercase" }}>A gift for you</div>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 36 }}>

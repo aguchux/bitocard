@@ -1,9 +1,13 @@
 import { Body, Controller, Get, Header, HttpCode, HttpStatus, Inject, Module, Param, ParseUUIDPipe, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
-import { ApiExcludeController } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiExcludeController, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { IsEmail, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { IsBoolean, IsEmail, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
 import type { Request } from 'express';
-import { AdminRoles, type Caller, CurrentCaller, personOf, Public, RealmOnly, StepUp } from '../auth/caller.js';
+import { AdminRoles, type Caller, CurrentCaller, personOf, Public, RealmOnly, resellerOf, Roles, Scopes, StepUp, storeScopeOf } from '../auth/caller.js';
+import type { LedgerMode } from '../generated/prisma/client.js';
+import { Mode } from '../ledger/mode.js';
+import { modeHeader } from '../ledger/wallet.controller.js';
+import { OrdersModule } from '../orders/orders.module.js';
 import { NetworkDetectionService } from '../catalogue/network-detection.service.js';
 import { CheckoutModule } from '../checkout/checkout.module.js';
 import { CatalogueModule } from '../catalogue/catalogue.module.js';
@@ -73,6 +77,78 @@ class SettingsDto {
   @IsOptional() @IsInt() @Min(1) @Max(1000) claims_per_address_day?: number;
   /** Gift cards: locked on top of the price now, in basis points (0 to 50%). */
   @IsOptional() @IsInt() @Min(0) @Max(5000) price_cushion_bps?: number;
+}
+
+class ResellerCreateGiftDto {
+  @ApiProperty({ enum: ['airtime', 'data', 'gift_card'], description: 'What to give.' })
+  @IsIn(['airtime', 'data', 'gift_card'])
+  kind: 'airtime' | 'data' | 'gift_card';
+
+  @ApiPropertyOptional({ enum: ['public'], description: 'Gifts made through the API are public: whoever has the link claims them, with no account.' })
+  @IsOptional() @IsIn(['public'])
+  visibility?: 'public';
+
+  @ApiProperty({ description: 'Your own reference for the customer giving it (the market’s gift limits apply to each).', minLength: 1, maxLength: 100, example: 'cust_8842' })
+  @Transform(trim) @IsString() @Length(1, 100)
+  customer_reference: string;
+
+  @ApiProperty({ description: 'Who it is from, as the claimer sees it (shortened to a first name and initial).', minLength: 1, maxLength: 80, example: 'Chidi Okafor' })
+  @Transform(trim) @IsString() @Length(1, 80)
+  sender_name: string;
+
+  @ApiPropertyOptional({ format: 'uuid', description: 'The product: a one-network airtime top-up, a data plan or a gift card. Leave it out for airtime on any network (then send `country`).' })
+  @IsOptional() @IsUUID()
+  product_id?: string;
+
+  @ApiPropertyOptional({ description: 'Airtime on any network: the country it is for (the claimer’s number decides the network).', example: 'NG' })
+  @IsOptional() @Transform(upper) @Matches(/^[A-Z]{2}$/, { message: 'country must be a 2-letter code' })
+  country?: string;
+
+  @ApiPropertyOptional({ description: 'The value, in minor units of the product’s face currency (a gift card’s own). A data plan with one value may leave it out.', minimum: 1, example: 200000 })
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(maxMinor)
+  amount?: number;
+
+  @ApiPropertyOptional({ description: 'A message shown with the gift (no links, phone numbers or codes).', maxLength: 140 })
+  @IsOptional() @Transform(trim) @IsString() @Length(1, 140)
+  message?: string;
+
+  @ApiPropertyOptional({ description: 'Days it can be claimed in (default and longest set per market: 30 and 90).', minimum: 1, maximum: 365 })
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(365)
+  expires_in_days?: number;
+
+  @ApiPropertyOptional({ description: 'Only say what would be held from your wallet; nothing is made.' })
+  @IsOptional() @IsBoolean()
+  preview?: boolean;
+
+  @ApiPropertyOptional({ description: 'The amount a preview gave: refused with `price_changed` if it moved.' })
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1)
+  expected_amount?: number;
+
+  @ApiPropertyOptional({ enum: ['completed', 'failed', 'pending'], description: 'Sandbox only: the outcome a claim’s order simulates (default completed).' })
+  @IsOptional() @IsIn(['completed', 'failed', 'pending'])
+  simulate?: 'completed' | 'failed' | 'pending';
+}
+
+class ResellerGiftFilterDto {
+  @ApiPropertyOptional({ enum: ['open', 'claiming', 'claimed', 'failed', 'expired', 'cancelled'] })
+  @IsOptional() @IsIn(['open', 'claiming', 'claimed', 'failed', 'expired', 'cancelled'])
+  status?: string;
+
+  @ApiPropertyOptional({ enum: ['api', 'store'], description: '`api`: yours; `store`: your store customers’.' })
+  @IsOptional() @IsIn(['api', 'store'])
+  source?: string;
+
+  @ApiPropertyOptional({ description: 'Only this customer’s gifts.' })
+  @IsOptional() @IsString() @Length(1, 100)
+  customer_reference?: string;
+
+  @ApiPropertyOptional({ minimum: 1, maximum: 100, default: 20 })
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100)
+  limit?: number;
+
+  @ApiPropertyOptional({ format: 'uuid', description: 'A gift ID from the previous page: the next page starts after it.' })
+  @IsOptional() @IsUUID()
+  starting_after?: string;
 }
 
 class AddFundsDto {
@@ -151,6 +227,54 @@ export class CustomerGiftsController {
   }
 }
 
+/**
+ * Resellers: gifts their own systems make for their customers (paid from the wallet), and every gift sold through them
+ * (their store customers' without the link). API keys with `gifts:read` and `gifts:write`, and SHQ.
+ */
+@ApiTags('Gifts')
+@ApiBearerAuth()
+@modeHeader
+@Controller('gifts')
+@ProductOnly('bitocard')
+export class ResellerGiftsController {
+  constructor(private readonly gifts: GiftsService) {}
+
+  @ApiOperation({
+    summary: 'Make a gift',
+    description:
+      'A gift of airtime, data or a gift card your customer gives someone, by its link (`url`): whoever has the link claims it, with no account, by typing their number (airtime and data) or email address (gift cards). What its order will cost you (wholesale and tax, plus the market’s cushion for gift cards) is held from your wallet until it is claimed or ends; the claim is then an ordinary order on your account. Send `preview: true` first to see what will be held, then the same request with `expected_amount`. The link is on your published store (`url`), or on bitocard.com under your store’s name until it is published. Treat it like a code: it is the gift’s value.',
+  })
+  @Roles('admin', 'developer')
+  @Scopes('gifts:write')
+  @Post()
+  create(@CurrentCaller() caller: Caller, @Mode() mode: LedgerMode, @Body() body: ResellerCreateGiftDto) {
+    return this.gifts.resellerCreate(resellerOf(caller), mode, { ...body, visibility: 'public' }, storeScopeOf(caller));
+  }
+
+  @ApiOperation({ summary: 'List gifts', description: 'Newest first: your own gifts (`source: api`) and those your store customers sent (`source: store`, without the link).' })
+  @Scopes('gifts:read')
+  @Get()
+  list(@CurrentCaller() caller: Caller, @Mode() mode: LedgerMode, @Query() filter: ResellerGiftFilterDto) {
+    return this.gifts.resellerList(resellerOf(caller), mode, filter, storeScopeOf(caller));
+  }
+
+  @ApiOperation({ summary: 'Get a gift', description: 'With its link (`url`) for your own gifts, and once claimed, who claimed it and its order.' })
+  @Scopes('gifts:read')
+  @Get(':id')
+  get(@CurrentCaller() caller: Caller, @Mode() mode: LedgerMode, @Param('id', ParseUUIDPipe) id: string) {
+    return this.gifts.resellerGet(resellerOf(caller), mode, id, storeScopeOf(caller));
+  }
+
+  @ApiOperation({ summary: 'Cancel a gift', description: 'One of your own gifts, while nobody has claimed it: its hold goes back to your wallet and its link stops working.' })
+  @Roles('admin', 'developer')
+  @Scopes('gifts:write')
+  @Post(':id/cancel')
+  @HttpCode(HttpStatus.OK)
+  cancel(@CurrentCaller() caller: Caller, @Mode() mode: LedgerMode, @Param('id', ParseUUIDPipe) id: string) {
+    return this.gifts.resellerCancel(resellerOf(caller), mode, id, storeScopeOf(caller));
+  }
+}
+
 /** Admins: every gift (never its link), cancelling one with its money back, and each market's limits. */
 @ApiExcludeController()
 @RealmOnly('admin')
@@ -193,8 +317,8 @@ export class AdminGiftsController {
 }
 
 @Module({
-  imports: [CheckoutModule, CatalogueModule, IdentityModule, SettingsModule],
-  controllers: [CustomerGiftsController, AdminGiftsController],
+  imports: [CheckoutModule, CatalogueModule, IdentityModule, OrdersModule, SettingsModule],
+  controllers: [CustomerGiftsController, ResellerGiftsController, AdminGiftsController],
   providers: [GiftsService, NetworkDetectionService],
   exports: [GiftsService],
 })

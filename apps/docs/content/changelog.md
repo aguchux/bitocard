@@ -12,6 +12,10 @@ The API is versioned in its path (`/v1`). Within a version:
 
 Webhook payloads carry their own `api_version`; see [Webhooks → Versioning](/guides/webhooks#versioning).
 
+## December 2026
+
+- **Gifts.** Your customers give airtime, data and gift cards by a link anyone can claim, with no account. What the gift's order may cost you is held from your wallet until it is claimed or ends. New: `POST /v1/gifts`, `GET /v1/gifts`, `GET /v1/gifts/{id}` and `POST /v1/gifts/{id}/cancel`, the scopes `gifts:read` and `gifts:write`, and the events `gift.created`, `gift.claimed`, `gift.failed`, `gift.expired` and `gift.cancelled`. Your hosted store customers' gifts are listed and evented too. See [Gifts](/guides/gifts).
+
 ## November 2026
 
 - **No more plans.** BitoCard has no reseller plans: every reseller may use every feature and integration, within what is switched on for their account and market. Removed: `GET /v1/plans`, `GET/POST /v1/subscription`, `GET /v1/subscriptions` and `GET/POST /v1/stores/{store}/subscription` (unknown routes now), `plan` on `GET /v1/account`, `subscription` on the fee statement, and the `plan_restricted` and `plan_feature_required` errors. Stores have `white_label` (your brand only) to set yourself, and `ai_overage` is `pay` by default: past each store's free monthly AI replies, further replies are charged to your wallet. A chargeback is held from your wallet; you settle it with your customer.

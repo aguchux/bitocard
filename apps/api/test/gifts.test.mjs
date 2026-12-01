@@ -3,7 +3,8 @@
 // claim reopens the gift; cancelled, expired or failed three times, the lock goes back to the sender.
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
-import { adminClient, lastEmailCode, startApp } from './helpers.mjs';
+import { adminClient, lastEmailCode, resellerClient, startApp } from './helpers.mjs';
+import { responseChecker } from './openapi-docs.mjs';
 import { fakeReloadly } from './fakes.mjs';
 
 let server;
@@ -476,6 +477,150 @@ describe('gifts', () => {
       } finally {
         await admin.put('/v1/admin/gifts/settings/NG', { price_cushion_bps: 500 });
       }
+    });
+  });
+
+  describe("resellers' own gifts (the API)", () => {
+    const sandbox = { 'bitocard-mode': 'test' };
+    let check;
+    let walletService;
+    before(async () => {
+      check = await responseChecker(server.app);
+      walletService = server.app.get((await import('../dist/ledger/wallet.service.js')).WalletService);
+    });
+
+    /** A reseller with a (draft) store and money in their sandbox wallet. */
+    async function reseller(amount = 5_000_000) {
+      const owner = await resellerClient(server);
+      const created = await owner.browser.post('/v1/stores', { name: 'Ada Gifts', subdomain: `adagift${Date.now().toString(36)}${counter++}` });
+      assert.equal(created.status, 201, JSON.stringify(created.json));
+      owner.storeId = created.json.id;
+      await walletService.adjust(null, { resellerId: owner.resellerId, mode: 'test', balance: 'funding', amount, reason: 'Test funding' });
+      return owner;
+    }
+    const wallet = async owner => (await owner.browser.get('/v1/wallet', sandbox)).json;
+    const events = (resellerId, type) => prisma.event.findMany({ where: { resellerId, type }, orderBy: { createdAt: 'asc' } });
+
+    async function make(owner, body = {}) {
+      const base = { kind: 'airtime', product_id: mtn.id, amount: 100_000, customer_reference: 'cust_8842', sender_name: 'Chidi Okafor', message: 'Happy birthday!', ...body };
+      const preview = await owner.browser.post('/v1/gifts', { ...base, preview: true }, sandbox);
+      assert.equal(preview.status, 201, JSON.stringify(preview.json));
+      check('POST /v1/gifts', 201, preview.json);
+      const made = await owner.browser.post('/v1/gifts', { ...base, expected_amount: preview.json.amount }, sandbox);
+      assert.equal(made.status, 201, JSON.stringify(made.json));
+      check('POST /v1/gifts', 201, made.json);
+      return made.json;
+    }
+
+    test('made through the API: held from the wallet, claimed by anyone with the link as an order on their account', async () => {
+      const owner = await reseller();
+      const changed = await owner.browser.post('/v1/gifts', { kind: 'airtime', product_id: mtn.id, amount: 100_000, customer_reference: 'c1', sender_name: 'Chidi', expected_amount: 1 }, sandbox);
+      assert.equal(changed.json.error.code, 'price_changed');
+      const gift = await make(owner);
+      assert.deepEqual([gift.source, gift.visibility, gift.status, gift.customer_reference, gift.sender_name, gift.store_id, gift.order_id], ['api', 'public', 'open', 'cust_8842', 'Chidi O.', owner.storeId, null]);
+      // Its store is not published yet: the link is on bitocard.com's neutral claim page.
+      assert.match(gift.url, /^https?:\/\/[^/]*\/g\/bcg_[A-Za-z0-9_-]{22}$/);
+      assert.doesNotMatch(gift.url, /adagift/);
+      assert.ok(gift.locked > 0 && gift.locked <= 100_000, 'airtime costs the reseller no more than its face value');
+      assert.deepEqual([(await wallet(owner)).available, (await wallet(owner)).reserved], [5_000_000 - gift.locked, gift.locked]);
+      assert.equal((await events(owner.resellerId, 'gift.created')).length, 1);
+      const created = JSON.parse((await events(owner.resellerId, 'gift.created'))[0].payload).data.object;
+      assert.equal(created.url, undefined, 'events never carry the link');
+
+      // The page shows the store's brand; another store's address does not claim it.
+      const view = await fetch(`${server.base}/v1/store/gifts/claim/${tokenOf(gift.url)}`).then(res => res.json());
+      assert.deepEqual([view.store.name, view.store.subdomain, view.sender_name], ['Ada Gifts', 'bitocard', 'Chidi O.']);
+      const elsewhere = await fetch(`${server.base}/v1/store/gifts/claim/${tokenOf(gift.url)}`, { method: 'POST', headers: { 'content-type': 'application/json', 'bitocard-store': 'someoneelse', 'idempotency-key': `g-${Math.random()}` }, body: JSON.stringify({ phone: '08031234567' }) });
+      assert.equal(elsewhere.status, 404);
+
+      const claimer = store();
+      const claimed = await claimer.post(`/v1/store/gifts/claim/${tokenOf(gift.url)}`, { phone: '08031234567' });
+      assert.equal(claimed.status, 200, JSON.stringify(claimed.json));
+      assert.deepEqual([claimed.json.status, claimed.json.phone], ['claimed', '+2348031234567']);
+      const mine = (await owner.browser.get(`/v1/gifts/${gift.id}`, sandbox)).json;
+      check('GET /v1/gifts/{id}', 200, mine);
+      assert.deepEqual([mine.status, mine.claimed_by], ['claimed', { phone: '+2348031234567', email: null }]);
+      const order = (await owner.browser.get(`/v1/orders/${mine.order_id}`, sandbox)).json;
+      assert.deepEqual([order.status, order.customer_reference, order.recipient.phone], ['completed', 'cust_8842', '+2348031234567']);
+      // The gift's hold went back; the order took what it cost.
+      assert.deepEqual([(await wallet(owner)).available, (await wallet(owner)).reserved], [5_000_000 - order.charged, 0]);
+      assert.equal((await events(owner.resellerId, 'gift.claimed')).length, 1);
+      assert.equal((await claimer.post(`/v1/store/gifts/claim/${tokenOf(gift.url)}`, { phone: '08031234567' })).json.error.code, 'gift_already_claimed');
+      const list = (await owner.browser.get('/v1/gifts?source=api', sandbox)).json;
+      check('GET /v1/gifts', 200, list);
+      assert.deepEqual(list.data.map(item => item.id), [gift.id]);
+      await ledgerOk();
+    });
+
+    test('a failed claim holds the money again and reopens the gift; the third ends it with everything back', async () => {
+      const owner = await reseller();
+      const gift = await make(owner, { simulate: 'failed' });
+      for (let attempt = 1; attempt <= 3; attempt += 1) {
+        const claimed = await store().post(`/v1/store/gifts/claim/${tokenOf(gift.url)}`, { phone: '08161234567' });
+        assert.equal(claimed.status, 200, JSON.stringify(claimed.json));
+        const now = (await owner.browser.get(`/v1/gifts/${gift.id}`, sandbox)).json;
+        assert.equal(now.claim_failures, attempt);
+        if (attempt < 3) {
+          assert.deepEqual([now.status, now.order_id], ['open', null]);
+          assert.match(now.failure_reason, /could not be sent/);
+          assert.deepEqual([(await wallet(owner)).available, (await wallet(owner)).reserved], [5_000_000 - gift.locked, gift.locked]);
+        } else {
+          assert.equal(now.status, 'failed');
+          assert.deepEqual([(await wallet(owner)).available, (await wallet(owner)).reserved], [5_000_000, 0]);
+        }
+      }
+      assert.equal((await events(owner.resellerId, 'gift.failed')).length, 1);
+      await ledgerOk();
+    });
+
+    test('cancelled or expired: the hold goes back once; store customers’ gifts are listed without their link', async () => {
+      const owner = await reseller();
+      const gift = await make(owner);
+      const cancelled = await owner.browser.post(`/v1/gifts/${gift.id}/cancel`, {}, sandbox);
+      assert.equal(cancelled.status, 200, JSON.stringify(cancelled.json));
+      check('POST /v1/gifts/{id}/cancel', 200, cancelled.json);
+      assert.equal(cancelled.json.status, 'cancelled');
+      assert.equal((await owner.browser.post(`/v1/gifts/${gift.id}/cancel`, {}, sandbox)).json.error.code, 'gift_not_open');
+      assert.deepEqual([(await wallet(owner)).available, (await wallet(owner)).reserved], [5_000_000, 0]);
+      assert.equal((await store().post(`/v1/store/gifts/claim/${tokenOf(gift.url)}`, { phone: '08031234567' })).json.error.code, 'gift_ended');
+
+      const later = await make(owner);
+      await gifts.job(new Date(Date.now() + 365 * 24 * 3600_000));
+      assert.equal((await owner.browser.get(`/v1/gifts/${later.id}`, sandbox)).json.status, 'expired');
+      assert.deepEqual([(await wallet(owner)).available, (await wallet(owner)).reserved], [5_000_000, 0]);
+      assert.deepEqual([(await events(owner.resellerId, 'gift.cancelled')).length, (await events(owner.resellerId, 'gift.expired')).length], [1, 1]);
+
+      // A gift a customer of their store sent: listed, never its link, and only its sender cancels it.
+      const theirs = await prisma.gift.create({
+        data: {
+          storeId: owner.storeId, resellerId: owner.resellerId, senderId: owner.storeId, mode: 'test', kind: 'airtime', visibility: 'public', country: 'NG',
+          faceValueMinor: 100_000n, faceCurrency: 'NGN', lockedMinor: 100_000n, currency: 'NGN', senderName: 'Ngozi A.', tokenHash: `h-${Date.now()}`, tokenSealed: 'x', termsVersion: '2026-12-01', expiresAt: new Date(Date.now() + 86_400_000),
+        },
+      });
+      const listed = (await owner.browser.get('/v1/gifts?source=store', sandbox)).json.data;
+      assert.deepEqual(listed.map(item => [item.id, item.url, item.claimed_by]), [[theirs.id, null, null]]);
+      assert.equal((await owner.browser.post(`/v1/gifts/${theirs.id}/cancel`, {}, sandbox)).json.error.code, 'gift_sent_by_customer');
+      await ledgerOk();
+    });
+
+    test('only public gifts, only where switched on, only verified accounts live; keys need the gifts scopes', async () => {
+      const owner = await reseller();
+      const base = { kind: 'airtime', product_id: mtn.id, amount: 100_000, customer_reference: 'c1', sender_name: 'Chidi' };
+      assert.equal((await owner.browser.post('/v1/gifts', { ...base, visibility: 'private' }, sandbox)).status, 400);
+      const live = await owner.browser.post('/v1/gifts', base);
+      assert.deepEqual([live.status, live.json.error.code], [403, 'reseller_not_verified']);
+      await giftsOn(false);
+      try {
+        assert.equal((await owner.browser.post('/v1/gifts', base, sandbox)).json.error.code, 'gifts_unavailable');
+      } finally {
+        await giftsOn(true);
+      }
+      const key = await owner.browser.post('/v1/api-keys', { name: 'Gifts reader', mode: 'test', scopes: ['gifts:read'], store_id: owner.storeId });
+      assert.equal(key.status, 201, JSON.stringify(key.json));
+      const bearer = (method, path, body) =>
+        fetch(`${server.base}${path}`, { method, headers: { authorization: `Bearer ${key.json.secret}`, 'content-type': 'application/json', 'idempotency-key': `k-${Math.random()}` }, body: body ? JSON.stringify(body) : undefined }).then(async res => ({ status: res.status, json: await res.json() }));
+      assert.equal((await bearer('GET', '/v1/gifts')).status, 200);
+      assert.equal((await bearer('POST', '/v1/gifts', { ...base, preview: true })).status, 403);
     });
   });
 });

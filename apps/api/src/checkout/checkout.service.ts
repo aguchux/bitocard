@@ -1040,6 +1040,7 @@ export class CheckoutService implements OnModuleInit {
 /** A gift claim's recipient as its sender sees it: the claimer's email masked, nothing BitoCard added. */
 function giftRecipient(recipient: unknown, gift: boolean) {
   if (!recipient || !gift) return recipient ?? null;
-  const { gift: _flag, ...rest } = recipient as Record<string, string>;
+  const rest = { ...(recipient as Record<string, string>) };
+  delete rest.gift;
   return { ...rest, ...(rest.email ? { email: maskEmail(rest.email) } : {}) };
 }

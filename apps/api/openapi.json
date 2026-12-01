@@ -1716,7 +1716,8 @@
                     "reseller_gift_card_buyback": false,
                     "reseller_airtime_exchange": false,
                     "airtime_exchange": false,
-                    "bank_deposits": false
+                    "bank_deposits": false,
+                    "gifts": false
                   }
                 }
               }
@@ -8743,7 +8744,9 @@
                     "support:read",
                     "support:write",
                     "resale:read",
-                    "resale:write"
+                    "resale:write",
+                    "gifts:read",
+                    "gifts:write"
                   ],
                   "reseller": {
                     "id": "b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e",
@@ -12306,7 +12309,9 @@
                     "support:read",
                     "support:write",
                     "resale:read",
-                    "resale:write"
+                    "resale:write",
+                    "gifts:read",
+                    "gifts:write"
                   ],
                   "created_at": "2026-10-06T09:00:00.000Z",
                   "last_used_at": null,
@@ -12468,7 +12473,9 @@
                         "support:read",
                         "support:write",
                         "resale:read",
-                        "resale:write"
+                        "resale:write",
+                        "gifts:read",
+                        "gifts:write"
                       ],
                       "created_at": "2026-10-06T09:00:00.000Z",
                       "last_used_at": "2026-10-06T09:12:41.000Z",
@@ -12638,7 +12645,9 @@
                     "support:read",
                     "support:write",
                     "resale:read",
-                    "resale:write"
+                    "resale:write",
+                    "gifts:read",
+                    "gifts:write"
                   ],
                   "created_at": "2026-10-06T11:00:00.000Z",
                   "last_used_at": null,
@@ -12796,7 +12805,9 @@
                     "support:read",
                     "support:write",
                     "resale:read",
-                    "resale:write"
+                    "resale:write",
+                    "gifts:read",
+                    "gifts:write"
                   ],
                   "created_at": "2026-10-06T09:00:00.000Z",
                   "last_used_at": "2026-10-06T09:12:41.000Z",
@@ -21891,7 +21902,12 @@
                 "dispute.resolved",
                 "support_ticket.created",
                 "support_ticket.updated",
-                "support_ticket.message_received"
+                "support_ticket.message_received",
+                "gift.created",
+                "gift.claimed",
+                "gift.failed",
+                "gift.expired",
+                "gift.cancelled"
               ]
             }
           },
@@ -31945,6 +31961,784 @@
         "x-bitocard-auth": "api_key"
       }
     },
+    "/v1/gifts": {
+      "post": {
+        "description": "A gift of airtime, data or a gift card your customer gives someone, by its link (`url`): whoever has the link claims it, with no account, by typing their number (airtime and data) or email address (gift cards). What its order will cost you (wholesale and tax, plus the market’s cushion for gift cards) is held from your wallet until it is claimed or ends; the claim is then an ordinary order on your account. Send `preview: true` first to see what will be held, then the same request with `expected_amount`. The link is on your published store (`url`), or on bitocard.com under your store’s name until it is published. Treat it like a code: it is the gift’s value.",
+        "operationId": "ResellerGiftsController_create",
+        "parameters": [
+          {
+            "name": "BitoCard-Mode",
+            "in": "header",
+            "description": "Dashboard sessions only: test for the sandbox, live (default) otherwise. API keys always use their own mode.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResellerCreateGiftDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The gift, with its link (or, with `preview`, what would be held: `GiftPreview`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Gift"
+                    },
+                    {
+                      "$ref": "#/components/schemas/GiftPreview"
+                    }
+                  ]
+                },
+                "example": {
+                  "object": "gift",
+                  "id": "0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+                  "number": "G-000123",
+                  "mode": "live",
+                  "source": "api",
+                  "kind": "airtime",
+                  "visibility": "public",
+                  "status": "open",
+                  "store_id": "5a1d7c3e-2b4f-4e6a-9c8d-7f0e1b2a3c4d",
+                  "customer_reference": "cust_8842",
+                  "sender_name": "Chidi O.",
+                  "country": "NG",
+                  "network": "mtn",
+                  "product_id": "8c1f4e2a-5b3d-4a7e-9f6c-2d1e0b9a8c7f",
+                  "product_name": "MTN Nigeria airtime",
+                  "face_value": 200000,
+                  "face_currency": "NGN",
+                  "locked": 196000,
+                  "currency": "NGN",
+                  "message": "Happy birthday!",
+                  "expires_at": "2026-12-31T09:00:00.000Z",
+                  "claimed_at": null,
+                  "claimed_by": null,
+                  "order_id": null,
+                  "claim_failures": 0,
+                  "failure_reason": null,
+                  "created_at": "2026-12-01T09:00:00.000Z",
+                  "updated_at": "2026-12-01T09:00:00.000Z",
+                  "url": "https://acme.bitocard.com/g/bcg_Xk3pQ9vL2mN7rT4wY8zA1b"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid: a field is missing, malformed or not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "parameter_invalid",
+                    "message": "quantity must not be greater than 10",
+                    "param": "quantity",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid API key or session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "authentication_error",
+                    "code": "not_authenticated",
+                    "message": "Sign in, or send a valid API key as a Bearer token.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated, but not allowed: a missing API key scope, a plan restriction, or a dashboard-only endpoint.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "permission_error",
+                    "code": "not_permitted",
+                    "message": "This API key is missing the scope orders:write.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait for the number of seconds in `Retry-After`, then retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "rate_limit_error",
+                    "code": "rate_limited",
+                    "message": "Too many requests. Try again shortly.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Make a gift",
+        "tags": [
+          "Gifts"
+        ],
+        "x-bitocard-roles": [
+          "admin",
+          "developer"
+        ],
+        "x-bitocard-scopes": [
+          "gifts:write"
+        ],
+        "x-bitocard-auth": "api_key"
+      },
+      "get": {
+        "description": "Newest first: your own gifts (`source: api`) and those your store customers sent (`source: store`, without the link).",
+        "operationId": "ResellerGiftsController_list",
+        "parameters": [
+          {
+            "name": "BitoCard-Mode",
+            "in": "header",
+            "description": "Dashboard sessions only: test for the sandbox, live (default) otherwise. API keys always use their own mode.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "open",
+                "claiming",
+                "claimed",
+                "failed",
+                "expired",
+                "cancelled"
+              ]
+            }
+          },
+          {
+            "name": "source",
+            "required": false,
+            "in": "query",
+            "description": "`api`: yours; `store`: your store customers’.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "api",
+                "store"
+              ]
+            }
+          },
+          {
+            "name": "customer_reference",
+            "required": false,
+            "in": "query",
+            "description": "Only this customer’s gifts.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          },
+          {
+            "name": "starting_after",
+            "required": false,
+            "in": "query",
+            "description": "A gift ID from the previous page: the next page starts after it.",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Gifts sold through you in this mode, newest first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "object",
+                    "data",
+                    "has_more"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "object": {
+                      "type": "string",
+                      "description": "Always `list`.",
+                      "const": "list"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Gift"
+                      }
+                    },
+                    "has_more": {
+                      "type": "boolean",
+                      "description": "Whether there are more items after these; pass the last ID as `starting_after` to get them."
+                    }
+                  }
+                },
+                "example": {
+                  "object": "list",
+                  "data": [
+                    {
+                      "object": "gift",
+                      "id": "0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+                      "number": "G-000123",
+                      "mode": "live",
+                      "source": "api",
+                      "kind": "airtime",
+                      "visibility": "public",
+                      "status": "open",
+                      "store_id": "5a1d7c3e-2b4f-4e6a-9c8d-7f0e1b2a3c4d",
+                      "customer_reference": "cust_8842",
+                      "sender_name": "Chidi O.",
+                      "country": "NG",
+                      "network": "mtn",
+                      "product_id": "8c1f4e2a-5b3d-4a7e-9f6c-2d1e0b9a8c7f",
+                      "product_name": "MTN Nigeria airtime",
+                      "face_value": 200000,
+                      "face_currency": "NGN",
+                      "locked": 196000,
+                      "currency": "NGN",
+                      "message": "Happy birthday!",
+                      "expires_at": "2026-12-31T09:00:00.000Z",
+                      "claimed_at": null,
+                      "claimed_by": null,
+                      "order_id": null,
+                      "claim_failures": 0,
+                      "failure_reason": null,
+                      "created_at": "2026-12-01T09:00:00.000Z",
+                      "updated_at": "2026-12-01T09:00:00.000Z",
+                      "url": "https://acme.bitocard.com/g/bcg_Xk3pQ9vL2mN7rT4wY8zA1b"
+                    },
+                    {
+                      "object": "gift",
+                      "id": "1d2e3f4a-5b6c-4d7e-8f9a-0b1c2d3e4f5b",
+                      "number": "G-000124",
+                      "mode": "live",
+                      "source": "store",
+                      "kind": "gift_card",
+                      "visibility": "public",
+                      "status": "open",
+                      "store_id": "5a1d7c3e-2b4f-4e6a-9c8d-7f0e1b2a3c4d",
+                      "customer_reference": null,
+                      "sender_name": "Chidi O.",
+                      "country": "NG",
+                      "network": "amazon",
+                      "product_id": "2b7e9d1c-4a3f-4e8b-9c6d-5f0a1b2c3d4e",
+                      "product_name": "Amazon US",
+                      "face_value": 2500,
+                      "face_currency": "USD",
+                      "locked": 4200000,
+                      "currency": "NGN",
+                      "message": "Happy birthday!",
+                      "expires_at": "2026-12-31T09:00:00.000Z",
+                      "claimed_at": null,
+                      "claimed_by": null,
+                      "order_id": null,
+                      "claim_failures": 0,
+                      "failure_reason": null,
+                      "created_at": "2026-12-01T09:00:00.000Z",
+                      "updated_at": "2026-12-01T09:00:00.000Z",
+                      "url": null
+                    }
+                  ],
+                  "has_more": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid: a field is missing, malformed or not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "parameter_invalid",
+                    "message": "quantity must not be greater than 10",
+                    "param": "quantity",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid API key or session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "authentication_error",
+                    "code": "not_authenticated",
+                    "message": "Sign in, or send a valid API key as a Bearer token.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated, but not allowed: a missing API key scope, a plan restriction, or a dashboard-only endpoint.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "permission_error",
+                    "code": "not_permitted",
+                    "message": "This API key is missing the scope orders:write.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait for the number of seconds in `Retry-After`, then retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "rate_limit_error",
+                    "code": "rate_limited",
+                    "message": "Too many requests. Try again shortly.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List gifts",
+        "tags": [
+          "Gifts"
+        ],
+        "x-bitocard-scopes": [
+          "gifts:read"
+        ],
+        "x-bitocard-auth": "api_key"
+      }
+    },
+    "/v1/gifts/{id}": {
+      "get": {
+        "description": "With its link (`url`) for your own gifts, and once claimed, who claimed it and its order.",
+        "operationId": "ResellerGiftsController_get",
+        "parameters": [
+          {
+            "name": "BitoCard-Mode",
+            "in": "header",
+            "description": "Dashboard sessions only: test for the sandbox, live (default) otherwise. API keys always use their own mode.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The gift.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Gift"
+                },
+                "example": {
+                  "object": "gift",
+                  "id": "0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+                  "number": "G-000123",
+                  "mode": "live",
+                  "source": "api",
+                  "kind": "airtime",
+                  "visibility": "public",
+                  "status": "open",
+                  "store_id": "5a1d7c3e-2b4f-4e6a-9c8d-7f0e1b2a3c4d",
+                  "customer_reference": "cust_8842",
+                  "sender_name": "Chidi O.",
+                  "country": "NG",
+                  "network": "mtn",
+                  "product_id": "8c1f4e2a-5b3d-4a7e-9f6c-2d1e0b9a8c7f",
+                  "product_name": "MTN Nigeria airtime",
+                  "face_value": 200000,
+                  "face_currency": "NGN",
+                  "locked": 196000,
+                  "currency": "NGN",
+                  "message": "Happy birthday!",
+                  "expires_at": "2026-12-31T09:00:00.000Z",
+                  "claimed_at": null,
+                  "claimed_by": null,
+                  "order_id": null,
+                  "claim_failures": 0,
+                  "failure_reason": null,
+                  "created_at": "2026-12-01T09:00:00.000Z",
+                  "updated_at": "2026-12-01T09:00:00.000Z",
+                  "url": "https://acme.bitocard.com/g/bcg_Xk3pQ9vL2mN7rT4wY8zA1b"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid: a field is missing, malformed or not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "parameter_invalid",
+                    "message": "quantity must not be greater than 10",
+                    "param": "quantity",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid API key or session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "authentication_error",
+                    "code": "not_authenticated",
+                    "message": "Sign in, or send a valid API key as a Bearer token.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated, but not allowed: a missing API key scope, a plan restriction, or a dashboard-only endpoint.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "permission_error",
+                    "code": "not_permitted",
+                    "message": "This API key is missing the scope orders:write.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Nothing with that ID belongs to your account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "not_found_error",
+                    "code": "resource_missing",
+                    "message": "No such order.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait for the number of seconds in `Retry-After`, then retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "rate_limit_error",
+                    "code": "rate_limited",
+                    "message": "Too many requests. Try again shortly.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get a gift",
+        "tags": [
+          "Gifts"
+        ],
+        "x-bitocard-scopes": [
+          "gifts:read"
+        ],
+        "x-bitocard-auth": "api_key"
+      }
+    },
+    "/v1/gifts/{id}/cancel": {
+      "post": {
+        "description": "One of your own gifts, while nobody has claimed it: its hold goes back to your wallet and its link stops working.",
+        "operationId": "ResellerGiftsController_cancel",
+        "parameters": [
+          {
+            "name": "BitoCard-Mode",
+            "in": "header",
+            "description": "Dashboard sessions only: test for the sandbox, live (default) otherwise. API keys always use their own mode.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The gift, now cancelled: its hold is back in your wallet.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Gift"
+                },
+                "example": {
+                  "object": "gift",
+                  "id": "0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+                  "number": "G-000123",
+                  "mode": "live",
+                  "source": "api",
+                  "kind": "airtime",
+                  "visibility": "public",
+                  "status": "cancelled",
+                  "store_id": "5a1d7c3e-2b4f-4e6a-9c8d-7f0e1b2a3c4d",
+                  "customer_reference": "cust_8842",
+                  "sender_name": "Chidi O.",
+                  "country": "NG",
+                  "network": "mtn",
+                  "product_id": "8c1f4e2a-5b3d-4a7e-9f6c-2d1e0b9a8c7f",
+                  "product_name": "MTN Nigeria airtime",
+                  "face_value": 200000,
+                  "face_currency": "NGN",
+                  "locked": 196000,
+                  "currency": "NGN",
+                  "message": "Happy birthday!",
+                  "expires_at": "2026-12-31T09:00:00.000Z",
+                  "claimed_at": null,
+                  "claimed_by": null,
+                  "order_id": null,
+                  "claim_failures": 0,
+                  "failure_reason": null,
+                  "created_at": "2026-12-01T09:00:00.000Z",
+                  "updated_at": "2026-12-01T12:00:00.000Z",
+                  "url": "https://acme.bitocard.com/g/bcg_Xk3pQ9vL2mN7rT4wY8zA1b"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid: a field is missing, malformed or not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "parameter_invalid",
+                    "message": "quantity must not be greater than 10",
+                    "param": "quantity",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid API key or session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "authentication_error",
+                    "code": "not_authenticated",
+                    "message": "Sign in, or send a valid API key as a Bearer token.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated, but not allowed: a missing API key scope, a plan restriction, or a dashboard-only endpoint.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "permission_error",
+                    "code": "not_permitted",
+                    "message": "This API key is missing the scope orders:write.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Nothing with that ID belongs to your account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "not_found_error",
+                    "code": "resource_missing",
+                    "message": "No such order.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait for the number of seconds in `Retry-After`, then retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "rate_limit_error",
+                    "code": "rate_limited",
+                    "message": "Too many requests. Try again shortly.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Cancel a gift",
+        "tags": [
+          "Gifts"
+        ],
+        "x-bitocard-roles": [
+          "admin",
+          "developer"
+        ],
+        "x-bitocard-scopes": [
+          "gifts:write"
+        ],
+        "x-bitocard-auth": "api_key"
+      }
+    },
     "/v1/vpn-subscriptions": {
       "get": {
         "description": "VPN access your orders bought, newest first, with its state and expiry. The username and password are only on `GET /v1/orders/{id}`.",
@@ -33391,7 +34185,9 @@
                 "support:read",
                 "support:write",
                 "resale:read",
-                "resale:write"
+                "resale:write",
+                "gifts:read",
+                "gifts:write"
               ]
             }
           },
@@ -33797,7 +34593,12 @@
                 "dispute.resolved",
                 "support_ticket.created",
                 "support_ticket.updated",
-                "support_ticket.message_received"
+                "support_ticket.message_received",
+                "gift.created",
+                "gift.claimed",
+                "gift.failed",
+                "gift.expired",
+                "gift.cancelled"
               ]
             }
           },
@@ -33845,7 +34646,12 @@
                 "dispute.resolved",
                 "support_ticket.created",
                 "support_ticket.updated",
-                "support_ticket.message_received"
+                "support_ticket.message_received",
+                "gift.created",
+                "gift.claimed",
+                "gift.failed",
+                "gift.expired",
+                "gift.cancelled"
               ]
             }
           },
@@ -34466,6 +35272,90 @@
         },
         "required": [
           "supplier_id"
+        ]
+      },
+      "ResellerCreateGiftDto": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "airtime",
+              "data",
+              "gift_card"
+            ],
+            "description": "What to give."
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "public"
+            ],
+            "description": "Gifts made through the API are public: whoever has the link claims them, with no account."
+          },
+          "customer_reference": {
+            "type": "string",
+            "description": "Your own reference for the customer giving it (the market’s gift limits apply to each).",
+            "minLength": 1,
+            "maxLength": 100,
+            "example": "cust_8842"
+          },
+          "sender_name": {
+            "type": "string",
+            "description": "Who it is from, as the claimer sees it (shortened to a first name and initial).",
+            "minLength": 1,
+            "maxLength": 80,
+            "example": "Chidi Okafor"
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The product: a one-network airtime top-up, a data plan or a gift card. Leave it out for airtime on any network (then send `country`)."
+          },
+          "country": {
+            "type": "string",
+            "description": "Airtime on any network: the country it is for (the claimer’s number decides the network).",
+            "example": "NG"
+          },
+          "amount": {
+            "type": "number",
+            "description": "The value, in minor units of the product’s face currency (a gift card’s own). A data plan with one value may leave it out.",
+            "minimum": 1,
+            "example": 200000
+          },
+          "message": {
+            "type": "string",
+            "description": "A message shown with the gift (no links, phone numbers or codes).",
+            "maxLength": 140
+          },
+          "expires_in_days": {
+            "type": "number",
+            "description": "Days it can be claimed in (default and longest set per market: 30 and 90).",
+            "minimum": 1,
+            "maximum": 365
+          },
+          "preview": {
+            "type": "boolean",
+            "description": "Only say what would be held from your wallet; nothing is made."
+          },
+          "expected_amount": {
+            "type": "number",
+            "description": "The amount a preview gave: refused with `price_changed` if it moved."
+          },
+          "simulate": {
+            "type": "string",
+            "enum": [
+              "completed",
+              "failed",
+              "pending"
+            ],
+            "description": "Sandbox only: the outcome a claim’s order simulates (default completed)."
+          }
+        },
+        "required": [
+          "kind",
+          "customer_reference",
+          "sender_name"
         ]
       },
       "Order": {
@@ -35504,6 +36394,238 @@
           }
         },
         "description": "A support ticket, without its messages (read them with `GET /v1/support/tickets/{id}`).",
+        "additionalProperties": false
+      },
+      "GiftSummary": {
+        "type": "object",
+        "title": "Gift",
+        "required": [
+          "object",
+          "id",
+          "number",
+          "mode",
+          "source",
+          "kind",
+          "visibility",
+          "status",
+          "store_id",
+          "customer_reference",
+          "sender_name",
+          "country",
+          "network",
+          "product_id",
+          "product_name",
+          "face_value",
+          "face_currency",
+          "locked",
+          "currency",
+          "message",
+          "expires_at",
+          "claimed_at",
+          "claimed_by",
+          "order_id",
+          "claim_failures",
+          "failure_reason",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "object": {
+            "type": "string",
+            "description": "Always `gift`.",
+            "const": "gift"
+          },
+          "id": {
+            "type": "string",
+            "description": "Gift ID.",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "string",
+            "description": "The gift number people quote, for example `G-000123`."
+          },
+          "mode": {
+            "type": "string",
+            "description": "`test` (sandbox) or `live`.",
+            "enum": [
+              "test",
+              "live"
+            ]
+          },
+          "source": {
+            "type": "string",
+            "description": "`api`: you made it for one of your customers (`POST /v1/gifts`), paid from your wallet. `store`: a customer of your hosted store sent it from their store wallet.",
+            "enum": [
+              "api",
+              "store"
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "description": "What it is: `airtime`, `data` or `gift_card`.",
+            "enum": [
+              "airtime",
+              "data",
+              "gift_card"
+            ]
+          },
+          "visibility": {
+            "type": "string",
+            "description": "`public`: anyone with the link claims it. `private`: claimed signed in at your store (store customers’ gifts only).",
+            "enum": [
+              "public",
+              "private"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "description": "`open` (waiting to be claimed), `claiming` (its order is on its way), `claimed` (delivered), or ended: `failed` (its claims failed), `expired` (not claimed in time) or `cancelled`. An ended gift’s money is back where it came from.",
+            "enum": [
+              "open",
+              "claiming",
+              "claimed",
+              "failed",
+              "expired",
+              "cancelled"
+            ]
+          },
+          "store_id": {
+            "type": "string",
+            "description": "Your store it belongs to: where it is claimed once the store is published.",
+            "format": "uuid"
+          },
+          "customer_reference": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Your own reference for the customer who sent it (`api` gifts)."
+          },
+          "sender_name": {
+            "type": "string",
+            "description": "Who it is from, as the claimer sees it: a first name and initial, for example `Chidi O.`."
+          },
+          "country": {
+            "type": "string",
+            "description": "The country of the airtime or data (or the gift card’s own), ISO 3166 alpha-2."
+          },
+          "network": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The network (or gift card brand) it is for; null for airtime on any network, chosen by the claimer’s number."
+          },
+          "product_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The product (a one-network top-up, a data plan or a gift card); null for airtime on any network.",
+            "format": "uuid"
+          },
+          "product_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The product’s name."
+          },
+          "face_value": {
+            "type": "integer",
+            "description": "The value given, in minor units of `face_currency`."
+          },
+          "face_currency": {
+            "type": "string",
+            "description": "The currency of the value (a gift card’s own)."
+          },
+          "locked": {
+            "type": "integer",
+            "description": "What is held for it while it waits: for your own gifts, from your wallet (what its order may cost you), in minor units of `currency` (for example kobo)."
+          },
+          "currency": {
+            "type": "string",
+            "description": "The currency of `locked`."
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The sender’s message, shown to whoever has the link."
+          },
+          "expires_at": {
+            "type": "string",
+            "description": "When it ends if nobody claims it.",
+            "format": "date-time"
+          },
+          "claimed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it was delivered.",
+            "format": "date-time"
+          },
+          "claimed_by": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Your own gifts, once claimed: the number it was sent to in full, or the email address masked (a gift card). Null for store customers’ gifts (the sender sees it on your store).",
+            "required": [
+              "phone",
+              "email"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "phone": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The mobile number, in international format."
+              },
+              "email": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The email address, masked: `a***@example.com`."
+              }
+            }
+          },
+          "order_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Your own gifts: the order its claim placed (`GET /v1/orders/{id}`), once claimed.",
+            "format": "uuid"
+          },
+          "claim_failures": {
+            "type": "integer",
+            "description": "Claims whose order failed. The gift reopens after each, and ends `failed` after the third."
+          },
+          "failure_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the last claim failed, in words the claimer saw."
+          },
+          "created_at": {
+            "type": "string",
+            "description": "When it was made.",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "description": "When it last changed. Use it to ignore an older event that arrives after a newer one.",
+            "format": "date-time"
+          }
+        },
+        "description": "A gift, without its link (the link is the gift’s value: read it with `GET /v1/gifts/{id}`).",
         "additionalProperties": false
       },
       "ResaleOrder": {
@@ -36854,6 +37976,301 @@
           }
         }
       },
+      "GiftCreatedEvent": {
+        "type": "object",
+        "title": "gift.created event",
+        "required": [
+          "id",
+          "object",
+          "type",
+          "api_version",
+          "mode",
+          "created_at",
+          "data"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Unique event ID. Deliveries can repeat: ignore IDs you have already handled.",
+            "format": "uuid"
+          },
+          "object": {
+            "type": "string",
+            "description": "Always `event`.",
+            "const": "event"
+          },
+          "type": {
+            "type": "string",
+            "description": "The event type.",
+            "const": "gift.created"
+          },
+          "api_version": {
+            "type": "string",
+            "description": "Payload version. Adding fields keeps the version; removing or renaming one needs a new version.",
+            "const": "2026-10-01"
+          },
+          "mode": {
+            "type": "string",
+            "description": "`test` (sandbox) or `live`.",
+            "enum": [
+              "test",
+              "live"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "description": "When the event happened.",
+            "format": "date-time"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "object"
+            ],
+            "properties": {
+              "object": {
+                "$ref": "#/components/schemas/GiftSummary"
+              }
+            }
+          }
+        }
+      },
+      "GiftClaimedEvent": {
+        "type": "object",
+        "title": "gift.claimed event",
+        "required": [
+          "id",
+          "object",
+          "type",
+          "api_version",
+          "mode",
+          "created_at",
+          "data"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Unique event ID. Deliveries can repeat: ignore IDs you have already handled.",
+            "format": "uuid"
+          },
+          "object": {
+            "type": "string",
+            "description": "Always `event`.",
+            "const": "event"
+          },
+          "type": {
+            "type": "string",
+            "description": "The event type.",
+            "const": "gift.claimed"
+          },
+          "api_version": {
+            "type": "string",
+            "description": "Payload version. Adding fields keeps the version; removing or renaming one needs a new version.",
+            "const": "2026-10-01"
+          },
+          "mode": {
+            "type": "string",
+            "description": "`test` (sandbox) or `live`.",
+            "enum": [
+              "test",
+              "live"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "description": "When the event happened.",
+            "format": "date-time"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "object"
+            ],
+            "properties": {
+              "object": {
+                "$ref": "#/components/schemas/GiftSummary"
+              }
+            }
+          }
+        }
+      },
+      "GiftFailedEvent": {
+        "type": "object",
+        "title": "gift.failed event",
+        "required": [
+          "id",
+          "object",
+          "type",
+          "api_version",
+          "mode",
+          "created_at",
+          "data"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Unique event ID. Deliveries can repeat: ignore IDs you have already handled.",
+            "format": "uuid"
+          },
+          "object": {
+            "type": "string",
+            "description": "Always `event`.",
+            "const": "event"
+          },
+          "type": {
+            "type": "string",
+            "description": "The event type.",
+            "const": "gift.failed"
+          },
+          "api_version": {
+            "type": "string",
+            "description": "Payload version. Adding fields keeps the version; removing or renaming one needs a new version.",
+            "const": "2026-10-01"
+          },
+          "mode": {
+            "type": "string",
+            "description": "`test` (sandbox) or `live`.",
+            "enum": [
+              "test",
+              "live"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "description": "When the event happened.",
+            "format": "date-time"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "object"
+            ],
+            "properties": {
+              "object": {
+                "$ref": "#/components/schemas/GiftSummary"
+              }
+            }
+          }
+        }
+      },
+      "GiftExpiredEvent": {
+        "type": "object",
+        "title": "gift.expired event",
+        "required": [
+          "id",
+          "object",
+          "type",
+          "api_version",
+          "mode",
+          "created_at",
+          "data"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Unique event ID. Deliveries can repeat: ignore IDs you have already handled.",
+            "format": "uuid"
+          },
+          "object": {
+            "type": "string",
+            "description": "Always `event`.",
+            "const": "event"
+          },
+          "type": {
+            "type": "string",
+            "description": "The event type.",
+            "const": "gift.expired"
+          },
+          "api_version": {
+            "type": "string",
+            "description": "Payload version. Adding fields keeps the version; removing or renaming one needs a new version.",
+            "const": "2026-10-01"
+          },
+          "mode": {
+            "type": "string",
+            "description": "`test` (sandbox) or `live`.",
+            "enum": [
+              "test",
+              "live"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "description": "When the event happened.",
+            "format": "date-time"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "object"
+            ],
+            "properties": {
+              "object": {
+                "$ref": "#/components/schemas/GiftSummary"
+              }
+            }
+          }
+        }
+      },
+      "GiftCancelledEvent": {
+        "type": "object",
+        "title": "gift.cancelled event",
+        "required": [
+          "id",
+          "object",
+          "type",
+          "api_version",
+          "mode",
+          "created_at",
+          "data"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Unique event ID. Deliveries can repeat: ignore IDs you have already handled.",
+            "format": "uuid"
+          },
+          "object": {
+            "type": "string",
+            "description": "Always `event`.",
+            "const": "event"
+          },
+          "type": {
+            "type": "string",
+            "description": "The event type.",
+            "const": "gift.cancelled"
+          },
+          "api_version": {
+            "type": "string",
+            "description": "Payload version. Adding fields keeps the version; removing or renaming one needs a new version.",
+            "const": "2026-10-01"
+          },
+          "mode": {
+            "type": "string",
+            "description": "`test` (sandbox) or `live`.",
+            "enum": [
+              "test",
+              "live"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "description": "When the event happened.",
+            "format": "date-time"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "object"
+            ],
+            "properties": {
+              "object": {
+                "$ref": "#/components/schemas/GiftSummary"
+              }
+            }
+          }
+        }
+      },
       "Error": {
         "type": "object",
         "title": "Error",
@@ -37024,7 +38441,9 @@
                         "support:read",
                         "support:write",
                         "resale:read",
-                        "resale:write"
+                        "resale:write",
+                        "gifts:read",
+                        "gifts:write"
                       ]
                     },
                     "description": "What the credentials may do."
@@ -37076,7 +38495,9 @@
                         "support:read",
                         "support:write",
                         "resale:read",
-                        "resale:write"
+                        "resale:write",
+                        "gifts:read",
+                        "gifts:write"
                       ]
                     },
                     "description": "What the credentials may do."
@@ -40922,7 +42343,9 @@
                 "support:read",
                 "support:write",
                 "resale:read",
-                "resale:write"
+                "resale:write",
+                "gifts:read",
+                "gifts:write"
               ]
             },
             "description": "What the key may do."
@@ -41030,7 +42453,9 @@
                 "support:read",
                 "support:write",
                 "resale:read",
-                "resale:write"
+                "resale:write",
+                "gifts:read",
+                "gifts:write"
               ]
             },
             "description": "What the key may do."
@@ -41151,7 +42576,12 @@
                 "dispute.resolved",
                 "support_ticket.created",
                 "support_ticket.updated",
-                "support_ticket.message_received"
+                "support_ticket.message_received",
+                "gift.created",
+                "gift.claimed",
+                "gift.failed",
+                "gift.expired",
+                "gift.cancelled"
               ]
             },
             "description": "Event types sent to this endpoint. `[\"*\"]` means all of them."
@@ -41280,7 +42710,12 @@
                 "dispute.resolved",
                 "support_ticket.created",
                 "support_ticket.updated",
-                "support_ticket.message_received"
+                "support_ticket.message_received",
+                "gift.created",
+                "gift.claimed",
+                "gift.failed",
+                "gift.expired",
+                "gift.cancelled"
               ]
             },
             "description": "Event types sent to this endpoint. `[\"*\"]` means all of them."
@@ -41405,7 +42840,12 @@
                   "dispute.resolved",
                   "support_ticket.created",
                   "support_ticket.updated",
-                  "support_ticket.message_received"
+                  "support_ticket.message_received",
+                  "gift.created",
+                  "gift.claimed",
+                  "gift.failed",
+                  "gift.expired",
+                  "gift.cancelled"
                 ]
               },
               "created_at": {
@@ -41538,7 +42978,12 @@
                   "dispute.resolved",
                   "support_ticket.created",
                   "support_ticket.updated",
-                  "support_ticket.message_received"
+                  "support_ticket.message_received",
+                  "gift.created",
+                  "gift.claimed",
+                  "gift.failed",
+                  "gift.expired",
+                  "gift.cancelled"
                 ]
               },
               "created_at": {
@@ -41715,6 +43160,21 @@
           },
           {
             "$ref": "#/components/schemas/SupportTicketMessageReceivedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/GiftCreatedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/GiftClaimedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/GiftFailedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/GiftExpiredEvent"
+          },
+          {
+            "$ref": "#/components/schemas/GiftCancelledEvent"
           }
         ]
       },
@@ -45545,7 +47005,9 @@
                 "support:read",
                 "support:write",
                 "resale:read",
-                "resale:write"
+                "resale:write",
+                "gifts:read",
+                "gifts:write"
               ]
             },
             "description": "What the token may do: every scope, or only the `:read` ones when read-only."
@@ -50057,6 +51519,292 @@
             "description": "Every message, oldest first."
           }
         }
+      },
+      "Gift": {
+        "type": "object",
+        "title": "Gift",
+        "description": "A gift: airtime, data or a gift card given by its link.",
+        "required": [
+          "object",
+          "id",
+          "number",
+          "mode",
+          "source",
+          "kind",
+          "visibility",
+          "status",
+          "store_id",
+          "customer_reference",
+          "sender_name",
+          "country",
+          "network",
+          "product_id",
+          "product_name",
+          "face_value",
+          "face_currency",
+          "locked",
+          "currency",
+          "message",
+          "expires_at",
+          "claimed_at",
+          "claimed_by",
+          "order_id",
+          "claim_failures",
+          "failure_reason",
+          "created_at",
+          "updated_at",
+          "url"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "object": {
+            "type": "string",
+            "description": "Always `gift`.",
+            "const": "gift"
+          },
+          "id": {
+            "type": "string",
+            "description": "Gift ID.",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "string",
+            "description": "The gift number people quote, for example `G-000123`."
+          },
+          "mode": {
+            "type": "string",
+            "description": "`test` (sandbox) or `live`.",
+            "enum": [
+              "test",
+              "live"
+            ]
+          },
+          "source": {
+            "type": "string",
+            "description": "`api`: you made it for one of your customers (`POST /v1/gifts`), paid from your wallet. `store`: a customer of your hosted store sent it from their store wallet.",
+            "enum": [
+              "api",
+              "store"
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "description": "What it is: `airtime`, `data` or `gift_card`.",
+            "enum": [
+              "airtime",
+              "data",
+              "gift_card"
+            ]
+          },
+          "visibility": {
+            "type": "string",
+            "description": "`public`: anyone with the link claims it. `private`: claimed signed in at your store (store customers’ gifts only).",
+            "enum": [
+              "public",
+              "private"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "description": "`open` (waiting to be claimed), `claiming` (its order is on its way), `claimed` (delivered), or ended: `failed` (its claims failed), `expired` (not claimed in time) or `cancelled`. An ended gift’s money is back where it came from.",
+            "enum": [
+              "open",
+              "claiming",
+              "claimed",
+              "failed",
+              "expired",
+              "cancelled"
+            ]
+          },
+          "store_id": {
+            "type": "string",
+            "description": "Your store it belongs to: where it is claimed once the store is published.",
+            "format": "uuid"
+          },
+          "customer_reference": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Your own reference for the customer who sent it (`api` gifts)."
+          },
+          "sender_name": {
+            "type": "string",
+            "description": "Who it is from, as the claimer sees it: a first name and initial, for example `Chidi O.`."
+          },
+          "country": {
+            "type": "string",
+            "description": "The country of the airtime or data (or the gift card’s own), ISO 3166 alpha-2."
+          },
+          "network": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The network (or gift card brand) it is for; null for airtime on any network, chosen by the claimer’s number."
+          },
+          "product_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The product (a one-network top-up, a data plan or a gift card); null for airtime on any network.",
+            "format": "uuid"
+          },
+          "product_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The product’s name."
+          },
+          "face_value": {
+            "type": "integer",
+            "description": "The value given, in minor units of `face_currency`."
+          },
+          "face_currency": {
+            "type": "string",
+            "description": "The currency of the value (a gift card’s own)."
+          },
+          "locked": {
+            "type": "integer",
+            "description": "What is held for it while it waits: for your own gifts, from your wallet (what its order may cost you), in minor units of `currency` (for example kobo)."
+          },
+          "currency": {
+            "type": "string",
+            "description": "The currency of `locked`."
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The sender’s message, shown to whoever has the link."
+          },
+          "expires_at": {
+            "type": "string",
+            "description": "When it ends if nobody claims it.",
+            "format": "date-time"
+          },
+          "claimed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it was delivered.",
+            "format": "date-time"
+          },
+          "claimed_by": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Your own gifts, once claimed: the number it was sent to in full, or the email address masked (a gift card). Null for store customers’ gifts (the sender sees it on your store).",
+            "required": [
+              "phone",
+              "email"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "phone": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The mobile number, in international format."
+              },
+              "email": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The email address, masked: `a***@example.com`."
+              }
+            }
+          },
+          "order_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Your own gifts: the order its claim placed (`GET /v1/orders/{id}`), once claimed.",
+            "format": "uuid"
+          },
+          "claim_failures": {
+            "type": "integer",
+            "description": "Claims whose order failed. The gift reopens after each, and ends `failed` after the third."
+          },
+          "failure_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the last claim failed, in words the claimer saw."
+          },
+          "created_at": {
+            "type": "string",
+            "description": "When it was made.",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "description": "When it last changed. Use it to ignore an older event that arrives after a newer one.",
+            "format": "date-time"
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Your own gifts: the link to give your customer, on your published store (else on bitocard.com under your store’s name). Treat it like a code: whoever has it can claim the gift. Null for your store customers’ gifts."
+          }
+        }
+      },
+      "GiftPreview": {
+        "type": "object",
+        "title": "GiftPreview",
+        "required": [
+          "object",
+          "amount",
+          "currency",
+          "face_value",
+          "face_currency",
+          "expires_at",
+          "terms_version"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "object": {
+            "type": "string",
+            "description": "Always `gift_preview`.",
+            "const": "gift_preview"
+          },
+          "amount": {
+            "type": "integer",
+            "description": "What would be held from your wallet, in minor units of `currency`: what its order may cost you (wholesale and tax, plus the market’s cushion for gift cards)."
+          },
+          "currency": {
+            "type": "string",
+            "description": "Your wallet’s currency."
+          },
+          "face_value": {
+            "type": "integer",
+            "description": "The value given, in minor units of `face_currency`."
+          },
+          "face_currency": {
+            "type": "string",
+            "description": "The currency of the value."
+          },
+          "expires_at": {
+            "type": "string",
+            "description": "When it would end if nobody claims it.",
+            "format": "date-time"
+          },
+          "terms_version": {
+            "type": "string",
+            "description": "The gift terms in force."
+          }
+        }
       }
     }
   },
@@ -51941,6 +53689,544 @@
                     "last_message_at": "2026-10-19T10:05:00.000Z",
                     "created_at": "2026-10-19T09:12:00.000Z",
                     "updated_at": "2026-10-19T10:05:00.000Z"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "Received. Reply within 10 seconds, before doing any slow work; anything else (including redirects) is retried."
+          }
+        }
+      }
+    },
+    "gift.created": {
+      "post": {
+        "operationId": "webhook_gift_created",
+        "summary": "A gift was made",
+        "description": "Fires once when a gift is made: by you for one of your customers (`POST /v1/gifts`, `source: api`, its cost held from your wallet), or by a customer of your hosted store from their store wallet (`source: store`).\n\nThe link is never in the event: read it with `GET /v1/gifts/{id}` (your own gifts only) and give it to your customer.\n\nDoes not fire for a `preview`, which makes nothing, nor for gifts on BitoCard’s own store.\n\nNothing comes before it. Followed by `gift.claimed`, or by one of `gift.expired`, `gift.cancelled` and `gift.failed`.",
+        "tags": [
+          "Webhook events"
+        ],
+        "parameters": [
+          {
+            "in": "header",
+            "required": true,
+            "name": "BitoCard-Signature",
+            "description": "`t=<unix seconds>,v1=<hex HMAC-SHA256 of \"<t>.<raw body>\" keyed with your endpoint secret>`. During a secret rotation there are two `v1` values; accept either. Reject timestamps more than 300 seconds from now.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "t=1790000000,v1=176911993deece29e405d1b9d8e596d8ecc3de54476ef03eba4e466088f27de7"
+          },
+          {
+            "in": "header",
+            "required": true,
+            "name": "BitoCard-Event-Id",
+            "description": "The event ID (also in the body).",
+            "schema": {
+              "type": "string"
+            },
+            "example": "1d2e3f4a-5b6c-4d7e-8f9a-0b1c2d3e4f5a"
+          },
+          {
+            "in": "header",
+            "required": true,
+            "name": "BitoCard-Event-Type",
+            "description": "The event type (also in the body).",
+            "schema": {
+              "type": "string"
+            },
+            "example": "order.completed"
+          },
+          {
+            "in": "header",
+            "required": true,
+            "name": "BitoCard-Delivery-Attempt",
+            "description": "Which attempt this is for this endpoint, starting at 1.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "1"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GiftCreatedEvent"
+              },
+              "example": {
+                "id": "9a47f8a9-b0c1-4d2e-9fd0-5b6c7d8e9f1b",
+                "object": "event",
+                "type": "gift.created",
+                "api_version": "2026-10-01",
+                "mode": "live",
+                "created_at": "2026-12-01T09:00:00.000Z",
+                "data": {
+                  "object": {
+                    "object": "gift",
+                    "id": "0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+                    "number": "G-000123",
+                    "mode": "live",
+                    "source": "api",
+                    "kind": "airtime",
+                    "visibility": "public",
+                    "status": "open",
+                    "store_id": "5a1d7c3e-2b4f-4e6a-9c8d-7f0e1b2a3c4d",
+                    "customer_reference": "cust_8842",
+                    "sender_name": "Chidi O.",
+                    "country": "NG",
+                    "network": "mtn",
+                    "product_id": "8c1f4e2a-5b3d-4a7e-9f6c-2d1e0b9a8c7f",
+                    "product_name": "MTN Nigeria airtime",
+                    "face_value": 200000,
+                    "face_currency": "NGN",
+                    "locked": 196000,
+                    "currency": "NGN",
+                    "message": "Happy birthday!",
+                    "expires_at": "2026-12-31T09:00:00.000Z",
+                    "claimed_at": null,
+                    "claimed_by": null,
+                    "order_id": null,
+                    "claim_failures": 0,
+                    "failure_reason": null,
+                    "created_at": "2026-12-01T09:00:00.000Z",
+                    "updated_at": "2026-12-01T09:00:00.000Z"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "Received. Reply within 10 seconds, before doing any slow work; anything else (including redirects) is retried."
+          }
+        }
+      }
+    },
+    "gift.claimed": {
+      "post": {
+        "operationId": "webhook_gift_claimed",
+        "summary": "A gift was claimed and delivered",
+        "description": "Fires once when the claim’s order is delivered. For your own gifts, `claimed_by` says who claimed it (the number in full, an email masked) and `order_id` is the order: its cost was taken from your wallet as for any order, and the gift’s hold went back.\n\nDoes not fire while the order is still on its way (`claiming`), nor for a claim whose order failed: the gift reopens then, and ends `failed` after its third failed claim.\n\nComes after `gift.created`. Nothing follows it.",
+        "tags": [
+          "Webhook events"
+        ],
+        "parameters": [
+          {
+            "in": "header",
+            "required": true,
+            "name": "BitoCard-Signature",
+            "description": "`t=<unix seconds>,v1=<hex HMAC-SHA256 of \"<t>.<raw body>\" keyed with your endpoint secret>`. During a secret rotation there are two `v1` values; accept either. Reject timestamps more than 300 seconds from now.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "t=1790000000,v1=176911993deece29e405d1b9d8e596d8ecc3de54476ef03eba4e466088f27de7"
+          },
+          {
+            "in": "header",
+            "required": true,
+            "name": "BitoCard-Event-Id",
+            "description": "The event ID (also in the body).",
+            "schema": {
+              "type": "string"
+            },
+            "example": "1d2e3f4a-5b6c-4d7e-8f9a-0b1c2d3e4f5a"
+          },
+          {
+            "in": "header",
+            "required": true,
+            "name": "BitoCard-Event-Type",
+            "description": "The event type (also in the body).",
+            "schema": {
+              "type": "string"
+            },
+            "example": "order.completed"
+          },
+          {
+            "in": "header",
+            "required": true,
+            "name": "BitoCard-Delivery-Attempt",
+            "description": "Which attempt this is for this endpoint, starting at 1.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "1"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GiftClaimedEvent"
+              },
+              "example": {
+                "id": "ab58a9b0-c1d2-4e3f-8ae1-6c7d8e9f0a2c",
+                "object": "event",
+                "type": "gift.claimed",
+                "api_version": "2026-10-01",
+                "mode": "live",
+                "created_at": "2026-12-02T14:05:00.000Z",
+                "data": {
+                  "object": {
+                    "object": "gift",
+                    "id": "0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+                    "number": "G-000123",
+                    "mode": "live",
+                    "source": "api",
+                    "kind": "airtime",
+                    "visibility": "public",
+                    "status": "claimed",
+                    "store_id": "5a1d7c3e-2b4f-4e6a-9c8d-7f0e1b2a3c4d",
+                    "customer_reference": "cust_8842",
+                    "sender_name": "Chidi O.",
+                    "country": "NG",
+                    "network": "mtn",
+                    "product_id": "8c1f4e2a-5b3d-4a7e-9f6c-2d1e0b9a8c7f",
+                    "product_name": "MTN Nigeria airtime",
+                    "face_value": 200000,
+                    "face_currency": "NGN",
+                    "locked": 196000,
+                    "currency": "NGN",
+                    "message": "Happy birthday!",
+                    "expires_at": "2026-12-31T09:00:00.000Z",
+                    "claimed_at": "2026-12-02T14:05:00.000Z",
+                    "claimed_by": {
+                      "phone": "+2348031234567",
+                      "email": null
+                    },
+                    "order_id": "3d8b0f25-6c4e-4a7b-9f2d-1e0c8b6a4f32",
+                    "claim_failures": 0,
+                    "failure_reason": null,
+                    "created_at": "2026-12-01T09:00:00.000Z",
+                    "updated_at": "2026-12-02T14:05:00.000Z"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "Received. Reply within 10 seconds, before doing any slow work; anything else (including redirects) is retried."
+          }
+        }
+      }
+    },
+    "gift.failed": {
+      "post": {
+        "operationId": "webhook_gift_failed",
+        "summary": "A gift could not be delivered",
+        "description": "Fires once when a gift ends because its claims failed three times, or (your own gifts) because your wallet no longer covered it after a failed claim. Everything held for it is back in your wallet (or the sender’s store wallet).\n\nDoes not fire for each failed claim: the gift reopens after the first and second, with `claim_failures` and `failure_reason` updated.\n\nComes after `gift.created`. Nothing follows it.",
+        "tags": [
+          "Webhook events"
+        ],
+        "parameters": [
+          {
+            "in": "header",
+            "required": true,
+            "name": "BitoCard-Signature",
+            "description": "`t=<unix seconds>,v1=<hex HMAC-SHA256 of \"<t>.<raw body>\" keyed with your endpoint secret>`. During a secret rotation there are two `v1` values; accept either. Reject timestamps more than 300 seconds from now.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "t=1790000000,v1=176911993deece29e405d1b9d8e596d8ecc3de54476ef03eba4e466088f27de7"
+          },
+          {
+            "in": "header",
+            "required": true,
+            "name": "BitoCard-Event-Id",
+            "description": "The event ID (also in the body).",
+            "schema": {
+              "type": "string"
+            },
+            "example": "1d2e3f4a-5b6c-4d7e-8f9a-0b1c2d3e4f5a"
+          },
+          {
+            "in": "header",
+            "required": true,
+            "name": "BitoCard-Event-Type",
+            "description": "The event type (also in the body).",
+            "schema": {
+              "type": "string"
+            },
+            "example": "order.completed"
+          },
+          {
+            "in": "header",
+            "required": true,
+            "name": "BitoCard-Delivery-Attempt",
+            "description": "Which attempt this is for this endpoint, starting at 1.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "1"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GiftFailedEvent"
+              },
+              "example": {
+                "id": "bc69b0c1-d2e3-4f4a-9bf2-7d8e9f0a1b3d",
+                "object": "event",
+                "type": "gift.failed",
+                "api_version": "2026-10-01",
+                "mode": "live",
+                "created_at": "2026-12-03T10:00:00.000Z",
+                "data": {
+                  "object": {
+                    "object": "gift",
+                    "id": "0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+                    "number": "G-000123",
+                    "mode": "live",
+                    "source": "api",
+                    "kind": "airtime",
+                    "visibility": "public",
+                    "status": "failed",
+                    "store_id": "5a1d7c3e-2b4f-4e6a-9c8d-7f0e1b2a3c4d",
+                    "customer_reference": "cust_8842",
+                    "sender_name": "Chidi O.",
+                    "country": "NG",
+                    "network": "mtn",
+                    "product_id": "8c1f4e2a-5b3d-4a7e-9f6c-2d1e0b9a8c7f",
+                    "product_name": "MTN Nigeria airtime",
+                    "face_value": 200000,
+                    "face_currency": "NGN",
+                    "locked": 196000,
+                    "currency": "NGN",
+                    "message": "Happy birthday!",
+                    "expires_at": "2026-12-31T09:00:00.000Z",
+                    "claimed_at": null,
+                    "claimed_by": null,
+                    "order_id": null,
+                    "claim_failures": 3,
+                    "failure_reason": "The gift could not be delivered.",
+                    "created_at": "2026-12-01T09:00:00.000Z",
+                    "updated_at": "2026-12-03T10:00:00.000Z"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "Received. Reply within 10 seconds, before doing any slow work; anything else (including redirects) is retried."
+          }
+        }
+      }
+    },
+    "gift.expired": {
+      "post": {
+        "operationId": "webhook_gift_expired",
+        "summary": "A gift was not claimed in time",
+        "description": "Fires once when an open gift reaches `expires_at` without being claimed (checked hourly). Everything held for it is back in your wallet (or the sender’s store wallet), and its link stops working.\n\nDoes not fire for a gift being claimed at that moment (`claiming`): its order decides, and it ends `claimed` or reopens.\n\nComes after `gift.created`. Nothing follows it.",
+        "tags": [
+          "Webhook events"
+        ],
+        "parameters": [
+          {
+            "in": "header",
+            "required": true,
+            "name": "BitoCard-Signature",
+            "description": "`t=<unix seconds>,v1=<hex HMAC-SHA256 of \"<t>.<raw body>\" keyed with your endpoint secret>`. During a secret rotation there are two `v1` values; accept either. Reject timestamps more than 300 seconds from now.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "t=1790000000,v1=176911993deece29e405d1b9d8e596d8ecc3de54476ef03eba4e466088f27de7"
+          },
+          {
+            "in": "header",
+            "required": true,
+            "name": "BitoCard-Event-Id",
+            "description": "The event ID (also in the body).",
+            "schema": {
+              "type": "string"
+            },
+            "example": "1d2e3f4a-5b6c-4d7e-8f9a-0b1c2d3e4f5a"
+          },
+          {
+            "in": "header",
+            "required": true,
+            "name": "BitoCard-Event-Type",
+            "description": "The event type (also in the body).",
+            "schema": {
+              "type": "string"
+            },
+            "example": "order.completed"
+          },
+          {
+            "in": "header",
+            "required": true,
+            "name": "BitoCard-Delivery-Attempt",
+            "description": "Which attempt this is for this endpoint, starting at 1.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "1"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GiftExpiredEvent"
+              },
+              "example": {
+                "id": "cd7ac1d2-e3f4-4a5b-8c03-8e9f0a1b2c4e",
+                "object": "event",
+                "type": "gift.expired",
+                "api_version": "2026-10-01",
+                "mode": "live",
+                "created_at": "2026-12-31T09:23:00.000Z",
+                "data": {
+                  "object": {
+                    "object": "gift",
+                    "id": "0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+                    "number": "G-000123",
+                    "mode": "live",
+                    "source": "api",
+                    "kind": "airtime",
+                    "visibility": "public",
+                    "status": "expired",
+                    "store_id": "5a1d7c3e-2b4f-4e6a-9c8d-7f0e1b2a3c4d",
+                    "customer_reference": "cust_8842",
+                    "sender_name": "Chidi O.",
+                    "country": "NG",
+                    "network": "mtn",
+                    "product_id": "8c1f4e2a-5b3d-4a7e-9f6c-2d1e0b9a8c7f",
+                    "product_name": "MTN Nigeria airtime",
+                    "face_value": 200000,
+                    "face_currency": "NGN",
+                    "locked": 196000,
+                    "currency": "NGN",
+                    "message": "Happy birthday!",
+                    "expires_at": "2026-12-31T09:00:00.000Z",
+                    "claimed_at": null,
+                    "claimed_by": null,
+                    "order_id": null,
+                    "claim_failures": 0,
+                    "failure_reason": null,
+                    "created_at": "2026-12-01T09:00:00.000Z",
+                    "updated_at": "2026-12-31T09:23:00.000Z"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "Received. Reply within 10 seconds, before doing any slow work; anything else (including redirects) is retried."
+          }
+        }
+      }
+    },
+    "gift.cancelled": {
+      "post": {
+        "operationId": "webhook_gift_cancelled",
+        "summary": "A gift was cancelled",
+        "description": "Fires once when an open gift is cancelled: by you (`POST /v1/gifts/{id}/cancel`), by the store customer who sent it, or by BitoCard. Everything held for it is back where it came from, and its link stops working.\n\nDoes not fire for a gift being claimed (`claiming`), which cannot be cancelled.\n\nComes after `gift.created`. Nothing follows it.",
+        "tags": [
+          "Webhook events"
+        ],
+        "parameters": [
+          {
+            "in": "header",
+            "required": true,
+            "name": "BitoCard-Signature",
+            "description": "`t=<unix seconds>,v1=<hex HMAC-SHA256 of \"<t>.<raw body>\" keyed with your endpoint secret>`. During a secret rotation there are two `v1` values; accept either. Reject timestamps more than 300 seconds from now.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "t=1790000000,v1=176911993deece29e405d1b9d8e596d8ecc3de54476ef03eba4e466088f27de7"
+          },
+          {
+            "in": "header",
+            "required": true,
+            "name": "BitoCard-Event-Id",
+            "description": "The event ID (also in the body).",
+            "schema": {
+              "type": "string"
+            },
+            "example": "1d2e3f4a-5b6c-4d7e-8f9a-0b1c2d3e4f5a"
+          },
+          {
+            "in": "header",
+            "required": true,
+            "name": "BitoCard-Event-Type",
+            "description": "The event type (also in the body).",
+            "schema": {
+              "type": "string"
+            },
+            "example": "order.completed"
+          },
+          {
+            "in": "header",
+            "required": true,
+            "name": "BitoCard-Delivery-Attempt",
+            "description": "Which attempt this is for this endpoint, starting at 1.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "1"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GiftCancelledEvent"
+              },
+              "example": {
+                "id": "de8bd2e3-f4a5-4b6c-9d14-9f0a1b2c3d5f",
+                "object": "event",
+                "type": "gift.cancelled",
+                "api_version": "2026-10-01",
+                "mode": "live",
+                "created_at": "2026-12-01T12:00:00.000Z",
+                "data": {
+                  "object": {
+                    "object": "gift",
+                    "id": "0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+                    "number": "G-000123",
+                    "mode": "live",
+                    "source": "api",
+                    "kind": "airtime",
+                    "visibility": "public",
+                    "status": "cancelled",
+                    "store_id": "5a1d7c3e-2b4f-4e6a-9c8d-7f0e1b2a3c4d",
+                    "customer_reference": "cust_8842",
+                    "sender_name": "Chidi O.",
+                    "country": "NG",
+                    "network": "mtn",
+                    "product_id": "8c1f4e2a-5b3d-4a7e-9f6c-2d1e0b9a8c7f",
+                    "product_name": "MTN Nigeria airtime",
+                    "face_value": 200000,
+                    "face_currency": "NGN",
+                    "locked": 196000,
+                    "currency": "NGN",
+                    "message": "Happy birthday!",
+                    "expires_at": "2026-12-31T09:00:00.000Z",
+                    "claimed_at": null,
+                    "claimed_by": null,
+                    "order_id": null,
+                    "claim_failures": 0,
+                    "failure_reason": null,
+                    "created_at": "2026-12-01T09:00:00.000Z",
+                    "updated_at": "2026-12-01T12:00:00.000Z"
                   }
                 }
               }
