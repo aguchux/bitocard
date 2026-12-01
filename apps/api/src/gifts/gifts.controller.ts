@@ -23,14 +23,14 @@ const upper = ({ value }: { value: unknown }) => (typeof value === 'string' ? va
 const maxMinor = 100_000_000;
 
 class CreateGiftDto {
-  @IsIn(['airtime']) kind: 'airtime';
+  @IsIn(['airtime', 'data', 'gift_card']) kind: 'airtime' | 'data' | 'gift_card';
   @IsIn(['public', 'private']) visibility: 'public' | 'private';
-  /** A one-network gift: the airtime product (its network). */
+  /** A one-network airtime gift, a data plan or a gift card: the product. */
   @IsOptional() @IsUUID() product_id?: string;
   /** Any network: the country the airtime is for. */
   @IsOptional() @Transform(upper) @Matches(/^[A-Z]{2}$/, { message: 'country must be a 2-letter code' }) country?: string;
-  /** Face value, minor units. */
-  @Type(() => Number) @IsInt() @Min(1) @Max(maxMinor) amount: number;
+  /** Face value, minor units (a gift card's in its own currency). A data plan with one value may leave it out. */
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(maxMinor) amount?: number;
   @IsOptional() @Transform(trim) @IsString() @Length(1, 140) message?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(365) expires_in_days?: number;
   @IsOptional() @Transform(trim) @IsEmail() @Length(3, 254) recipient_email?: string;
@@ -40,7 +40,10 @@ class CreateGiftDto {
 }
 
 class ClaimGiftDto {
-  @IsString() @MinLength(6) @MaxLength(25) phone: string;
+  /** Airtime and data: the number to send it to. */
+  @IsOptional() @IsString() @MinLength(6) @MaxLength(25) phone?: string;
+  /** Gift cards: where the code is emailed (a private gift's claimer may leave it out for their account's). */
+  @IsOptional() @Transform(trim) @IsEmail() @Length(3, 254) email?: string;
   /** Any-network gifts whose number's network could not be told: the network chosen. */
   @IsOptional() @Matches(/^[a-z0-9-]{2,30}$/, { message: 'network must be a network key' }) network?: string;
 }
@@ -68,6 +71,13 @@ class SettingsDto {
   @IsOptional() @IsInt() @Min(1) @Max(365) max_expiry_days?: number;
   @IsOptional() @IsInt() @Min(1) @Max(100) claims_per_phone_day?: number;
   @IsOptional() @IsInt() @Min(1) @Max(1000) claims_per_address_day?: number;
+  /** Gift cards: locked on top of the price now, in basis points (0 to 50%). */
+  @IsOptional() @IsInt() @Min(0) @Max(5000) price_cushion_bps?: number;
+}
+
+class AddFundsDto {
+  @IsOptional() preview?: boolean;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) expected_amount?: number;
 }
 
 const tokenParam = (token: string) => (giftTokenPattern.test(token) ? token : '');
@@ -130,6 +140,14 @@ export class CustomerGiftsController {
   @HttpCode(HttpStatus.OK)
   cancel(@CurrentCustomer() caller: CustomerCaller, @Param('id', ParseUUIDPipe) id: string) {
     return this.gifts.cancel(caller.customer, id);
+  }
+
+  /** The price went past what the gift locked: how much more (`preview`), then adding exactly that. */
+  @UseGuards(CustomerGuard, TransactionPinGuard)
+  @Post(':id/add-funds')
+  @HttpCode(HttpStatus.OK)
+  addFunds(@CurrentCustomer() caller: CustomerCaller, @Param('id', ParseUUIDPipe) id: string, @Body() body: AddFundsDto) {
+    return this.gifts.addFunds(caller.customer, id, body);
   }
 }
 

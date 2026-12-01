@@ -7,6 +7,7 @@ import { customerApi } from "./customer";
  */
 export type GiftStatus = "open" | "claiming" | "claimed" | "failed" | "expired" | "cancelled";
 export type GiftVisibility = "public" | "private";
+export type GiftKind = "airtime" | "data" | "gift_card";
 
 /** The sender's gift, with its link. */
 export type StoreGift = {
@@ -14,23 +15,28 @@ export type StoreGift = {
   id: string;
   number: string;
   mode: "live" | "test";
-  kind: "airtime";
+  kind: GiftKind;
   visibility: GiftVisibility;
   status: GiftStatus;
   country: string;
   network: string | null;
   product_id: string | null;
+  /** The data plan or gift card's name. */
+  product_name: string | null;
   face_value: number;
   face_currency: string;
   locked: number;
   currency: string;
+  /** The price went past what is locked: add this much, or cancel. */
+  needs: number | null;
   message: string | null;
   sender_name: string;
   recipient_email: string | null;
   url: string;
   expires_at: string;
   claimed_at: string | null;
-  claimed_by: { phone: string } | null;
+  /** Airtime and data: the number in full. Gift cards: the email, masked. */
+  claimed_by: { phone: string | null; email: string | null } | null;
   claim_failures: number;
   failure_reason: string | null;
   created_at: string;
@@ -39,11 +45,13 @@ export type StoreGift = {
 /** What anyone with the link sees. */
 export type GiftClaimView = {
   object: "gift_claim_view";
-  kind: "airtime";
+  kind: GiftKind;
   visibility: GiftVisibility;
   status: GiftStatus;
   country: string;
   network: string | null;
+  /** The data plan or gift card (null for any-network airtime). */
+  product: { name: string; brand: string } | null;
   face_value: number;
   face_currency: string;
   sender_name: string;
@@ -53,6 +61,10 @@ export type GiftClaimView = {
   claimed_at: string | null;
   claimed_by_you: boolean;
   phone: string | null;
+  /** Gift cards: where the code went (to whoever claimed it). */
+  email: string | null;
+  /** The price moved past what was locked: waiting for its sender. */
+  needs_funds: boolean;
   failure_reason: string | null;
 };
 
@@ -71,8 +83,13 @@ export const statusLabels: Record<GiftStatus, string> = {
   cancelled: "Cancelled",
 };
 
-/** "MTN airtime", or "Airtime (any network)". */
-export const giftTitle = (gift: { network: string | null }) => (gift.network ? `${gift.network.toUpperCase()} airtime` : "Airtime (any network)");
+/** "MTN airtime", "Airtime (any network)", the data plan's or gift card's name. */
+export const giftTitle = (gift: { kind?: GiftKind; network: string | null; product_name?: string | null; product?: { name: string } | null }) => {
+  const name = gift.product_name ?? gift.product?.name ?? null;
+  if (gift.kind === "gift_card") return name ?? "Gift card";
+  if (gift.kind === "data") return name ?? `${gift.network?.toUpperCase() ?? ""} data`.trim();
+  return gift.network ? `${gift.network.toUpperCase()} airtime` : "Airtime (any network)";
+};
 
 export async function giftView(token: string) {
   if (!giftTokenPattern.test(token)) return null;

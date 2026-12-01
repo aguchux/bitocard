@@ -198,7 +198,7 @@ export const notificationTypes = {
   'customer.gift.claimed': { realm: 'customer', severity: 'success', label: 'Your gift was claimed', push: true },
   'customer.gift.failed': { realm: 'customer', severity: 'warning', label: 'Your gift could not be delivered', push: true },
   'customer.gift.expired': { realm: 'customer', severity: 'info', label: 'Your gift ended unclaimed', push: true },
-  'customer.gift.price_changed': { realm: 'customer', severity: 'warning', label: 'Your gift could not be claimed', push: true },
+  'customer.gift.needs_funds': { realm: 'customer', severity: 'warning', label: 'Your gift needs a little more', push: true },
   'customer.airtime.selling_paused': { realm: 'customer', severity: 'warning', label: 'Selling airtime paused or resumed', push: true },
   'customer.payout.paid': { realm: 'customer', severity: 'success', label: 'Money sent to your bank', push: true },
   'customer.payout.failed': { realm: 'customer', severity: 'warning', label: 'Bank payout failed', push: true },

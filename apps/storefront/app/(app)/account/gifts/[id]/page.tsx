@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { CheckCircle2, ChevronLeft } from "lucide-react";
+import { AddGiftFunds } from "@/components/app/gifts/add-funds";
 import { GiftShare } from "@/components/app/gifts/share";
 import { RefreshWhile } from "@/components/store/order-status";
 import { currentCustomer } from "@/lib/customer";
@@ -46,6 +47,7 @@ export default async function GiftPage({ params, searchParams }: { params: Promi
       <section className="grid gap-3 rounded-3xl bg-white p-5 ring-1 ring-slate-200/70">
         {gift.status === "open" ? (
           <>
+            {gift.needs ? <AddGiftFunds id={gift.id} needs={gift.needs} currency={gift.currency} /> : null}
             <h2 className="text-lg font-bold">Share it</h2>
             <p className="text-sm text-slate-600">
               {gift.visibility === "public" ? "Anyone with this link can claim it, so send it only to them." : "They sign in, or create an account, to claim it."} It ends {dateTime(gift.expires_at)} if nobody claims it, and {money(gift.locked, gift.currency)} comes back to your wallet.
@@ -60,10 +62,10 @@ export default async function GiftPage({ params, searchParams }: { params: Promi
         ) : gift.status === "claimed" ? (
           <p>
             Claimed {gift.claimed_at ? dateTime(gift.claimed_at) : ""}
-            {gift.claimed_by ? ` by ${gift.claimed_by.phone}` : ""}.
+            {gift.claimed_by ? ` by ${gift.claimed_by.phone ?? gift.claimed_by.email}` : ""}.
           </p>
         ) : gift.status === "claiming" ? (
-          <p>Someone has claimed it and the airtime is on its way.</p>
+          <p>Someone has claimed it and the {gift.kind === "gift_card" ? "gift card" : gift.kind === "data" ? "data" : "airtime"} is on its way.</p>
         ) : (
           <p>{gift.status === "failed" ? "It could not be delivered, so" : "It was not claimed, so"} the money is back in your wallet.</p>
         )}

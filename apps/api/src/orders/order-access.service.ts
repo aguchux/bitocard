@@ -128,7 +128,8 @@ export class OrderAccessService {
   }
 
   private method(order: Order): AccessMethod {
-    if (order.customerId) return 'customer';
+    // A gift card claimed from a gift is its claimer's (the email it went to), not the sender's who paid for it.
+    if (order.customerId && (order.recipient as Record<string, unknown> | null)?.gift !== 'claimer') return 'customer';
     return this.orderEmail(order) ? 'email' : 'none';
   }
 

@@ -7,13 +7,20 @@ export function cardMoney(minor: number, currency: string) {
 }
 
 /** What a gift's card says: the amount, what it is, who sent it, their message (cut to fit) and its button. */
-export function giftCardLines(gift: Pick<GiftClaimView, "face_value" | "face_currency" | "network" | "sender_name" | "message" | "status">) {
+export function giftCardLines(gift: Pick<GiftClaimView, "face_value" | "face_currency" | "network" | "sender_name" | "message" | "status"> & Partial<Pick<GiftClaimView, "kind" | "product">>) {
   const ended = gift.status !== "open";
   const message = gift.message && gift.message.length > 70 ? `“${gift.message.slice(0, 68).trimEnd()}…”` : gift.message ? `“${gift.message}”` : null;
   return {
     amount: cardMoney(gift.face_value, gift.face_currency),
-    title: gift.network ? `${gift.network.toUpperCase()} airtime` : "Airtime, any network",
-    badge: gift.network ? gift.network.slice(0, 2).toUpperCase() : "GO",
+    title:
+      gift.kind === "gift_card"
+        ? (gift.product?.name ?? "Gift card")
+        : gift.kind === "data"
+          ? `${gift.product?.name ?? `${gift.network?.toUpperCase() ?? ""} data`}`.trim()
+          : gift.network
+            ? `${gift.network.toUpperCase()} airtime`
+            : "Airtime, any network",
+    badge: (gift.kind === "gift_card" ? (gift.product?.brand ?? "GC") : (gift.network ?? "GO")).slice(0, 2).toUpperCase(),
     from: `From ${gift.sender_name}`,
     message,
     ended,

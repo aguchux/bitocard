@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ChevronLeft, ChevronRight, Info } from "lucide-react";
+import { ChevronLeft, ChevronRight, Gift, Info } from "lucide-react";
 import { formatFace, type StorePaymentMethods, type StoreProductDetail } from "@bitocard/api-client/storefront";
 import { RateCard } from "@/components/store/rate-card";
 import { BuyForm } from "@/components/store/buy-form";
@@ -174,6 +174,11 @@ export async function ProductDetail({ product, inApp = false, sell = false }: { 
           ) : (
             buying
           )}
+          {giftHref(product) ? (
+            <Link href={giftHref(product)!} className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-azure-500 hover:underline">
+              <Gift className="size-4" aria-hidden="true" /> Send as a gift
+            </Link>
+          ) : null}
         </div>
       </div>
 
@@ -207,4 +212,12 @@ export async function ProductDetail({ product, inApp = false, sell = false }: { 
       ) : null}
     </div>
   );
+}
+
+/** Where Send as a gift starts for this product (gift cards, data plans and airtime), or null. */
+export function giftHref(product: { id: string; key: string; category: string; denomination_type: string }) {
+  if (product.category === "gift_cards") return `/account/gifts/new?card=${encodeURIComponent(product.key)}`;
+  if (product.category === "data" && product.denomination_type === "fixed") return `/account/gifts/new?kind=data&product=${product.id}`;
+  if (product.category === "airtime" && product.denomination_type === "range") return `/account/gifts/new?kind=airtime&product=${product.id}`;
+  return null;
 }

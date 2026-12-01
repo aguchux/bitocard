@@ -5230,7 +5230,7 @@ model Gift {
   resellerId     String     @map("reseller_id") @db.Uuid
   senderId       String     @map("sender_id") @db.Uuid
   mode           LedgerMode
-  /// `airtime` (data and gift_card later).
+  /// `airtime`, `data` or `gift_card`.
   kind           String
   /// `private` (claimed signed in); `public` later.
   visibility     String
@@ -5259,6 +5259,10 @@ model Gift {
   claimerId      String?    @map("claimer_id") @db.Uuid
   /// Encrypted.
   claimerPhone   String?    @map("claimer_phone")
+  /// Gift cards: the email address the code was sent to. Encrypted.
+  claimerEmail   String?    @map("claimer_email")
+  /// Gift cards: the price moved past what is locked; the sender adds this much (or cancels) before it can be claimed.
+  needsMinor     BigInt?    @map("needs_minor")
   claimedAt      DateTime?  @map("claimed_at")
   checkoutId     String?    @unique @map("checkout_id") @db.Uuid
   failureReason  String?    @map("failure_reason")
@@ -5302,6 +5306,8 @@ model GiftSetting {
   maxExpiryDays       Int      @map("max_expiry_days")
   claimsPerPhoneDay   Int      @map("claims_per_phone_day")
   claimsPerAddressDay Int      @default(20) @map("claims_per_address_day")
+  /// Gift cards (sold by rate): locked on top of the price now, in basis points.
+  priceCushionBps     Int      @default(500) @map("price_cushion_bps")
   updatedAt           DateTime @updatedAt @map("updated_at")
 
   @@map("gift_settings")

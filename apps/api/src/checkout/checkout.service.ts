@@ -4,6 +4,7 @@ import { HttpStatus, Injectable, Logger, type OnModuleInit } from '@nestjs/commo
 import { offersInclude } from '../catalogue/catalogue.service.js';
 import { PricingService } from '../catalogue/pricing.service.js';
 import { emailedCategories, QuotesService } from '../catalogue/quotes.service.js';
+import { maskEmail } from '../orders/order-access.service.js';
 import { ApiError } from '../common/errors/api-error.js';
 import type { CustomerWithStore } from '../customers/customers.service.js';
 import { PrismaService } from '../database/prisma.service.js';
@@ -173,7 +174,7 @@ export class CheckoutService implements OnModuleInit {
             ? { object: 'payment_method' as const, id: 'gift', label: 'Gift', description: 'Paid when the gift was sent', networks: [] as string[] }
             : { object: 'payment_method' as const, id: checkout.gateway, label: 'Sandbox', description: 'Simulated payment', networks: [] as string[] },
       checkout_url: checkout.status === 'awaiting_payment' && checkout.payment?.status === 'pending' ? checkout.payment.checkoutUrl : null,
-      recipient: checkout.quote.recipient ?? null,
+      recipient: giftRecipient(checkout.quote.recipient, Boolean(checkout.giftId)),
       gift_card_review: checkout.giftCardReview ? { rating: checkout.giftCardReview.rating, review: checkout.giftCardReview.review, updated_at: checkout.giftCardReview.updatedAt.toISOString() } : null,
       order: checkout.order
         ? {
@@ -181,7 +182,8 @@ export class CheckoutService implements OnModuleInit {
             status: checkout.order.status,
             receipt_number: receiptNumber(checkout.order.receiptNumber),
             completed_at: checkout.order.completedAt?.toISOString() ?? null,
-            ...(withDeliveries && delivered ? { deliveries: this.orders.present(delivered, true).deliveries ?? [], redeem_instructions: product.redeemInstructions } : {}),
+            // A gift card's codes are its claimer's: emailed to them, never shown on the sender's order.
+            ...(withDeliveries && delivered && !(checkout.giftId && emailedCategories.has(product.category)) ? { deliveries: this.orders.present(delivered, true).deliveries ?? [], redeem_instructions: product.redeemInstructions } : {}),
           }
         : null,
       failure_reason: checkout.failureReason,
@@ -485,7 +487,8 @@ export class CheckoutService implements OnModuleInit {
     mode: Checkout['mode'];
     productId: string;
     faceValue: bigint;
-    phone: string;
+    /** Airtime and data: the claimer's number. Gift cards: the email the code goes to. */
+    recipient: { phone: string } | { email: string };
     lockedMinor: bigint;
     currency: string;
     productName: string;
@@ -493,10 +496,14 @@ export class CheckoutService implements OnModuleInit {
     const presented = await this.quotes.create(
       input.sellerId,
       input.mode,
-      { product_id: input.productId, face_value: Number(input.faceValue), recipient: { phone: input.phone }, customer_reference: input.senderId },
+      { product_id: input.productId, face_value: Number(input.faceValue), recipient: input.recipient, customer_reference: input.senderId },
       { ownSources: false, storeId: input.store.id },
     );
-    const quote = await this.prisma.quote.findUniqueOrThrow({ where: { id: presented.id } });
+    let quote = await this.prisma.quote.findUniqueOrThrow({ where: { id: presented.id } });
+    if ('email' in input.recipient) {
+      // The codes are the claimer's: their order page is proved by a code emailed to them, never by the sender's sign-in.
+      quote = await this.prisma.quote.update({ where: { id: quote.id }, data: { recipient: { ...(quote.recipient as Record<string, string>), gift: 'claimer' } } });
+    }
     if (quote.currency !== input.currency || quote.priceMinor > input.lockedMinor) {
       throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'gift_price_changed', 'This gift cannot be claimed right now: its price has changed. Its sender has been told.');
     }
@@ -506,7 +513,7 @@ export class CheckoutService implements OnModuleInit {
       type: 'gift_claim',
       reference: `gift:${input.giftId}:pay:${id}`,
       resellerId: input.sellerId,
-      description: `Gift claimed: ${input.productName} for ${input.phone}`,
+      description: `Gift claimed: ${input.productName}${'phone' in input.recipient ? ` for ${input.recipient.phone}` : ''}`,
       metadata: { gift_id: input.giftId, checkout_id: id },
       lines: [
         { account: { kind: 'customer_wallet_locked', currency: quote.currency, customerId: input.senderId }, debit: quote.priceMinor },
@@ -1028,4 +1035,11 @@ export class CheckoutService implements OnModuleInit {
     }
     return outcome;
   }
+}
+
+/** A gift claim's recipient as its sender sees it: the claimer's email masked, nothing BitoCard added. */
+function giftRecipient(recipient: unknown, gift: boolean) {
+  if (!recipient || !gift) return recipient ?? null;
+  const { gift: _flag, ...rest } = recipient as Record<string, string>;
+  return { ...rest, ...(rest.email ? { email: maskEmail(rest.email) } : {}) };
 }

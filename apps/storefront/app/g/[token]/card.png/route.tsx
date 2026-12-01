@@ -6,15 +6,22 @@ import { networkIcon } from "@/lib/airtime-rules";
 import { giftCardLines } from "@/lib/gift-card";
 import { giftView } from "@/lib/gifts";
 
-/** The network's own icon (a bundled SVG) as a data address, or null. */
-async function icon(network: string | null) {
-  const path = network ? networkIcon(network) : null;
+/** A bundled SVG as a data address, or null. */
+async function svg(path: string | null) {
   if (!path) return null;
   try {
     return `data:image/svg+xml;base64,${(await readFile(join(process.cwd(), "public", path))).toString("base64")}`;
   } catch {
     return null;
   }
+}
+
+/** The network's icon, or a gift card's brand icon (its slug, else the slug's first word: `amazon-us` is Amazon's). */
+async function icon(gift: { kind: string; network: string | null; product: { brand: string } | null }) {
+  if (gift.kind !== "gift_card") return svg(gift.network ? networkIcon(gift.network) : null);
+  const brand = gift.product?.brand ?? "";
+  if (!/^[a-z0-9-]{1,60}$/.test(brand)) return null;
+  return (await svg(`brand-icons/${brand}.svg`)) ?? svg(`brand-icons/${brand.split("-")[0]}.svg`);
 }
 
 /**
@@ -26,7 +33,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ tok
   const { token } = await params;
   const gift = await giftView(token);
   if (!gift) return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
-  const [fonts, mark] = await Promise.all([loadFonts(), icon(gift.network)]);
+  const [fonts, mark] = await Promise.all([loadFonts(), icon(gift)]);
   const lines = giftCardLines(gift);
   const response = new ImageResponse(
     (

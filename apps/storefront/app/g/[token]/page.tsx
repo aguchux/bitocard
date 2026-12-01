@@ -81,7 +81,7 @@ export default async function GiftPage({ params }: Props) {
               </Link>
             </div>
           ) : (
-            <ClaimForm token={token} gift={gift} />
+            <ClaimForm token={token} gift={gift} signedIn={Boolean(customer)} />
           )}
         </div>
       </section>

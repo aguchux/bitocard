@@ -1,9 +1,9 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { CheckCircle2, LoaderCircle, TriangleAlert } from "lucide-react";
+import { CheckCircle2, Hourglass, LoaderCircle, TriangleAlert } from "lucide-react";
 import { PhoneInput } from "@bitocard/ui/phone-input";
-import { FormMessage, Submit } from "@/components/store/account-forms";
+import { FormMessage, Submit, TextField } from "@/components/store/account-forms";
 import { RefreshWhile } from "@/components/store/order-status";
 import { type GiftClaimState, claimGift } from "@/lib/gift-actions";
 import type { GiftClaimView } from "@/lib/gifts";
@@ -16,22 +16,25 @@ const networks = [
 ];
 
 /**
- * Claiming a gift to a number: the number (its network is found from it), Claim, then the claim's progress, the page
- * read again every few seconds while the airtime is on its way.
+ * Claiming a gift: airtime and data to a number (its network is found from it), a gift card to an email address (a
+ * signed-in claimer's own by default). Claim, then the claim's progress, the page read again every few seconds while it
+ * is on its way.
  */
-export function ClaimForm({ token, gift }: { token: string; gift: GiftClaimView }) {
+export function ClaimForm({ token, gift, signedIn = false }: { token: string; gift: GiftClaimView; signedIn?: boolean }) {
   const [state, action, pending] = useActionState<GiftClaimState, FormData>(claimGift, {});
   const [phone, setPhone] = useState<string | null>(null);
   // The page is read again after the claim (and every few seconds while it is sent): its status is the truth.
   const status = gift.status;
-  const sentTo = state.claimed?.phone ?? (gift.claimed_by_you ? gift.phone : null);
+  const card = gift.kind === "gift_card";
+  const what = card ? "gift card" : gift.kind === "data" ? "data" : "airtime";
+  const sentTo = card ? (state.claimed?.email ?? (gift.claimed_by_you ? gift.email : null)) : (state.claimed?.phone ?? (gift.claimed_by_you ? gift.phone : null));
 
   if (status === "claiming") {
     return (
       <div role="status" className="flex items-start gap-3 rounded-2xl bg-brand-50 p-4 text-navy-900">
         <LoaderCircle className="mt-0.5 size-5 shrink-0 animate-spin text-brand-500" aria-hidden="true" />
         <div>
-          <p className="font-bold">Sending your airtime{sentTo ? ` to ${sentTo}` : ""}</p>
+          <p className="font-bold">Sending your {what}{sentTo ? ` to ${sentTo}` : ""}</p>
           <p className="text-sm text-slate-600">This page updates by itself. It usually takes under a minute.</p>
         </div>
         <RefreshWhile active everyMs={3000} />
@@ -44,7 +47,7 @@ export function ClaimForm({ token, gift }: { token: string; gift: GiftClaimView 
         <CheckCircle2 className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
         <div>
           <p className="font-bold">{sentTo ? `Sent to ${sentTo}` : "This gift has been claimed"}</p>
-          <p className="text-sm">{sentTo ? "Your airtime has been delivered. Enjoy it." : "Someone has already claimed it."}</p>
+          <p className="text-sm">{sentTo ? (card ? "Your gift card is in your email, with how to redeem it." : `Your ${what} has been delivered. Enjoy it.`) : "Someone has already claimed it."}</p>
         </div>
       </div>
     );
@@ -54,6 +57,34 @@ export function ClaimForm({ token, gift }: { token: string; gift: GiftClaimView 
       <p className="flex items-start gap-2 rounded-2xl bg-slate-100 p-4 text-slate-700">
         <TriangleAlert className="mt-0.5 size-5 shrink-0" aria-hidden="true" /> This gift has ended and can no longer be claimed.
       </p>
+    );
+  }
+  if (gift.needs_funds) {
+    return (
+      <p role="status" className="flex items-start gap-2 rounded-2xl bg-amber-50 p-4 text-amber-900">
+        <Hourglass className="mt-0.5 size-5 shrink-0" aria-hidden="true" /> This gift is being updated by its sender. Try again a little later.
+      </p>
+    );
+  }
+  if (card) {
+    return (
+      <form action={action} className="grid gap-4">
+        <input type="hidden" name="token" value={token} />
+        <input type="hidden" name="signed_in" value={signedIn ? "1" : "0"} />
+        {gift.failure_reason ? <p className="rounded-xl bg-amber-50 px-3.5 py-3 text-sm text-amber-900">{gift.failure_reason}</p> : null}
+        <TextField
+          label={signedIn ? "Send it to (optional)" : "Your email address"}
+          name="email"
+          type="email"
+          autoComplete="email"
+          state={state}
+          hint={signedIn ? "Leave it empty to use your account's email." : "We email the gift card's code there. Only you will see it."}
+          required={!signedIn}
+        />
+        <p className="text-sm text-slate-600">A gift card sent to this address cannot be taken back. Check it before you claim.</p>
+        <FormMessage state={state} />
+        <Submit pending={pending}>Claim gift card</Submit>
+      </form>
     );
   }
   return (
@@ -74,7 +105,7 @@ export function ClaimForm({ token, gift }: { token: string; gift: GiftClaimView 
           </select>
         </label>
       ) : null}
-      <p className="text-sm text-slate-600">Airtime sent to this number cannot be taken back. Check it before you claim.</p>
+      <p className="text-sm text-slate-600">{gift.kind === "data" ? "Data" : "Airtime"} sent to this number cannot be taken back. Check it before you claim.</p>
       <FormMessage state={state} />
       <Submit pending={pending} disabled={!phone}>
         Claim gift

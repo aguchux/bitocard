@@ -11,12 +11,13 @@ const redirect = vi.fn((url: string) => {
 vi.mock("next/navigation", () => ({ redirect: (url: string) => redirect(url), notFound: () => { throw new Error("not-found"); }, useRouter: () => ({ refresh: () => {} }) }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 
-const { sendGift, claimGift } = await import("@/lib/gift-actions");
+const { sendGift, claimGift, addGiftFunds } = await import("@/lib/gift-actions");
 const { cardMoney, giftCardLines } = await import("@/lib/gift-card");
 const { giftView } = await import("@/lib/gifts");
 const { ClaimForm } = await import("@/components/app/gifts/claim-form");
 const { SendGiftForm } = await import("@/components/app/gifts/send-form");
 const robots = (await import("@/app/robots")).default;
+const { giftHref } = await import("@/components/store/product-detail");
 
 type Call = [string, RequestInit & { headers: Record<string, string> }];
 const form = (values: Record<string, string>) => {
@@ -34,6 +35,7 @@ const view = {
   status: "open" as const,
   country: "NG",
   network: "mtn",
+  product: null,
   face_value: 200_000,
   face_currency: "NGN",
   sender_name: "Chidi O.",
@@ -43,6 +45,8 @@ const view = {
   claimed_at: null,
   claimed_by_you: false,
   phone: null,
+  email: null,
+  needs_funds: false,
   failure_reason: null,
 };
 
@@ -96,6 +100,61 @@ describe("sending a gift", () => {
     expect(html).toContain("Anyone with the link");
     expect(html).toContain("Signed-in people only");
     expect(html).toContain("See the price");
+  });
+});
+
+describe("data and gift card gifts", () => {
+  test("a data plan is sent without an amount; a gift card with its value, cents and all", async () => {
+    const fetch = vi.fn(async () => reply({ object: "gift_preview", amount: 5_000_000, currency: "NGN", terms_version: "2026-12-01" }, 201));
+    vi.stubGlobal("fetch", fetch);
+    const plan = "11111111-2222-4333-8444-555566667777";
+    await sendGift({}, form({ kind: "data", visibility: "public", product_id: plan, country: "NG" }));
+    await sendGift({}, form({ kind: "gift_card", visibility: "public", product_id: plan, country: "NG", amount: "25.50" }));
+    const calls = fetch.mock.calls as unknown as Call[];
+    expect(bodyOf(calls[0])).toEqual({ kind: "data", visibility: "public", product_id: plan, preview: true });
+    expect(bodyOf(calls[1])).toEqual({ kind: "gift_card", visibility: "public", product_id: plan, amount: 2550, preview: true });
+    expect(await sendGift({}, form({ kind: "gift_card", visibility: "public", product_id: plan, country: "NG", amount: "abc" }))).toEqual({ error: "Choose the value.", field: "amount" });
+    expect(await sendGift({}, form({ kind: "data", visibility: "public", product_id: "", country: "NG" }))).toEqual({ error: "Choose the data plan.", field: "product_id" });
+  });
+
+  test("a gift card is claimed to an email; signed in, the account's own is used when none is typed", async () => {
+    const fetch = vi.fn(async () => reply({ ...view, kind: "gift_card", status: "claimed", email: "ada@example.com" }));
+    vi.stubGlobal("fetch", fetch);
+    expect(await claimGift({}, form({ token, email: "", signed_in: "0" }))).toEqual({ error: "Enter the email address to send the gift card to.", field: "email" });
+    await claimGift({}, form({ token, email: "ada@example.com", signed_in: "0" }));
+    await claimGift({}, form({ token, email: "", signed_in: "1" }));
+    const calls = fetch.mock.calls as unknown as Call[];
+    expect(bodyOf(calls[0])).toEqual({ email: "ada@example.com" });
+    expect(bodyOf(calls[1])).toEqual({});
+  });
+
+  test("the claim form asks a gift card's email, and says when the gift waits for its sender", () => {
+    const card = { ...view, kind: "gift_card" as const, network: null, product: { name: "Amazon US", brand: "amazon-us" } };
+    expect(renderToStaticMarkup(createElement(ClaimForm, { token, gift: card }))).toContain("Your email address");
+    expect(renderToStaticMarkup(createElement(ClaimForm, { token, gift: card, signedIn: true }))).toContain("account&#x27;s email");
+    expect(renderToStaticMarkup(createElement(ClaimForm, { token, gift: { ...card, needs_funds: true } }))).toContain("being updated by its sender");
+    expect(renderToStaticMarkup(createElement(ClaimForm, { token, gift: { ...card, status: "claimed", claimed_by_you: true, email: "ada@example.com" } as never }))).toContain("Sent to ada@example.com");
+  });
+
+  test("adding funds: the amount first, then exactly that", async () => {
+    const id = "9a6a1c2e-1111-4222-8333-444455556666";
+    vi.stubGlobal("fetch", vi.fn(async () => reply({ object: "gift_funds_preview", amount: 1000, currency: "NGN" })));
+    expect(await addGiftFunds({}, form({ id }))).toEqual({ needed: { amount: 1000, currency: "NGN" } });
+    const fetch = vi.fn(async () => reply({ object: "gift", id }));
+    vi.stubGlobal("fetch", fetch);
+    expect(await addGiftFunds({}, form({ id, expected: "1000" }))).toEqual({});
+    expect(bodyOf((fetch.mock.calls as unknown as Call[])[0])).toEqual({ expected_amount: 1000 });
+  });
+
+  test("Send as a gift starts from gift cards, data plans and airtime", () => {
+    expect(giftHref({ id: "p1", key: "gift_cards:US:amazon-us", category: "gift_cards", denomination_type: "fixed" })).toBe("/account/gifts/new?card=gift_cards%3AUS%3Aamazon-us");
+    expect(giftHref({ id: "p2", key: "data:NG:mtn:1gb", category: "data", denomination_type: "fixed" })).toBe("/account/gifts/new?kind=data&product=p2");
+    expect(giftHref({ id: "p3", key: "bills:NG:x", category: "bills", denomination_type: "range" })).toBeNull();
+  });
+
+  test("the card names the plan or the gift card", () => {
+    expect(giftCardLines({ ...view, kind: "data", product: { name: "MTN 1GB 30 days", brand: "mtn" } }).title).toBe("MTN 1GB 30 days");
+    expect(giftCardLines({ ...view, kind: "gift_card", network: null, face_currency: "USD", face_value: 2500, product: { name: "Amazon US", brand: "amazon-us" } })).toMatchObject({ title: "Amazon US", amount: "USD 25", badge: "AM" });
   });
 });
 

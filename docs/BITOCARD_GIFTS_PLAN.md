@@ -1,6 +1,6 @@
 # Gifts: send airtime, data and gift cards by link (plan, 1 December 2026)
 
-**Status:** phases 1 and 2 built 1 December 2026 (see **Build progress** at the end); local only, not deployed. Behind the `gifts` switch, off by default.
+**Status:** phases 1 to 3 built 1 December 2026 (see **Build progress** at the end); local only, not deployed. Behind the `gifts` switch, off by default.
 
 ## What the owner asked
 
@@ -268,4 +268,21 @@ Each goes to the inbox, push and email (`customer.gift.claimed|failed|expired|ne
   - `/gifts`: the indexed page, in the sitemap.
   - Account > **Gifts** (`/account/gifts`: the list; `/account/gifts/new`: Send a gift, the price first, then the terms ticked; `/account/gifts/<id>`: Copy link, Send on WhatsApp, Download card, Cancel, and who claimed it).
 - **Tests:** `apps/api/test/gifts.test.mjs`, `apps/storefront/test/gifts.test.ts`.
-- **Not yet:** data and gift cards (phase 3), resellers' API and their brand on the card (phase 4), and the app and giveaways (phase 5).
+- **Not yet (after phase 2):** data and gift cards (phase 3), resellers' API and their brand on the card (phase 4), and the app and giveaways (phase 5).
+
+**Phase 3 (built, 1 December 2026): data and gift cards.**
+
+- **Data:** migration `20270306200000_gift_data_and_cards` adds `gifts.claimer_email` (encrypted), `gifts.needs_minor` and `gift_settings.price_cushion_bps` (500).
+- **Sending:** `kind` is `airtime`, `data` or `gift_card`.
+  - Data and gift cards name their `product_id` (a data plan of the network, a gift card on sale at the store); a data plan with one value needs no `amount`.
+  - The sender's identity check follows the kind's category (gift cards need it where the market says so).
+  - A gift card locks its price now plus the market's cushion (`price_cushion_bps`, settable by finance on `PUT /v1/admin/gifts/settings/:country`). A gift follows its seller's market's settings, not the product's country (a US gift card sent from Nigeria follows Nigeria's).
+- **Claiming:**
+  - Data is claimed to a number on the plan's network, as one-network airtime is (`network_mismatch`).
+  - A gift card is claimed to an email address: `POST …/claim/:token { email }`; a signed-in claimer of a private gift may leave it out for their account's. Limited per address a day as numbers are (`claims_per_phone_day`).
+  - The codes go only to that email (the delivery email, under the store's name). The order is marked `recipient.gift: claimer`, so its order page is proved by a code emailed to the claimer (`access.method: email`), never by the sender's sign-in. The sender's checkout never shows the codes, and shows the email masked.
+  - The sender is told who claimed it: the number in full, the email masked (`a***@gmail.com`).
+- **When the price moves past the lock** (any kind, gift cards above all): the claim is refused with `gift_needs_funds` and nothing taken; the gift keeps how much more it needs (`needs`, worked out again with the cushion) and the sender is told (`customer.gift.needs_funds`, once a day). Claimers see "This gift is being updated by its sender" (`needs_funds` on the view). `POST /v1/store/gifts/:id/add-funds { preview?, expected_amount? }` (transaction PIN) works the amount out again, then locks exactly that (`gift:<id>:add:<n>`, claimed on what was locked, so it is added once); or the sender cancels.
+- **Storefront:** Send a gift has Airtime, Data and Gift card (`/account/gifts/new?kind=`; a gift card from its page's **Send as a gift**, `?card=<key>`, also on data plans and airtime); the claim form asks a gift card's email; the sender's gift page has **Add** when it needs more; the card image names the plan or gift card with the brand's icon.
+- **Tests:** `apps/api/test/gifts.test.mjs` (data, gift cards public and private, the cushion, needs and add funds), `apps/storefront/test/gifts.test.ts`.
+- **Not yet:** resellers' API and their brand on the card (phase 4), and the app and giveaways (phase 5).
