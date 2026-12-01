@@ -15,6 +15,8 @@ import { SupplierAdapters } from './supplier-adapters.js';
 const notFound = (what: string) => new ApiError(HttpStatus.NOT_FOUND, 'not_found_error', 'resource_missing', `No such ${what}.`);
 
 /** Rows per batch when saving a catalogue: well under Postgres's parameter limit, few round trips. */
+/** How long the admin's Sync waits for the result before letting it carry on in the background. */
+const syncAnswerWithinMs = 25_000;
 const batchSize = 500;
 
 export function chunks<T>(list: T[], size: number) {
@@ -161,6 +163,8 @@ export function presentSupplier(supplier: Supplier & { markets?: SupplierMarket[
 @Injectable()
 export class SuppliersService {
   private readonly logger = new Logger('Suppliers');
+  /** Syncs running now, by supplier, so a second Sync joins the first. */
+  private readonly running = new Map<string, Promise<Awaited<ReturnType<SuppliersService["sync"]>>>>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -307,6 +311,36 @@ export class SuppliersService {
     // When nothing came back, say why (the adapter's report: what the supplier returned and what was left out).
     const note = created + updated === 0 ? (adapter.syncReport?.() ?? 'The supplier returned no products for the switched-on markets.') : null;
     return { object: 'supplier_sync' as const, supplier: code, products_created: created, offers_updated: updated, offers_withdrawn: removed.count, note };
+  }
+
+  /**
+   * The admin's Sync: answers with the result when the sync finishes within `syncAnswerWithinMs`, else carries on after
+   * the reply (a long catalogue, such as Prestmit's, priced card by card, would outlast the proxy's time limit and look
+   * like a lost connection) and says so; the supplier's last sync time or error shows how it ended. A second Sync while
+   * one runs joins it rather than starting another.
+   */
+  async syncFromAdmin(code: string) {
+    let run = this.running.get(code);
+    const joined = Boolean(run);
+    if (!run) {
+      run = this.sync(code).finally(() => this.running.delete(code));
+      this.running.set(code, run);
+    }
+    const done = await Promise.race([run, new Promise<null>(resolve => setTimeout(() => resolve(null), syncAnswerWithinMs).unref?.())]);
+    if (done) return done;
+    // Failures are recorded on the supplier (lastSyncError) by sync itself.
+    run.catch(() => undefined);
+    return {
+      object: 'supplier_sync' as const,
+      supplier: code,
+      products_created: 0,
+      offers_updated: 0,
+      offers_withdrawn: 0,
+      running: true,
+      note: joined
+        ? 'A sync of this supplier is already running. Its result shows under Last synced (or Last sync failed) when it ends.'
+        : 'This catalogue takes a few minutes to fetch, so the sync carries on in the background. Refresh in a few minutes: Last synced (or Last sync failed) shows how it ended.',
+    };
   }
 
   /** Syncs every enabled, configured supplier. Run daily; one failing supplier does not stop the others. */

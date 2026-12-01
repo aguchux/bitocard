@@ -6,11 +6,17 @@ import { slug } from './adapter.js';
 
 const Decimal = Prisma.Decimal;
 
-/** Pricing a card is one call each; past this many, calls are spaced to stay inside Prestmit's 100 a minute. */
-const paceAbove = 80;
-const defaultPaceMs = 650;
+/**
+ * Pricing a card is one call each. Past this many cards, every call is spaced `defaultPaceMs` apart (about 60 a
+ * minute with the page fetches), well inside Prestmit's 100 a minute, which it shares with anything else BitoCard asks.
+ */
+const paceAbove = 20;
+const defaultPaceMs = 1000;
+/** A catalogue fetched is reused this long: a sync over several markets, or a second sync started meanwhile, prices once. */
+const catalogueReuseMs = 5 * 60 * 1000;
+const fetched = new Map<string, { at: number; cards: Promise<CatalogueItem[]>; report: () => string | null }>();
 
-export type PrestmitAdapterOptions = { apiKey?: string; apiSecret?: string; accountPin?: string; baseUrl: string; paceMs?: number };
+export type PrestmitAdapterOptions = { apiKey?: string; apiSecret?: string; accountPin?: string; baseUrl: string; paceMs?: number; rateLimitWaitMs?: number };
 
 /**
  * Prestmit as a gift card supplier (the buy side of its partner API; https://documentation.prestmit.io/, read
@@ -37,7 +43,7 @@ export class PrestmitAdapter implements SupplierAdapter {
   private report: string | null = null;
 
   constructor(private readonly options: PrestmitAdapterOptions) {
-    this.client = new Prestmit({ apiKey: options.apiKey, apiSecret: options.apiSecret, baseUrl: options.baseUrl, accountPin: options.accountPin });
+    this.client = new Prestmit({ apiKey: options.apiKey, apiSecret: options.apiSecret, baseUrl: options.baseUrl, accountPin: options.accountPin, rateLimitWaitMs: options.rateLimitWaitMs });
   }
 
   configured() {
@@ -48,8 +54,28 @@ export class PrestmitAdapter implements SupplierAdapter {
     return this.report;
   }
 
+  /**
+   * Prestmit's whole catalogue, whatever the market (gift cards are worldwide). Each market asks, so one fetch is
+   * shared for `catalogueReuseMs` per account, and with a fetch still running; a failed one is never reused.
+   */
   async catalogue(scope: CatalogueScope): Promise<CatalogueItem[]> {
     if (scope.category !== 'gift_cards') return [];
+    const key = `${this.options.baseUrl}|${this.options.apiKey ?? ''}`;
+    const reused = fetched.get(key);
+    if (reused && Date.now() - reused.at < catalogueReuseMs) {
+      const items = await reused.cards;
+      this.report = reused.report();
+      return items;
+    }
+    const cards = this.fetchCatalogue().catch(error => {
+      if (fetched.get(key)?.cards === cards) fetched.delete(key);
+      throw error;
+    });
+    fetched.set(key, { at: Date.now(), cards, report: () => this.report });
+    return cards;
+  }
+
+  private async fetchCatalogue(): Promise<CatalogueItem[]> {
     const cards = await this.client.buyableCards();
     const usable = cards.filter(card => card.country && !card.preOrder);
     const pace = usable.length > paceAbove ? (this.options.paceMs ?? defaultPaceMs) : 0;

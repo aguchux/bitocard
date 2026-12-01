@@ -10,7 +10,22 @@ import { brandRegistry } from '../storefront/brand-registry.js';
  * The documentation disagrees with itself in places (the multipart hash, the webhook signature's encoding): confirm
  * against Prestmit's sandbox before switching selling on live.
  */
-export type PrestmitOptions = { apiKey?: string; apiSecret?: string; baseUrl: string; timeoutMs?: number; accountPin?: string };
+export type PrestmitOptions = {
+  apiKey?: string;
+  apiSecret?: string;
+  baseUrl: string;
+  timeoutMs?: number;
+  accountPin?: string;
+  /** How long to wait after Prestmit's "too many requests" when it does not say (default 20 seconds; tests set less). */
+  rateLimitWaitMs?: number;
+};
+
+/** A read Prestmit refuses for sending too much is tried again after a wait, this many times, then reported. */
+const rateLimitRetries = 3;
+/** The longest wait taken from a Retry-After header. */
+const maxRateLimitWaitMs = 60_000;
+/** POSTs that only ask a price (nothing is made), so tried again after a rate limit like reads. */
+const quotePaths = new Set(['/giftcard-trade/buy/calculate-payment']);
 
 export type PrestmitCard = {
   id: string;
@@ -432,7 +447,24 @@ export class Prestmit {
     };
   }
 
+  /**
+   * One request to Prestmit. A read (GET, or a price quote) refused with 429 (too many requests) waits (its
+   * Retry-After, else `rateLimitWaitMs`) and is tried again, up to three times; writes are never repeated here.
+   */
   private async call(method: 'GET' | 'POST', path: string, params: Record<string, string> = {}, form?: FormData) {
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await this.send(method, path, params, form);
+      } catch (error) {
+        const limited = error instanceof ProviderError && error.status === 429;
+        if (!limited || (method !== 'GET' && !quotePaths.has(path)) || attempt >= rateLimitRetries) throw error;
+        const after = (error as ProviderError & { retryAfterMs?: number }).retryAfterMs;
+        await new Promise(resolve => setTimeout(resolve, Math.min(after ?? this.options.rateLimitWaitMs ?? 20_000, maxRateLimitWaitMs)));
+      }
+    }
+  }
+
+  private async send(method: 'GET' | 'POST', path: string, params: Record<string, string> = {}, form?: FormData) {
     const apiKey = this.options.apiKey?.trim();
     const apiSecret = this.options.apiSecret?.trim();
     if (!apiKey || !apiSecret) throw new ProviderError('prestmit', 'not set up', true);
@@ -457,7 +489,10 @@ export class Prestmit {
       const message = String(record(body).message ?? record(body).error ?? text.slice(0, 160) ?? response.status);
       // A refusal is definite; a timeout, rate limit or server error is unclear.
       const definite = response.status >= 400 && response.status < 500 && ![408, 409, 429].includes(response.status);
-      throw new ProviderError('prestmit', `${response.status} ${message}`.trim(), definite, response.status);
+      const failure = new ProviderError('prestmit', `${response.status} ${message}`.trim(), definite, response.status);
+      const retryAfter = Number(response.headers.get('retry-after'));
+      if (response.status === 429 && Number.isFinite(retryAfter) && retryAfter >= 0) Object.assign(failure, { retryAfterMs: retryAfter * 1000 });
+      throw failure;
     }
     if (record(body).success === false) throw new ProviderError('prestmit', String(record(body).message ?? 'refused'), true);
     return body;

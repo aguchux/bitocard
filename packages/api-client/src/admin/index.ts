@@ -286,7 +286,7 @@ export const adminApi = bitocardApi.injectEndpoints({
       invalidatesTags: ['Activity'],
     }),
     /** `note` says why a sync brought back nothing (what the supplier returned and what was left out). */
-    syncSupplier: build.mutation<{ object: 'supplier_sync'; supplier: string; products_created: number; offers_updated: number; offers_withdrawn: number; note: string | null }, string>({
+    syncSupplier: build.mutation<{ object: 'supplier_sync'; supplier: string; products_created: number; offers_updated: number; offers_withdrawn: number; note: string | null; /** Still going after the reply: its outcome shows on the supplier later. */ running?: boolean }, string>({
       query: code => ({ url: `/v1/admin/suppliers/${code}/sync`, method: 'POST' }),
       invalidatesTags: (_result, _error, code) => [{ type: 'Supplier', id: code }, { type: 'Supplier', id: 'LIST' }, { type: 'Product', id: 'LIST' }, 'Overview'],
     }),

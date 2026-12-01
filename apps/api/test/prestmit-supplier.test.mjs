@@ -201,3 +201,29 @@ describe('Prestmit as a gift card supplier', () => {
     assert.deepEqual([row.eventType, row.supplierTransactionId, row.reference], ['giftcard-trade.buy.approved', 'pm-1', 'nobody']);
   });
 });
+
+describe('Prestmit’s rate limit', () => {
+  test('a read or price quote refused with 429 waits and is tried again; a purchase is never repeated', async () => {
+    const { Prestmit } = await import('../dist/gift-card-sales/prestmit.js');
+    let limited = { list: 2, quote: 1, buy: 1 };
+    const limitedReply = { status: 429, headers: { 'content-type': 'application/json', 'retry-after': '0' }, body: { success: false, details: 'You are generating too many requests to our servers.' } };
+    const busy = await fakeService(call => {
+      const path = new URL(call.url, 'http://x').pathname;
+      if (path.endsWith('/fetch-buyable-giftcards')) return limited.list-- > 0 ? limitedReply : { body: { data: cards.slice(0, 1), meta: { current_page: 1, last_page: 1 } } };
+      if (path.endsWith('/calculate-payment')) return limited.quote-- > 0 ? limitedReply : { body: { NAIRA: 14700, isAvailable: true } };
+      if (path.endsWith('/buy/create')) return limited.buy-- > 0 ? limitedReply : { body: { data: { reference: 'never' } } };
+      return { status: 404, body: {} };
+    });
+    try {
+      const client = new Prestmit({ apiKey: 'key', apiSecret: 'secret', baseUrl: busy.url, rateLimitWaitMs: 5 });
+      assert.equal((await client.buyableCards()).length, 1, 'the list came after two refusals');
+      assert.equal((await client.buyCost('101', 10)).naira, 14700, 'the quote after one refusal');
+      await assert.rejects(client.buy({ sku: '101', price: 10, quantity: 1, uniqueIdentifier: 'bc_ord_x' }), error => error.status === 429 && error.definite === false);
+      assert.equal(busy.calls.filter(call => call.url.includes('/buy/create')).length, 1, 'a purchase is sent once');
+      limited = { list: 9, quote: 0, buy: 0 };
+      await assert.rejects(client.buyableCards(), error => error.status === 429, 'gives up after three more tries');
+    } finally {
+      await busy.close();
+    }
+  });
+});

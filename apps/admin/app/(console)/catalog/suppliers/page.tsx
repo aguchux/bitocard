@@ -151,10 +151,14 @@ function SupplierCard({ supplier }: { supplier: Supplier }) {
         }
       />
       <div className="space-y-4 p-5 sm:p-6">
-        {syncState.data ? (
+        {syncState.data?.running ? (
+          <Notice tone="blue" title="Sync running">
+            {syncState.data.note}
+          </Notice>
+        ) : syncState.data ? (
           <Notice tone="green">{`Synced: ${syncState.data.products_created} new products, ${syncState.data.offers_updated} offers updated, ${syncState.data.offers_withdrawn} withdrawn.`}</Notice>
         ) : null}
-        {syncState.data?.note ? (
+        {syncState.data?.note && !syncState.data.running ? (
           <Notice tone="amber" title="Nothing came back">
             {syncState.data.note}
           </Notice>

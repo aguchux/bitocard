@@ -204,7 +204,7 @@ export class AdminSuppliersController {
   @Post('suppliers/:code/sync')
   @HttpCode(HttpStatus.OK)
   sync(@Param('code') code: string) {
-    return this.suppliers.sync(code);
+    return this.suppliers.syncFromAdmin(code);
   }
 
   @AdminRoles('operations', 'finance', 'support')
