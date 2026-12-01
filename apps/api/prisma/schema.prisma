@@ -5246,7 +5246,8 @@ model Gift {
   currency       String     @db.Char(3)
   message        String?
   senderName     String     @map("sender_name")
-  /// Private gifts only: only a customer with this confirmed email may claim it.
+  /// Private gifts only: only a customer with this confirmed email may claim it. (Public gifts: anyone with the link,
+  /// signed in or not; `claimer_id` is null when claimed without an account.)
   recipientEmail String?    @map("recipient_email")
   tokenHash      String     @unique @map("token_hash")
   tokenSealed    String     @map("token_sealed")
@@ -5272,32 +5273,36 @@ model Gift {
 
 /// Every attempt to claim a gift, with who and what happened (numbers only as HMACs).
 model GiftClaim {
-  id         String   @id @default(uuid()) @db.Uuid
-  giftId     String   @map("gift_id") @db.Uuid
-  customerId String?  @map("customer_id") @db.Uuid
-  phoneHash  String?  @map("phone_hash")
+  id          String   @id @default(uuid()) @db.Uuid
+  giftId      String   @map("gift_id") @db.Uuid
+  customerId  String?  @map("customer_id") @db.Uuid
+  phoneHash   String?  @map("phone_hash")
+  /// The claimer's address (as an HMAC), for public gifts claimed without an account.
+  addressHash String?  @map("address_hash")
   /// claimed, refused, failed.
-  outcome    String
-  code       String?
-  checkoutId String?  @map("checkout_id") @db.Uuid
-  createdAt  DateTime @default(now()) @map("created_at")
+  outcome     String
+  code        String?
+  checkoutId  String?  @map("checkout_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at")
 
   @@index([giftId, createdAt])
   @@index([phoneHash, createdAt])
+  @@index([addressHash, createdAt])
   @@map("gift_claims")
 }
 
 /// A market's gift limits (defaults in code where a market has no row).
 model GiftSetting {
-  country           String   @id @db.Char(2)
-  maxOpenPerSender  Int      @map("max_open_per_sender")
-  maxGiftMinor      BigInt?  @map("max_gift_minor")
-  maxLockedMinor    BigInt?  @map("max_locked_minor")
-  maxPerDay         Int      @map("max_per_day")
-  defaultExpiryDays Int      @map("default_expiry_days")
-  maxExpiryDays     Int      @map("max_expiry_days")
-  claimsPerPhoneDay Int      @map("claims_per_phone_day")
-  updatedAt         DateTime @updatedAt @map("updated_at")
+  country             String   @id @db.Char(2)
+  maxOpenPerSender    Int      @map("max_open_per_sender")
+  maxGiftMinor        BigInt?  @map("max_gift_minor")
+  maxLockedMinor      BigInt?  @map("max_locked_minor")
+  maxPerDay           Int      @map("max_per_day")
+  defaultExpiryDays   Int      @map("default_expiry_days")
+  maxExpiryDays       Int      @map("max_expiry_days")
+  claimsPerPhoneDay   Int      @map("claims_per_phone_day")
+  claimsPerAddressDay Int      @default(20) @map("claims_per_address_day")
+  updatedAt           DateTime @updatedAt @map("updated_at")
 
   @@map("gift_settings")
 }

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Header, HttpCode, HttpStatus, Module, Param, ParseUUIDPipe, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, HttpStatus, Inject, Module, Param, ParseUUIDPipe, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { IsEmail, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
@@ -10,6 +10,9 @@ import { CatalogueModule } from '../catalogue/catalogue.module.js';
 import { IdentityModule } from '../identity/identity.module.js';
 import { CurrentCustomer, type CustomerCaller, customerFor, CustomerGuard } from '../customers/customer-session.js';
 import { CustomersService } from '../customers/customers.service.js';
+import { storeKey } from '../customers/store-key.js';
+import { clientHeader, signedClientIp } from '../common/rate-limit/client-ip.js';
+import { APP_CONFIG, type AppConfig } from '../config/config.js';
 import { TransactionPinGuard } from '../customers/transaction-pin.js';
 import { ProductOnly } from '../products/product.js';
 import { SettingsModule } from '../settings/settings.module.js';
@@ -21,7 +24,7 @@ const maxMinor = 100_000_000;
 
 class CreateGiftDto {
   @IsIn(['airtime']) kind: 'airtime';
-  @IsIn(['private']) visibility: 'private';
+  @IsIn(['public', 'private']) visibility: 'public' | 'private';
   /** A one-network gift: the airtime product (its network). */
   @IsOptional() @IsUUID() product_id?: string;
   /** Any network: the country the airtime is for. */
@@ -64,6 +67,7 @@ class SettingsDto {
   @IsOptional() @IsInt() @Min(1) @Max(365) default_expiry_days?: number;
   @IsOptional() @IsInt() @Min(1) @Max(365) max_expiry_days?: number;
   @IsOptional() @IsInt() @Min(1) @Max(100) claims_per_phone_day?: number;
+  @IsOptional() @IsInt() @Min(1) @Max(1000) claims_per_address_day?: number;
 }
 
 const tokenParam = (token: string) => (giftTokenPattern.test(token) ? token : '');
@@ -75,6 +79,7 @@ const tokenParam = (token: string) => (giftTokenPattern.test(token) ? token : ''
 @ProductOnly('bitocard')
 export class CustomerGiftsController {
   constructor(
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
     private readonly gifts: GiftsService,
     private readonly customers: CustomersService,
   ) {}
@@ -93,11 +98,13 @@ export class CustomerGiftsController {
     return this.gifts.view(tokenParam(token), session?.customer ?? null);
   }
 
-  @UseGuards(CustomerGuard)
+  /** A private gift needs the claimer signed in; a public one is claimed by anyone with the link. */
   @Post('claim/:token')
   @HttpCode(HttpStatus.OK)
-  claim(@CurrentCustomer() caller: CustomerCaller, @Param('token') token: string, @Body() body: ClaimGiftDto) {
-    return this.gifts.claim(caller.customer, tokenParam(token), body);
+  async claim(@Req() req: Request, @Param('token') token: string, @Body() body: ClaimGiftDto) {
+    const session = await customerFor(this.customers, req);
+    const address = signedClientIp(req.get(clientHeader), this.config.STORE_SERVER_SECRET) ?? req.ip ?? null;
+    return this.gifts.claim(session?.customer ?? null, tokenParam(token), body, { address, storeKey: storeKey(req) });
   }
 
   @UseGuards(CustomerGuard)

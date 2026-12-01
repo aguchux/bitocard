@@ -1,0 +1,97 @@
+import { customerApi } from "./customer";
+
+/**
+ * Gifts (docs/BITOCARD_GIFTS_PLAN.md): airtime a customer sends by link, paid now from their wallet, claimed by its
+ * receiver (a public gift by anyone with the link; a private one signed in at this store). The link's token is the
+ * gift's value for a public gift: it is never logged, and its pages are never indexed.
+ */
+export type GiftStatus = "open" | "claiming" | "claimed" | "failed" | "expired" | "cancelled";
+export type GiftVisibility = "public" | "private";
+
+/** The sender's gift, with its link. */
+export type StoreGift = {
+  object: "gift";
+  id: string;
+  number: string;
+  mode: "live" | "test";
+  kind: "airtime";
+  visibility: GiftVisibility;
+  status: GiftStatus;
+  country: string;
+  network: string | null;
+  product_id: string | null;
+  face_value: number;
+  face_currency: string;
+  locked: number;
+  currency: string;
+  message: string | null;
+  sender_name: string;
+  recipient_email: string | null;
+  url: string;
+  expires_at: string;
+  claimed_at: string | null;
+  claimed_by: { phone: string } | null;
+  claim_failures: number;
+  failure_reason: string | null;
+  created_at: string;
+};
+
+/** What anyone with the link sees. */
+export type GiftClaimView = {
+  object: "gift_claim_view";
+  kind: "airtime";
+  visibility: GiftVisibility;
+  status: GiftStatus;
+  country: string;
+  network: string | null;
+  face_value: number;
+  face_currency: string;
+  sender_name: string;
+  message: string | null;
+  store: { name: string; subdomain: string };
+  expires_at: string;
+  claimed_at: string | null;
+  claimed_by_you: boolean;
+  phone: string | null;
+  failure_reason: string | null;
+};
+
+export type GiftOptions = { object: "gift_options"; available: boolean; kinds: string[]; visibilities: GiftVisibility[]; terms_version: string; default_expiry_days: number; max_expiry_days: number };
+export type GiftPreview = { object: "gift_preview"; amount: number; currency: string; face_value: number; face_currency: string; expires_at: string; terms_version: string };
+
+/** A gift link's token: `bcg_` and 22 URL-safe characters. Anything else is never sent on. */
+export const giftTokenPattern = /^bcg_[A-Za-z0-9_-]{22}$/;
+
+export const statusLabels: Record<GiftStatus, string> = {
+  open: "Waiting to be claimed",
+  claiming: "Being sent",
+  claimed: "Claimed",
+  failed: "Could not be delivered",
+  expired: "Ended unclaimed",
+  cancelled: "Cancelled",
+};
+
+/** "MTN airtime", or "Airtime (any network)". */
+export const giftTitle = (gift: { network: string | null }) => (gift.network ? `${gift.network.toUpperCase()} airtime` : "Airtime (any network)");
+
+export async function giftView(token: string) {
+  if (!giftTokenPattern.test(token)) return null;
+  const result = await customerApi<GiftClaimView>("GET", `/v1/store/gifts/claim/${token}`);
+  return result.ok ? result.data : null;
+}
+
+export async function giftOptions() {
+  const result = await customerApi<GiftOptions>("GET", "/v1/store/gifts/options");
+  return result.ok ? result.data : null;
+}
+
+export async function myGifts() {
+  const result = await customerApi<{ data: StoreGift[]; has_more: boolean }>("GET", "/v1/store/gifts?limit=50");
+  return result.ok ? result.data.data : null;
+}
+
+export async function myGift(id: string) {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+  const result = await customerApi<StoreGift>("GET", `/v1/store/gifts/${id}`);
+  return result.ok ? result.data : null;
+}

@@ -1,6 +1,6 @@
 # Gifts: send airtime, data and gift cards by link (plan, 1 December 2026)
 
-**Status:** phase 1 built 1 December 2026 (see **Build progress** at the end); local only, not deployed. Behind the `gifts` switch, off by default.
+**Status:** phases 1 and 2 built 1 December 2026 (see **Build progress** at the end); local only, not deployed. Behind the `gifts` switch, off by default.
 
 ## What the owner asked
 
@@ -252,4 +252,20 @@ Each goes to the inbox, push and email (`customer.gift.claimed|failed|expired|ne
   - A delivered gift order that finance refunds goes to the sender's spendable wallet.
 - **Admins:** `GET /v1/admin/gifts(?status&q)` and `/:id` with its claims (never the link or the claimer's number). `POST /v1/admin/gifts/:id/cancel { reason }` (operations, audited `gift.cancelled`). `GET|PUT /v1/admin/gifts/settings/:country` (finance with step-up for changes; audited `gift.settings_changed`).
 - **Tests:** `apps/api/test/gifts.test.mjs` (PGlite and Docker).
-- **Not yet:** public gifts, the `/g/` pages and card image, every screen, data and gift cards, resellers' API, and the app (phases 2 to 5).
+- **Not yet (after phase 1):** public gifts, the `/g/` pages and card image, the screens, data and gift cards, resellers' API, and the app.
+
+**Phase 2 (built, 1 December 2026): public gifts, the gift's page and card, and the storefront's screens.**
+
+- **API:**
+  - Gifts are `public` or `private` (`recipient_email` only on private ones).
+  - `POST /v1/store/gifts/claim/:token` needs no sign-in for a public gift, only the store's own address (`BitoCard-Store`, else bitocard.com); `claimer_id` stays null.
+  - Claims are limited: 10 attempts an hour per gift, `claims_per_address_day` per address (20, settable; the address kept only as an HMAC), and the strict per-address limit on sign-in routes (`isSensitive`).
+  - The view's `failure_reason` is shown to anyone (a generic sentence). Whoever claims it gets the number back in the answer, but the view never shows it to others.
+  - Migration `20270306100000_public_gifts`.
+- **Storefront:**
+  - `/g/<token>` (`app/g/[token]/page.tsx`): the card, who sent it and the message, then the claim form (`ClaimForm`: the number locked to the gift's country, Claim, then Being sent, refreshed every 3 seconds, then Sent to …), or Sign in to claim for a private gift. Never indexed (robots `Disallow: /g/`, `noindex`, `no-referrer`), with Open Graph and Twitter cards pointing at its image.
+  - `/g/<token>/card.png` (`route.tsx`, `lib/gift-card.ts`): 1200 × 630, the amount in its currency's code, the network's icon, the sender, the message and Claim (or Claimed, Being sent, Ended); kept 10 minutes.
+  - `/gifts`: the indexed page, in the sitemap.
+  - Account > **Gifts** (`/account/gifts`: the list; `/account/gifts/new`: Send a gift, the price first, then the terms ticked; `/account/gifts/<id>`: Copy link, Send on WhatsApp, Download card, Cancel, and who claimed it).
+- **Tests:** `apps/api/test/gifts.test.mjs`, `apps/storefront/test/gifts.test.ts`.
+- **Not yet:** data and gift cards (phase 3), resellers' API and their brand on the card (phase 4), and the app and giveaways (phase 5).

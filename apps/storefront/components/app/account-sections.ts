@@ -1,6 +1,6 @@
 import { Bell, Gift, KeyRound, LifeBuoy, ShieldCheck, UserRound, type LucideIcon } from "lucide-react";
 
-export type AccountSectionKey = "profile" | "security" | "identity" | "support" | "referrals" | "notifications";
+export type AccountSectionKey = "profile" | "security" | "identity" | "support" | "gifts" | "referrals" | "notifications";
 
 export type AccountSection = {
   key: AccountSectionKey;
@@ -26,6 +26,7 @@ export const accountSections: AccountSection[] = [
   { key: "security", href: "/account/profile/security", label: "Security", note: "Password and signing out", icon: KeyRound },
   { key: "identity", href: "/account/verification", label: "Identity check", note: "Needed once for some products in some countries", icon: ShieldCheck },
   { key: "support", href: "/account/support", label: "Help & support", note: "Ask the store a question and follow its answers", icon: LifeBuoy },
+  { key: "gifts", href: "/account/gifts", label: "Gifts", note: "Send airtime to anyone by link", icon: Gift },
   { key: "referrals", href: "/account/profile/referrals", label: "Referrals", note: "Invite friends and earn store credit", icon: Gift, houseOnly: true },
   { key: "notifications", href: "/account/profile/notifications", label: "Notifications", note: "Your updates, and alerts on this device", icon: Bell },
 ];

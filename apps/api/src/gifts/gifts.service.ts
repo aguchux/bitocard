@@ -29,7 +29,10 @@ export const giftTermsVersion = '2026-12-01';
 export const maxClaimFailures = 3;
 /** Locked on top of the price when it is in another currency than the face value (exchange rates move). */
 const fxCushionBps = 500n;
-const day = 24 * 60 * 60 * 1000;
+const hour = 60 * 60 * 1000;
+const day = 24 * hour;
+/** Claim attempts on one gift in an hour, whoever makes them. */
+const claimsPerGiftHour = 10;
 export const giftTokenPattern = /^bcg_[A-Za-z0-9_-]{22}$/;
 const openStatuses = ['open', 'claiming'];
 
@@ -42,12 +45,13 @@ export const defaultGiftSettings = {
   defaultExpiryDays: 30,
   maxExpiryDays: 90,
   claimsPerPhoneDay: 5,
+  claimsPerAddressDay: 20,
 };
 type Settings = typeof defaultGiftSettings;
 
 export type CreateGiftInput = {
   kind: 'airtime';
-  visibility: 'private';
+  visibility: 'public' | 'private';
   /** A one-network gift: the airtime product. */
   product_id?: string;
   /** Any network: the country the airtime is for. */
@@ -85,12 +89,12 @@ export const senderNameOf = (name: string) => {
 export const giftNumber = (number: number) => `G-${String(number).padStart(6, '0')}`;
 
 /**
- * Gifts (docs/BITOCARD_GIFTS_PLAN.md, phase 1: private airtime): a customer pays now for airtime someone else claims
+ * Gifts (docs/BITOCARD_GIFTS_PLAN.md: airtime, public or private): a customer pays now for airtime someone else claims
  * later by its link.
  * - **Making one** moves the most it may cost from the sender's wallet to their locked wallet (`gift:<id>:lock`): the
  *   price now (more than one product for "any network": the dearest), plus a cushion when the price is in another
  *   currency than the face value. Nothing is bought yet.
- * - **Claiming** (signed in at the same store) turns it into an ordinary checkout on the sender's account, paid from
+ * - **Claiming** (a private gift signed in at the same store; a public one by anyone with the link) turns it into an ordinary checkout on the sender's account, paid from
  *   the lock (`CheckoutService.claimGift`), with the claimer's number as the recipient. Delivered: what the lock still
  *   holds goes back to the sender's wallet. Failed: the price is back in the lock and the gift reopens, until it has
  *   failed `maxClaimFailures` times.
@@ -150,7 +154,7 @@ export class GiftsService implements OnModuleInit {
       object: 'gift_options' as const,
       available: open,
       kinds: open ? ['airtime'] : [],
-      visibilities: open ? ['private'] : [],
+      visibilities: open ? ['public', 'private'] : [],
       terms_version: giftTermsVersion,
       default_expiry_days: limits.defaultExpiryDays,
       max_expiry_days: limits.maxExpiryDays,
@@ -160,7 +164,7 @@ export class GiftsService implements OnModuleInit {
   async create(customer: CustomerWithStore, input: CreateGiftInput) {
     if (!customer.emailVerifiedAt) throw new ApiError(HttpStatus.FORBIDDEN, 'permission_error', 'email_not_verified', 'Confirm your email before sending a gift.');
     if (input.kind !== 'airtime') throw invalid('Only airtime gifts can be sent for now.', 'kind');
-    if (input.visibility !== 'private') throw invalid('Only private gifts can be sent for now.', 'visibility');
+    if (input.recipient_email && input.visibility !== 'private') throw invalid('Only a private gift can be for one email address.', 'recipient_email');
     const store = customer.store;
     const mode = this.stores.mode(store);
     const home = await this.stores.sellerFor(customer);
@@ -244,7 +248,7 @@ export class GiftsService implements OnModuleInit {
             senderId: customer.id,
             mode,
             kind: 'airtime',
-            visibility: 'private',
+            visibility: input.visibility,
             country,
             network: product?.brand ?? null,
             productId: product?.id ?? null,
@@ -395,7 +399,8 @@ export class GiftsService implements OnModuleInit {
       /** Only to the person who claimed it (or sent it): the number it went to. */
       claimed_by_you: Boolean(customer && customer.id === gift.claimerId),
       phone: mine && gift.claimerPhone ? this.encryption().decrypt(gift.claimerPhone) : null,
-      failure_reason: mine ? gift.failureReason : null,
+      // A generic sentence (never who or why in detail): an anonymous claimer of a public gift needs it too.
+      failure_reason: gift.status === 'open' ? gift.failureReason : null,
     };
   }
 
@@ -403,29 +408,44 @@ export class GiftsService implements OnModuleInit {
     return gift.status === 'open' && gift.expiresAt <= new Date() ? 'expired' : gift.status;
   }
 
-  async claim(customer: CustomerWithStore, token: string, input: { phone: string; network?: string }) {
+  /**
+   * Claims a gift to a number. Private gifts need a signed-in customer of the store it was sent from; public ones are
+   * claimed by anyone with the link, signed in or not (at the same store's address). Claims are limited per gift (an
+   * hour), per number and per address (a day), every attempt recorded with only hashes of the number and address.
+   */
+  async claim(customer: CustomerWithStore | null, token: string, input: { phone: string; network?: string }, from: { address: string | null; storeKey: string | null }) {
     const gift = await this.byToken(token);
+    const store = await this.prisma.store.findUniqueOrThrow({ where: { id: gift.storeId }, include: { reseller: true } });
     // Customer accounts belong to one store: a gift is claimed at the store it was sent from.
-    if (gift.storeId !== customer.store.id) throw notFound();
-    if (!customer.emailVerifiedAt) throw new ApiError(HttpStatus.FORBIDDEN, 'permission_error', 'email_not_verified', 'Confirm your email before claiming a gift.');
-    if (gift.recipientEmail && gift.recipientEmail !== customer.email.toLowerCase()) {
+    if (customer ? gift.storeId !== customer.store.id : (from.storeKey ?? 'bitocard') !== store.subdomain) throw notFound();
+    if (!customer && gift.visibility === 'private') throw new ApiError(HttpStatus.UNAUTHORIZED, 'authentication_error', 'unauthenticated', 'Sign in to claim this gift.');
+    if (customer && gift.visibility === 'private' && !customer.emailVerifiedAt) throw new ApiError(HttpStatus.FORBIDDEN, 'permission_error', 'email_not_verified', 'Confirm your email before claiming a gift.');
+    if (customer && gift.recipientEmail && gift.recipientEmail !== customer.email.toLowerCase()) {
       throw new ApiError(HttpStatus.FORBIDDEN, 'permission_error', 'gift_not_for_you', 'This gift was sent to someone else. Sign in with the email it was sent to.');
     }
+    const addressHash = from.address ? this.hash('address', from.address) : null;
     const refuse = async (error: ApiError, phoneHash: string | null = null) => {
-      await this.prisma.giftClaim.create({ data: { giftId: gift.id, customerId: customer.id, phoneHash, outcome: 'refused', code: error.code } });
+      await this.prisma.giftClaim.create({ data: { giftId: gift.id, customerId: customer?.id ?? null, phoneHash, addressHash, outcome: 'refused', code: error.code } });
       return error;
     };
+    const tooMany = (message: string, param?: string) => new ApiError(HttpStatus.TOO_MANY_REQUESTS, 'rate_limit_error', 'claim_limit', message, param);
+    const since = (ms: number) => new Date(Date.now() - ms);
+    if ((await this.prisma.giftClaim.count({ where: { giftId: gift.id, createdAt: { gte: since(hour) } } })) >= claimsPerGiftHour) {
+      throw tooMany('Too many tries to claim this gift. Try again in an hour.');
+    }
+    const limits = await this.limits(gift.country);
+    if (addressHash && (await this.prisma.giftClaim.count({ where: { addressHash, createdAt: { gte: since(day) } } })) >= limits.claimsPerAddressDay) {
+      throw tooMany('Too many gift claims from here today. Try again tomorrow.');
+    }
     if (gift.status === 'claimed' || gift.status === 'claiming') throw await refuse(conflict('gift_already_claimed', 'This gift has already been claimed.'));
     if (gift.status !== 'open' || gift.expiresAt <= new Date()) throw await refuse(conflict('gift_ended', 'This gift has ended.'));
 
     const phone = this.detection.normalise(input.phone, gift.country);
     if (!phone) throw await refuse(invalid(`Enter a mobile number from ${gift.country}.`, 'phone'));
     const phoneHash = this.hash('phone', phone);
-    const limits = await this.limits(gift.country);
     const recent = await this.prisma.giftClaim.count({ where: { phoneHash, outcome: 'claimed', createdAt: { gte: new Date(Date.now() - day) } } });
-    if (recent >= limits.claimsPerPhoneDay) throw await refuse(new ApiError(HttpStatus.TOO_MANY_REQUESTS, 'rate_limit_error', 'claim_limit', 'This number has claimed as many gifts as it can today. Try again tomorrow.', 'phone'), phoneHash);
+    if (recent >= limits.claimsPerPhoneDay) throw await refuse(tooMany('This number has claimed as many gifts as it can today. Try again tomorrow.', 'phone'), phoneHash);
 
-    const store = customer.store;
     const detected = await this.detection.detect(phone, gift.country);
     let product: Product | null;
     if (gift.productId) {
@@ -443,7 +463,7 @@ export class GiftsService implements OnModuleInit {
     }
 
     const sealedPhone = this.encryption().encrypt(phone);
-    const taken = await this.prisma.gift.updateMany({ where: { id: gift.id, status: 'open', expiresAt: { gt: new Date() } }, data: { status: 'claiming', claimerId: customer.id, claimerPhone: sealedPhone } });
+    const taken = await this.prisma.gift.updateMany({ where: { id: gift.id, status: 'open', expiresAt: { gt: new Date() } }, data: { status: 'claiming', claimerId: customer?.id ?? null, claimerPhone: sealedPhone } });
     if (taken.count !== 1) throw await refuse(conflict('gift_already_claimed', 'This gift has already been claimed.'), phoneHash);
 
     let checkoutId: string;
@@ -492,9 +512,9 @@ export class GiftsService implements OnModuleInit {
     }
     const settled = await this.prisma.checkout.findUniqueOrThrow({ where: { id: checkoutId } });
     const failed = settled.status === 'refunded' || settled.status === 'refund_pending';
-    await this.prisma.giftClaim.create({ data: { giftId: gift.id, customerId: customer.id, phoneHash, outcome: failed ? 'failed' : 'claimed', checkoutId } });
+    await this.prisma.giftClaim.create({ data: { giftId: gift.id, customerId: customer?.id ?? null, phoneHash, addressHash, outcome: failed ? 'failed' : 'claimed', checkoutId } });
     await this.prisma.gift.updateMany({ where: { id: gift.id, checkoutId: null, status: 'claiming' }, data: { checkoutId } });
-    return this.view(token, customer);
+    return { ...(await this.view(token, customer)), phone: phone };
   }
 
   /** The country's airtime product on sale for a network, taking the gift's amount. */
@@ -624,7 +644,7 @@ export class GiftsService implements OnModuleInit {
     return presentSettings(code, await this.limits(code));
   }
 
-  async updateSettings(adminId: string, country: string, input: Partial<{ max_open_per_sender: number; max_gift: number | null; max_locked: number | null; max_per_day: number; default_expiry_days: number; max_expiry_days: number; claims_per_phone_day: number }>) {
+  async updateSettings(adminId: string, country: string, input: Partial<{ max_open_per_sender: number; max_gift: number | null; max_locked: number | null; max_per_day: number; default_expiry_days: number; max_expiry_days: number; claims_per_phone_day: number; claims_per_address_day: number }>) {
     const code = country.toUpperCase();
     if (!(await this.prisma.country.findUnique({ where: { code } }))) throw notFound();
     const before = await this.limits(code);
@@ -636,6 +656,7 @@ export class GiftsService implements OnModuleInit {
       defaultExpiryDays: input.default_expiry_days ?? before.defaultExpiryDays,
       maxExpiryDays: input.max_expiry_days ?? before.maxExpiryDays,
       claimsPerPhoneDay: input.claims_per_phone_day ?? before.claimsPerPhoneDay,
+      claimsPerAddressDay: input.claims_per_address_day ?? before.claimsPerAddressDay,
     };
     if (next.defaultExpiryDays > next.maxExpiryDays) throw invalid('The default expiry cannot be longer than the longest.', 'default_expiry_days');
     await this.prisma.giftSetting.upsert({ where: { country: code }, create: { country: code, ...next }, update: next });
@@ -721,6 +742,7 @@ const settingsOf = (row: GiftSetting): Settings => ({
   defaultExpiryDays: row.defaultExpiryDays,
   maxExpiryDays: row.maxExpiryDays,
   claimsPerPhoneDay: row.claimsPerPhoneDay,
+  claimsPerAddressDay: row.claimsPerAddressDay,
 });
 
 const presentSettings = (country: string, settings: Settings) => ({
@@ -733,5 +755,6 @@ const presentSettings = (country: string, settings: Settings) => ({
   default_expiry_days: settings.defaultExpiryDays,
   max_expiry_days: settings.maxExpiryDays,
   claims_per_phone_day: settings.claimsPerPhoneDay,
+  claims_per_address_day: settings.claimsPerAddressDay,
 });
 

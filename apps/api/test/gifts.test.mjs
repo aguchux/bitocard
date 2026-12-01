@@ -101,7 +101,11 @@ async function send(sender, body) {
 }
 
 describe('gifts', () => {
-  before(() => giftsOn(true));
+  // Every request here comes from one address: room for the whole file (the limit has its own test).
+  before(async () => {
+    await giftsOn(true);
+    assert.equal((await admin.put('/v1/admin/gifts/settings/NG', { claims_per_address_day: 1000 })).status, 200);
+  });
 
   test('off until switched on: nothing can be sent', async () => {
     await giftsOn(false);
@@ -111,7 +115,7 @@ describe('gifts', () => {
     assert.deepEqual([refused.status, refused.json.error.code], [403, 'gifts_unavailable']);
     await giftsOn(true);
     const options = (await sender.get('/v1/store/gifts/options')).json;
-    assert.deepEqual([options.available, options.kinds, options.visibilities], [true, ['airtime'], ['private']]);
+    assert.deepEqual([options.available, options.kinds, options.visibilities], [true, ['airtime'], ['public', 'private']]);
   });
 
   test('sending locks the price from the wallet; terms, the price and the balance are checked first', async () => {
@@ -225,6 +229,54 @@ describe('gifts', () => {
     const claims = await prisma.giftClaim.findMany({ where: { giftId: gift.id } });
     assert.deepEqual(claims.map(claim => claim.outcome), ['failed', 'failed', 'failed']);
     await ledgerOk();
+  });
+
+  test('a public gift is claimed by anyone with the link, without an account; the sender sees the number', async () => {
+    const sender = await customer();
+    await fund(sender, 500_000);
+    const gift = await send(sender, { visibility: 'public', product_id: mtn.id, amount: 100_000 });
+    assert.equal(gift.visibility, 'public');
+    const named = await sender.post('/v1/store/gifts', { kind: 'airtime', visibility: 'public', product_id: mtn.id, amount: 100_000, recipient_email: 'a@example.com', preview: true });
+    assert.deepEqual([named.status, named.json.error.param], [400, 'recipient_email']);
+
+    const stranger = store();
+    const otherStore = await fetch(`${server.base}/v1/store/gifts/claim/${tokenOf(gift.url)}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'idempotency-key': `x-${Math.random()}`, 'bitocard-store': 'someone-else' },
+      body: JSON.stringify({ phone: '08031234567' }),
+    });
+    assert.equal(otherStore.status, 404, "only at the store it was sent from");
+    const claimed = await stranger.post(`/v1/store/gifts/claim/${tokenOf(gift.url)}`, { phone: '08031234567' });
+    assert.equal(claimed.status, 200, JSON.stringify(claimed.json));
+    assert.deepEqual([claimed.json.status, claimed.json.phone], ['claimed', '+2348031234567']);
+    const row = await prisma.gift.findUniqueOrThrow({ where: { id: gift.id } });
+    assert.equal(row.claimerId, null, 'claimed without an account');
+    assert.deepEqual((await sender.get(`/v1/store/gifts/${gift.id}`)).json.claimed_by, { phone: '+2348031234567' });
+    const view = await fetch(`${server.base}/v1/store/gifts/claim/${tokenOf(gift.url)}`).then(res => res.json());
+    assert.deepEqual([view.status, view.phone], ['claimed', null], 'never the number to whoever has the link');
+    await ledgerOk();
+  });
+
+  test('claims are limited per gift and per address', async () => {
+    const sender = await customer();
+    await fund(sender, 500_000);
+    const gift = await send(sender, { visibility: 'public', product_id: mtn.id, amount: 100_000 });
+    const stranger = store();
+    for (let i = 0; i < 10; i += 1) {
+      const wrong = await stranger.post(`/v1/store/gifts/claim/${tokenOf(gift.url)}`, { phone: '0802123456' + (i % 10) });
+      assert.equal(wrong.json.error.code, 'network_mismatch');
+    }
+    const blocked = await stranger.post(`/v1/store/gifts/claim/${tokenOf(gift.url)}`, { phone: '08031234567' });
+    assert.deepEqual([blocked.status, blocked.json.error.code], [429, 'claim_limit']);
+
+    assert.equal((await admin.put('/v1/admin/gifts/settings/NG', { claims_per_address_day: 1 })).status, 200);
+    try {
+      const next = await send(sender, { visibility: 'public', product_id: mtn.id, amount: 100_000 });
+      const limited = await stranger.post(`/v1/store/gifts/claim/${tokenOf(next.url)}`, { phone: '08031234567' });
+      assert.deepEqual([limited.status, limited.json.error.code], [429, 'claim_limit'], 'this address already tried today');
+    } finally {
+      await admin.put('/v1/admin/gifts/settings/NG', { claims_per_address_day: 1000 });
+    }
   });
 
   test('two people claiming at once: one gets it, the other is told it is taken; the airtime is sent once', async () => {

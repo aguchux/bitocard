@@ -10,7 +10,7 @@ type OgFont = { name: string; data: Buffer; weight: 600 | 800; style: "normal" }
  * Inter 600/800 (SIL OFL, packages/ui/assets/fonts). Images render at build time from the app folder,
  * so the path is resolved from process.cwd(). Falls back to the built-in font rather than failing the build.
  */
-async function loadFonts(): Promise<OgFont[] | undefined> {
+export async function loadFonts(): Promise<OgFont[] | undefined> {
   const dir = join(process.cwd(), "../../packages/ui/assets/fonts");
   try {
     const [semibold, extrabold] = await Promise.all([
@@ -28,7 +28,7 @@ async function loadFonts(): Promise<OgFont[] | undefined> {
 }
 
 /** The "b" mark (navy, or `light` for dark backgrounds) from the app's public/ folder. */
-async function loadMark(light = false) {
+export async function loadMark(light = false) {
   const mark = await readFile(join(process.cwd(), `public/bitocard-mark${light ? "-light" : ""}.png`));
   return `data:image/png;base64,${mark.toString("base64")}`;
 }

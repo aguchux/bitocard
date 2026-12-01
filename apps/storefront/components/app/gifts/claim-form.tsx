@@ -1,0 +1,84 @@
+"use client";
+
+import { useActionState, useState } from "react";
+import { CheckCircle2, LoaderCircle, TriangleAlert } from "lucide-react";
+import { PhoneInput } from "@bitocard/ui/phone-input";
+import { FormMessage, Submit } from "@/components/store/account-forms";
+import { RefreshWhile } from "@/components/store/order-status";
+import { type GiftClaimState, claimGift } from "@/lib/gift-actions";
+import type { GiftClaimView } from "@/lib/gifts";
+
+const networks = [
+  { key: "mtn", name: "MTN" },
+  { key: "airtel", name: "Airtel" },
+  { key: "glo", name: "Glo" },
+  { key: "9mobile", name: "9mobile" },
+];
+
+/**
+ * Claiming a gift to a number: the number (its network is found from it), Claim, then the claim's progress, the page
+ * read again every few seconds while the airtime is on its way.
+ */
+export function ClaimForm({ token, gift }: { token: string; gift: GiftClaimView }) {
+  const [state, action, pending] = useActionState<GiftClaimState, FormData>(claimGift, {});
+  const [phone, setPhone] = useState<string | null>(null);
+  // The page is read again after the claim (and every few seconds while it is sent): its status is the truth.
+  const status = gift.status;
+  const sentTo = state.claimed?.phone ?? (gift.claimed_by_you ? gift.phone : null);
+
+  if (status === "claiming") {
+    return (
+      <div role="status" className="flex items-start gap-3 rounded-2xl bg-brand-50 p-4 text-navy-900">
+        <LoaderCircle className="mt-0.5 size-5 shrink-0 animate-spin text-brand-500" aria-hidden="true" />
+        <div>
+          <p className="font-bold">Sending your airtime{sentTo ? ` to ${sentTo}` : ""}</p>
+          <p className="text-sm text-slate-600">This page updates by itself. It usually takes under a minute.</p>
+        </div>
+        <RefreshWhile active everyMs={3000} />
+      </div>
+    );
+  }
+  if (status === "claimed") {
+    return (
+      <div role="status" className="flex items-start gap-3 rounded-2xl bg-emerald-50 p-4 text-emerald-900">
+        <CheckCircle2 className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
+        <div>
+          <p className="font-bold">{sentTo ? `Sent to ${sentTo}` : "This gift has been claimed"}</p>
+          <p className="text-sm">{sentTo ? "Your airtime has been delivered. Enjoy it." : "Someone has already claimed it."}</p>
+        </div>
+      </div>
+    );
+  }
+  if (status !== "open") {
+    return (
+      <p className="flex items-start gap-2 rounded-2xl bg-slate-100 p-4 text-slate-700">
+        <TriangleAlert className="mt-0.5 size-5 shrink-0" aria-hidden="true" /> This gift has ended and can no longer be claimed.
+      </p>
+    );
+  }
+  return (
+    <form action={action} className="grid gap-4">
+      <input type="hidden" name="token" value={token} />
+      <input type="hidden" name="phone" value={phone ?? ""} />
+      {gift.failure_reason ? <p className="rounded-xl bg-amber-50 px-3.5 py-3 text-sm text-amber-900">{gift.failure_reason}</p> : null}
+      <PhoneInput country={gift.country} name="phone_typed" label={gift.network ? `Your ${gift.network.toUpperCase()} number` : "Your mobile number"} onChange={setPhone} required />
+      {!gift.network && state.field === "network" ? (
+        <label className="grid gap-1 text-sm font-semibold">
+          Network
+          <select name="network" required className="min-h-12 rounded-xl border border-slate-200 bg-white px-3">
+            {networks.map(item => (
+              <option key={item.key} value={item.key}>
+                {item.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
+      <p className="text-sm text-slate-600">Airtime sent to this number cannot be taken back. Check it before you claim.</p>
+      <FormMessage state={state} />
+      <Submit pending={pending} disabled={!phone}>
+        Claim gift
+      </Submit>
+    </form>
+  );
+}
