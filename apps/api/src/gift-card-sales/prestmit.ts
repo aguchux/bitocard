@@ -444,7 +444,7 @@ export class Prestmit {
     try {
       response = await fetch(url, { method, headers, body: form, redirect: 'error', signal: AbortSignal.timeout(this.options.timeoutMs ?? 30_000) });
     } catch (error) {
-      throw new ProviderError('prestmit', error instanceof Error ? error.message : 'unreachable', false);
+      throw new ProviderError('prestmit', networkError(error, url), false);
     }
     const text = await response.text();
     let body: unknown = null;
@@ -462,4 +462,16 @@ export class Prestmit {
     if (record(body).success === false) throw new ProviderError('prestmit', String(record(body).message ?? 'refused'), true);
     return body;
   }
+}
+
+/**
+ * Why a request never got an answer. Node's fetch says only "fetch failed"; the reason (DNS, refused
+ * connection, TLS, a redirect we refuse, a timeout) is in its cause, so it is named with the host.
+ */
+export function networkError(error: unknown, url: URL) {
+  if (!(error instanceof Error)) return `unreachable (${url.host})`;
+  if (error.name === 'TimeoutError' || error.name === 'AbortError') return `no answer in time (${url.host})`;
+  const cause = (error as { cause?: unknown }).cause;
+  const detail = cause instanceof Error ? [(cause as { code?: string }).code, cause.message].filter(Boolean).join(' ') : '';
+  return `${error.message}${detail ? `: ${detail}` : ''} (${url.host})`;
 }

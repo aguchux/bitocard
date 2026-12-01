@@ -151,3 +151,12 @@ test('webhooks about a test are recorded on it, by BitoCard’s reference or Pre
   assert.deepEqual([withdrawalAfter.status, withdrawalAfter.note, withdrawalAfter.webhooks[0].event], ['REJECTED', 'Bank unavailable', 'withdrawal-request.rejected']);
   assert.equal((await fetch(`${server.base}/v1/webhooks/prestmit`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-prestmit-signature': 'wrong' }, body: '{}' })).status, 401);
 });
+
+test('a request that never got an answer says why, not only "fetch failed"', async () => {
+  const { networkError } = await import('../dist/gift-card-sales/prestmit.js');
+  const url = new URL('https://dev-api.prestmit.io/partners/v1/general/user');
+  const refused = Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('getaddrinfo ENOTFOUND dev-api.prestmit.io'), { code: 'ENOTFOUND' }) });
+  assert.equal(networkError(refused, url), 'fetch failed: ENOTFOUND getaddrinfo ENOTFOUND dev-api.prestmit.io (dev-api.prestmit.io)');
+  assert.equal(networkError(new TypeError('fetch failed', { cause: new Error('unexpected redirect') }), url), 'fetch failed: unexpected redirect (dev-api.prestmit.io)');
+  assert.equal(networkError(new DOMException('timed out', 'TimeoutError'), url), 'no answer in time (dev-api.prestmit.io)');
+});
