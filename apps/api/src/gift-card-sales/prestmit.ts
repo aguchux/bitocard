@@ -18,6 +18,8 @@ export type PrestmitOptions = {
   accountPin?: string;
   /** How long to wait after Prestmit's "too many requests" when it does not say (default 20 seconds; tests set less). */
   rateLimitWaitMs?: number;
+  /** The gap between catalogue pages (default 600 ms). */
+  pageGapMs?: number;
 };
 
 /** A read Prestmit refuses for sending too much is tried again after a wait, this many times, then reported. */
@@ -61,6 +63,8 @@ export type PrestmitBuyableCard = {
   currency: string;
   /** ISO 3166 alpha-2 of its region, or null when Prestmit gives none we know. */
   country: string | null;
+  /** The region as Prestmit wrote it (its code, else its name), so a sync can say what it could not read. */
+  regionLabel: string;
   category: string;
   imageUrl: string | null;
   preOrder: boolean;
@@ -246,9 +250,11 @@ export class Prestmit {
   // Buying.
 
   /** Every gift card Prestmit sells now (`fetch-buyable-giftcards`, 25 a page). */
-  async buyableCards(maxPages = 40): Promise<PrestmitBuyableCard[]> {
+  async buyableCards(maxPages = 400): Promise<PrestmitBuyableCard[]> {
     const cards: PrestmitBuyableCard[] = [];
     for (let page = 1; page <= maxPages; page += 1) {
+      // Pages a little apart, inside Prestmit's 100 requests a minute.
+      if (page > 1) await new Promise(resolve => setTimeout(resolve, this.options.pageGapMs ?? 600));
       const body = record(await this.call('GET', '/giftcard-trade/buy/fetch-buyable-giftcards', { page: String(page), perPage: '25' }));
       const rows = list(body.data);
       for (const row of rows) {
@@ -279,6 +285,7 @@ export class Prestmit {
       maxPrice: max,
       currency,
       country: prestmitCountry(region?.code) ?? prestmitCountry(region?.name),
+      regionLabel: String(region?.code ?? region?.name ?? '').trim(),
       category: String(list(card.categories).map(record)[0]?.name ?? '').trim(),
       imageUrl: typeof card.imageUrl === 'string' && card.imageUrl.startsWith('https://') ? card.imageUrl : null,
       preOrder: card.preOrder === true,

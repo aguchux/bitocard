@@ -91,7 +91,12 @@ export class PrestmitAdapter implements SupplierAdapter {
       if (item) items.push(item);
       else unpriced += 1;
     }
-    this.report = `Prestmit lists ${cards.length} gift cards: ${items.length} priced, ${cards.length - usable.length} without a region or on pre-order, ${unpriced} it could not price.`;
+    const preOrder = cards.filter(card => card.preOrder).length;
+    const unread = cards.filter(card => !card.country);
+    const labels = [...new Set(unread.map(card => card.regionLabel || '(none)'))].slice(0, 8);
+    this.report =
+      `Prestmit lists ${cards.length} gift cards: ${items.length} priced, ${preOrder} on pre-order (left out), ` +
+      `${unread.length} without a region we can read${unread.length ? ` (regions given: ${labels.join(', ')})` : ''}, ${unpriced} it could not price.`;
     return gather(items);
   }
 
