@@ -103,6 +103,7 @@ export default function GiftCardScreen() {
       ) : null}
       {error ? <Notice tone="bad">{error}</Notice> : null}
       <Button label="Continue" onPress={proceed} disabled={values.length === 0} />
+      {product ? <Button kind="secondary" label="Send as a gift" onPress={() => router.push({ pathname: '/gifts/new', params: { card: product.key } })} /> : null}
     </Page>
   );
 }

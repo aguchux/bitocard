@@ -312,3 +312,14 @@ Each goes to the inbox, push and email (`customer.gift.claimed|failed|expired|ne
 - **Docs:** the Gifts guide (`apps/docs/content/gifts.md`), the reference's Gifts section, the five events and the changelog.
 - **Tests:** `apps/api/test/gifts.test.mjs` (resellers' own gifts: hold and claim as an order, failed claims, cancel and expiry, store customers' gifts without a link, scopes and gates; PGlite and Docker), `apps/shq/test/gifts.test.tsx`, `apps/storefront/test/gifts.test.ts`.
 - **Not yet:** the app and giveaways (phase 5). The reseller terms still owe a Gifts clause (see Legal owed).
+
+**Phase 5, the app (built, 1 December 2026): gifts in BitoCard's mobile app** (`mobile/bitocard`).
+
+- **Screens:**
+  - **Gifts** (`/gifts`, Account > Gifts): the gifts sent, each opening its page, and **Send a gift** where gifts are open.
+  - **Send a gift** (`/gifts/new`): Airtime (a network or any network, an amount), Data (a network's plan) or a Gift card (`?card=<key>`, from a gift card's page's **Send as a gift**); who can claim it, a message and how long it lasts; the price set aside first, the terms ticked (a checkbox), then sent, confirmed with Face ID, the fingerprint or the PIN, with a kept Idempotency-Key.
+  - **The gift's page** (`/gifts/[id]`): Share the gift (the phone's share sheet), Send on WhatsApp, Copy link, Cancel gift (asked first), and Add the difference when its price went up.
+  - **A gift's link** (`/g/[token]`, signed in or not): the card with the store's colour, who sent it and their message, then the number (with the contacts button; the network chosen when it cannot be told) or the email, Claim, and the status checked every 3 seconds while it is sent; a private gift asks to sign in first and sign-in comes back to it (`next`, `safeNext` in `src/lib/links.ts`).
+- **Links:** `/g/<token>`, `/account/gifts`, `/account/gifts/new` and `/account/gifts/<id>` open the app's screens (`appLink`), claimed by bitocard.com's app-link files (`appLinkPaths`) and the app's intent filters (`app.json`), all three in step.
+- **Rules** in `src/lib/gifts.ts` (titles, share text, what claiming asks, when to keep checking, messages).
+- **Tests:** `mobile/bitocard/test/gifts.test.ts`, `mobile/bitocard/test/screens/gifts.test.tsx`, `apps/storefront/test/app-links.test.ts`. No EAS build was made.

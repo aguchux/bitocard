@@ -32,6 +32,11 @@ const routes: [RegExp, (match: RegExpExecArray) => Route | string][] = [
   // Any other product's page: bills, pay-TV, software, VPN (airtime and data open the Mobile tab).
   [/^\/p\/((?:airtime|data)(?::|%3A)[^/]+)$/i, m => ({ pathname: '/mobile', params: { kind: decodeURIComponent(m[1]!).split(':')[0]! } })],
   [/^\/p\/((?:bills|pay_tv|software|vpn|rdp|mobile_money)(?::|%3A)[^/]+)$/i, m => ({ pathname: '/product/[key]', params: { key: decodeURIComponent(m[1]!) } })],
+  // Gifts: the sender's list, Send a gift, one gift; and a gift's own link (`/g/<token>`), claimed in the app.
+  [/^\/account\/gifts$/, () => '/gifts'],
+  [/^\/account\/gifts\/new$/, () => '/gifts/new'],
+  [/^\/account\/gifts\/([\w-]+)$/, m => ({ pathname: '/gifts/[id]', params: { id: m[1]! } })],
+  [/^\/g\/(bcg_[A-Za-z0-9_-]{22})$/, m => ({ pathname: '/g/[token]', params: { token: m[1]! } })],
   // A referral link (`/r/<code>`): the app keeps the code for sign-up and counts the visit.
   [/^\/r\/([A-Za-z0-9]{4,16})$/, m => ({ pathname: '/r/[code]', params: { code: m[1]!.toUpperCase() } })],
   [/^\/catalogs\/([\w-]+)$/, m => ({ pathname: '/browse', params: { category: m[1]!.replace(/-/g, '_') } })],
@@ -84,4 +89,9 @@ export function incomingRoute(url: string): string {
   if (!route) return '/';
   if (typeof route === 'string') return route;
   return Object.entries(route.params ?? {}).reduce((to, [name, value]) => to.replace(`[${name}]`, encodeURIComponent(value)), route.pathname);
+}
+
+/** Where to go back to after signing in: one of the app's own paths (`/g/bcg_…`), never another site's; else Home. */
+export function safeNext(next: string | null | undefined) {
+  return next && next.startsWith('/') && !next.startsWith('//') && !next.includes('://') ? next : '/';
 }

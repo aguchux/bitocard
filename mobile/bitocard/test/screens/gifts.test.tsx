@@ -1,0 +1,157 @@
+// Gifts in the app: a gift's link claimed without an account (airtime to a number, then followed while it is sent), a
+// private gift asking to sign in first and coming back, sending a gift (the price set aside first, the terms ticked,
+// then confirmed on the phone), and the sender's gift page (share, copy, cancel).
+import { fireEvent, screen, waitFor } from '@testing-library/react-native';
+import * as Clipboard from 'expo-clipboard';
+import { router, useLocalSearchParams } from 'expo-router';
+import { Alert } from 'react-native';
+
+import ClaimGift from '@/app/g/[token]';
+import GiftScreen from '@/app/gifts/[id]';
+import SendGift from '@/app/gifts/new';
+
+import { answers, mockedApi, renderScreen } from './helpers';
+
+const account = { customer: null as null | Record<string, unknown> };
+jest.mock('@/lib/account', () => ({ useAccount: () => account }));
+
+const token = 'bcg_Xk3pQ9vL2mN7rT4wY8zA1b';
+const view = {
+  object: 'gift_claim_view',
+  kind: 'airtime',
+  visibility: 'public',
+  status: 'open',
+  country: 'NG',
+  network: 'mtn',
+  product: null,
+  face_value: 200000,
+  face_currency: 'NGN',
+  sender_name: 'Chidi O.',
+  message: 'Happy birthday!',
+  store: { name: 'BitoCard', subdomain: 'bitocard', logo_url: null, color: '#070f4c' },
+  expires_at: '2026-12-31T09:00:00.000Z',
+  claimed_at: null,
+  claimed_by_you: false,
+  phone: null,
+  email: null,
+  needs_funds: false,
+  failure_reason: null,
+};
+const gift = {
+  object: 'gift',
+  id: 'g1',
+  number: 'G-000123',
+  mode: 'live',
+  kind: 'airtime',
+  visibility: 'public',
+  status: 'open',
+  country: 'NG',
+  network: 'mtn',
+  product_id: 'p1',
+  product_name: null,
+  face_value: 200000,
+  face_currency: 'NGN',
+  locked: 196000,
+  currency: 'NGN',
+  needs: null,
+  message: null,
+  sender_name: 'Ada O.',
+  recipient_email: null,
+  url: `https://bitocard.com/g/${token}`,
+  expires_at: '2026-12-31T09:00:00.000Z',
+  claimed_at: null,
+  claimed_by: null,
+  claim_failures: 0,
+  failure_reason: null,
+  created_at: '2026-12-01T09:00:00.000Z',
+};
+const mtn = { object: 'store_product', id: 'p1', key: 'airtime:NG:mtn:topup', name: 'MTN airtime', category: 'airtime', country: 'NG', face_currency: 'NGN', denomination_type: 'range', from: 5000, to: 5000000, logo_url: null, brand: { slug: 'mtn', name: 'MTN', logo_url: null, color: null, initials: 'MT' } };
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  account.customer = null;
+});
+
+test('a public gift is claimed to a number without an account, then followed until it is sent', async () => {
+  (useLocalSearchParams as jest.Mock).mockReturnValue({ token });
+  let claimed = false;
+  answers({
+    [`GET /v1/store/gifts/claim/${token}`]: () => (claimed ? { ...view, status: 'claimed', claimed_by_you: true, phone: '+2348031234567' } : view),
+    [`POST /v1/store/gifts/claim/${token}`]: (body: unknown) => {
+      expect(body).toEqual({ phone: '0803 123 4567' });
+      claimed = true;
+      return { ...view, status: 'claiming', phone: '+2348031234567' };
+    },
+  });
+  await renderScreen(<ClaimGift />);
+  expect(await screen.findByText('A gift from Chidi O.')).toBeTruthy();
+  expect(screen.getByText('Happy birthday!')).toBeTruthy();
+  await fireEvent.changeText(screen.getByLabelText('Your mobile number (NG)'), '0803 123 4567');
+  await fireEvent.press(screen.getByRole('button', { name: 'Claim' }));
+  expect(await screen.findByText('Your gift is on its way. This page updates by itself.')).toBeTruthy();
+  // Checked again 3 seconds on: delivered, and the checks stop.
+  expect(await screen.findByText('Done: it was sent to your number.', {}, { timeout: 6000 })).toBeTruthy();
+});
+
+test('a private gift asks a signed-out visitor to sign in, and comes back to the gift', async () => {
+  (useLocalSearchParams as jest.Mock).mockReturnValue({ token });
+  answers({ [`GET /v1/store/gifts/claim/${token}`]: { ...view, visibility: 'private' } });
+  await renderScreen(<ClaimGift />);
+  await fireEvent.press(await screen.findByRole('button', { name: 'Sign in to claim' }));
+  expect(router.push).toHaveBeenCalledWith({ pathname: '/signin', params: { next: `/g/${token}` } });
+  expect(screen.queryByRole('button', { name: 'Claim' })).toBeNull();
+});
+
+test('a link that is not a gift’s never reaches the API', async () => {
+  (useLocalSearchParams as jest.Mock).mockReturnValue({ token: 'nonsense' });
+  answers({});
+  await renderScreen(<ClaimGift />);
+  expect(screen.getByText('This gift link is not complete. Ask whoever sent it for the whole link.')).toBeTruthy();
+  expect(mockedApi).not.toHaveBeenCalled();
+});
+
+test('sending a gift: the price set aside first, the terms ticked, then confirmed on the phone and sent once', async () => {
+  (useLocalSearchParams as jest.Mock).mockReturnValue({});
+  account.customer = { id: 'c1', name: 'Ada Obi', country: 'NG', currency: 'NGN', email_verified: true };
+  const sent: unknown[] = [];
+  answers({
+    'GET /v1/store/gifts/options': { object: 'gift_options', available: true, kinds: ['airtime', 'data', 'gift_card'], visibilities: ['public', 'private'], terms_version: '2026-12-01', default_expiry_days: 30, max_expiry_days: 90 },
+    'GET /v1/store/products': { object: 'list', data: [mtn], has_more: false },
+    'POST /v1/store/gifts': (body: unknown) => {
+      sent.push(body);
+      return (body as { preview?: boolean }).preview
+        ? { object: 'gift_preview', amount: 196000, currency: 'NGN', face_value: 200000, face_currency: 'NGN', expires_at: '2026-12-31T09:00:00.000Z', terms_version: '2026-12-01' }
+        : gift;
+    },
+  });
+  await renderScreen(<SendGift />);
+  await fireEvent.press(await screen.findByRole('radio', { name: 'MTN' }));
+  await fireEvent.press(screen.getByRole('radio', { name: '₦2,000' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'See the price' }));
+  expect(await screen.findByText('₦1,960.00')).toBeTruthy();
+  const send = screen.getByRole('button', { name: 'Send gift for ₦1,960.00' });
+  expect(send.props.accessibilityState?.disabled).toBe(true);
+  await fireEvent.press(screen.getByRole('checkbox'));
+  await fireEvent.press(screen.getByRole('button', { name: 'Send gift for ₦1,960.00' }));
+  await waitFor(() => expect(router.replace).toHaveBeenCalledWith({ pathname: '/gifts/[id]', params: { id: 'g1' } }));
+  expect(sent).toEqual([
+    { kind: 'airtime', visibility: 'public', product_id: 'p1', amount: 200000, preview: true },
+    { kind: 'airtime', visibility: 'public', product_id: 'p1', amount: 200000, expected_amount: 196000, terms_version: '2026-12-01' },
+  ]);
+  const last = mockedApi.mock.calls.at(-1)!;
+  expect(last[1]).toMatchObject({ idempotencyKey: 'key', transaction: true });
+});
+
+test('the sender’s gift: copy its link, and cancel it after saying so', async () => {
+  (useLocalSearchParams as jest.Mock).mockReturnValue({ id: 'g1' });
+  answers({ 'GET /v1/store/gifts/g1': gift, 'POST /v1/store/gifts/g1/cancel': { ...gift, status: 'cancelled' } });
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation((_title, _message, buttons) => buttons?.find(button => button.style === 'destructive')?.onPress?.());
+  await renderScreen(<GiftScreen />);
+  expect(await screen.findByText('₦2,000 MTN airtime')).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: 'Copy link' }));
+  expect(Clipboard.setStringAsync).toHaveBeenCalledWith(gift.url);
+  await fireEvent.press(screen.getByRole('button', { name: 'Cancel gift' }));
+  expect(alert).toHaveBeenCalled();
+  expect(await screen.findByText('Cancelled')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Share the gift' })).toBeNull();
+});

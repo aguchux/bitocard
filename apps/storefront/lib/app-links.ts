@@ -31,6 +31,9 @@ export const appLinkPaths = [
   "/p/software*",
   "/p/vpn*",
   "/r/*", // a referral link: the app keeps the code for sign-up
+  "/account/gifts",
+  "/account/gifts/*",
+  "/g/*", // a gift's link: claimed in the app
 ] as const;
 
 const list = (value: string | undefined) => (value ?? "").split(",").map(item => item.trim()).filter(Boolean);

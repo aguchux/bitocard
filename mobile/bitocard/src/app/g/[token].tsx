@@ -1,0 +1,198 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { router, useLocalSearchParams } from 'expo-router';
+import { BookUser, Gift } from 'lucide-react-native';
+import { useMemo, useState } from 'react';
+import { StyleSheet, View } from 'react-native';
+
+import { BrandTile, networkBrand } from '@/components/brand-tile';
+import { ContactPicker } from '@/components/contact-picker';
+import { SkeletonDetail } from '@/components/skeleton';
+import { Button, Card, Chip, Field, Line, Notice, Page, T, useTheme } from '@/components/ui';
+import { useAccount } from '@/lib/account';
+import { api, ApiError } from '@/lib/api';
+import { claimStep, type GiftClaimView, giftStatusText, giftTitle, giftTokenPattern, keepChecking } from '@/lib/gifts';
+import { formatMoney } from '@/lib/money';
+import { allPages, cataloguePath } from '@/lib/products';
+import type { Page as List, StoreProduct } from '@/lib/types';
+
+/**
+ * A gift's link (`bitocard.com/g/<token>`) opened in the app: the gift, who sent it and their message, then claiming
+ * it: a number (airtime and data, its network told by BitoCard) or an email (gift cards), signed out for a public gift,
+ * signed in for a private one. While its order is on its way the screen checks every 3 seconds.
+ */
+export default function ClaimGift() {
+  const theme = useTheme();
+  const queries = useQueryClient();
+  const { token: raw } = useLocalSearchParams<{ token?: string }>();
+  const token = raw && giftTokenPattern.test(raw) ? raw : null;
+  const { customer } = useAccount();
+  const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
+  const [network, setNetwork] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
+
+  const view = useQuery({
+    queryKey: ['gift-claim', token],
+    enabled: Boolean(token),
+    queryFn: () => api<GiftClaimView>(`/v1/store/gifts/claim/${token}`),
+    refetchInterval: query => (keepChecking(query.state.data) ? 3000 : false),
+  });
+  const claim = useMutation({
+    mutationFn: () =>
+      api<GiftClaimView>(`/v1/store/gifts/claim/${token}`, {
+        body: view.data?.kind === 'gift_card' ? (email.trim() ? { email: email.trim() } : {}) : { phone: phone.trim(), ...(network ? { network } : {}) },
+      }),
+    onSuccess: claimed => queries.setQueryData(['gift-claim', token], claimed),
+  });
+  const needsNetwork = claim.error instanceof ApiError && claim.error.code === 'network_required';
+  // Any-network airtime whose number's network could not be told: the claimer chooses it from what is on sale.
+  const networks = useQuery({
+    queryKey: ['products', 'airtime', view.data?.country],
+    enabled: needsNetwork && Boolean(view.data),
+    queryFn: () => allPages(cataloguePath('airtime', view.data!.country), path => api<List<StoreProduct>>(path)),
+  });
+  const brands = useMemo(() => [...new Map((networks.data?.data ?? []).map(product => [product.brand.slug, product.brand])).values()], [networks.data]);
+
+  if (!token) {
+    return (
+      <Page>
+        <Notice tone="bad">This gift link is not complete. Ask whoever sent it for the whole link.</Notice>
+      </Page>
+    );
+  }
+  if (view.isPending) {
+    return (
+      <Page>
+        <SkeletonDetail lines={4} label="Opening the gift" />
+      </Page>
+    );
+  }
+  if (!view.data) {
+    const missing = view.error instanceof ApiError && view.error.status === 404;
+    return (
+      <Page>
+        <Notice tone="bad">{missing ? 'This gift link does not work. It may have been cancelled.' : 'The gift could not be opened. Check your connection and try again.'}</Notice>
+        {missing ? null : <Button label="Try again" onPress={() => void view.refetch()} />}
+      </Page>
+    );
+  }
+
+  const gift = view.data;
+  const step = claimStep(gift, Boolean(customer));
+  const amount = formatMoney(gift.face_value, gift.face_currency, { cents: false });
+  const failure = claim.error instanceof ApiError ? claim.error.message : claim.error ? 'Something went wrong. Try again.' : null;
+
+  return (
+    <Page>
+      <View style={[styles.card, { backgroundColor: gift.store.color && /^#[0-9a-f]{6}$/i.test(gift.store.color) ? gift.store.color : theme.navy }]}>
+        <View style={styles.row}>
+          <T kind="small" color="#ffffff" style={{ flex: 1 }}>
+            {gift.store.name}
+          </T>
+          <Gift color="#ffffff" size={20} />
+        </View>
+        <View style={styles.row}>
+          {gift.network ? <BrandTile brand={networkBrand(gift.network, gift.network.toUpperCase())} size={48} /> : null}
+          <View style={{ flex: 1 }}>
+            <T kind="title" color="#ffffff">
+              {gift.kind === 'data' ? giftTitle(gift) : amount}
+            </T>
+            {gift.kind === 'data' ? null : <T color="#ffd1e8">{giftTitle(gift)}</T>}
+          </View>
+        </View>
+        <T color="#ffffff">A gift from {gift.sender_name}</T>
+        {gift.message ? <T color="#dbe1ff">{gift.message}</T> : null}
+      </View>
+
+      <Card>
+        <Line label="Status" value={giftStatusText[gift.status]} strong />
+        {gift.status === 'open' ? <Line label="Claim by" value={new Date(gift.expires_at).toLocaleDateString()} /> : null}
+        {gift.phone ? <Line label="Sent to" value={gift.phone} /> : null}
+        {gift.email ? <Line label="Code emailed to" value={gift.email} /> : null}
+      </Card>
+
+      {gift.status === 'claiming' ? <Notice tone="good">Your gift is on its way. This page updates by itself.</Notice> : null}
+      {gift.status === 'claimed' && gift.claimed_by_you ? <Notice tone="good">{gift.kind === 'gift_card' ? 'Done: the code is in your email.' : 'Done: it was sent to your number.'}</Notice> : null}
+      {gift.failure_reason && gift.status === 'open' ? <Notice tone="bad">{gift.failure_reason}</Notice> : null}
+      {step === 'waiting' ? <Notice>This gift is being updated by its sender. Try again later.</Notice> : null}
+
+      {step === 'sign_in' ? (
+        <>
+          <Notice>This gift is for someone with a BitoCard account. Sign in to claim it.</Notice>
+          <Button label="Sign in to claim" onPress={() => router.push({ pathname: '/signin', params: { next: `/g/${token}` } })} />
+          <Button kind="secondary" label="Create an account" onPress={() => router.push('/signup')} />
+        </>
+      ) : null}
+
+      {step === 'phone' ? (
+        <>
+          <Field
+            label={`Your mobile number (${gift.country})`}
+            value={phone}
+            onChangeText={text => {
+              setPhone(text);
+              setNetwork(null);
+            }}
+            action={{ label: 'Choose from your contacts', icon: BookUser, onPress: () => setPicking(true) }}
+            keyboardType="phone-pad"
+            autoComplete="tel"
+            textContentType="telephoneNumber"
+            hint={gift.network ? `This gift is for ${gift.network.toUpperCase()} numbers.` : 'Any network: we tell it from your number.'}
+          />
+          <ContactPicker
+            visible={picking}
+            country={gift.country}
+            onClose={() => setPicking(false)}
+            onPick={contact => {
+              setPicking(false);
+              setPhone(contact.national);
+              setNetwork(null);
+            }}
+          />
+          {needsNetwork ? (
+            <View style={{ gap: 8 }} accessibilityRole="radiogroup" accessibilityLabel="Network">
+              <T kind="label">Your network</T>
+              <View style={styles.wrap}>
+                {brands.map(brand => (
+                  <Chip key={brand.slug} label={brand.name} ring icon={<BrandTile brand={brand} size={28} />} selected={network === brand.slug} onPress={() => setNetwork(brand.slug)} />
+                ))}
+              </View>
+            </View>
+          ) : null}
+          <T kind="small" muted>
+            {gift.kind === 'data' ? 'Data' : 'Airtime'} sent to a number cannot be taken back.
+          </T>
+        </>
+      ) : null}
+
+      {step === 'email' ? (
+        <>
+          <Field
+            label={customer ? 'Email the code to (leave empty for your account’s)' : 'Email the code to'}
+            value={email}
+            onChangeText={setEmail}
+            keyboardType="email-address"
+            autoCapitalize="none"
+            autoComplete="email"
+            textContentType="emailAddress"
+          />
+          <T kind="small" muted>
+            The code goes only to this email address. A gift card cannot be taken back once claimed.
+          </T>
+        </>
+      ) : null}
+
+      {failure && !needsNetwork ? <Notice tone="bad">{failure}</Notice> : null}
+      {needsNetwork && !network ? <Notice>We could not tell this number’s network. Choose it, then claim.</Notice> : null}
+      {step === 'phone' || step === 'email' ? (
+        <Button label="Claim" onPress={() => claim.mutate()} busy={claim.isPending} disabled={(step === 'phone' && phone.replace(/\D/g, '').length < 7) || (step === 'email' && !customer && !email.includes('@')) || (needsNetwork && !network)} />
+      ) : null}
+    </Page>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: { borderRadius: 24, padding: 20, gap: 12 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+});

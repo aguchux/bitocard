@@ -1,14 +1,19 @@
-import { router } from 'expo-router';
+import { type Href, router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 
 import { Button, Field, Notice, Page, T } from '@/components/ui';
 import { useAccount } from '@/lib/account';
 import { api, ApiError } from '@/lib/api';
+import { safeNext } from '@/lib/links';
 import type { SessionReply } from '@/lib/types';
 
-/** Sign in with the bitocard.com account's email and password; an unconfirmed email goes on to its code. */
+/**
+ * Sign in with the bitocard.com account's email and password; an unconfirmed email goes on to its code. `next` (an app
+ * path, such as a private gift's claim) is where a confirmed account goes back to; else Home.
+ */
 export default function SignIn() {
   const { signedIn } = useAccount();
+  const { next } = useLocalSearchParams<{ next?: string }>();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -20,7 +25,8 @@ export default function SignIn() {
     setBusy(true);
     try {
       const customer = await signedIn(await api<SessionReply>('/v1/store/account/signin', { body: { email: email.trim(), password } }));
-      router.replace(customer.email_verified ? '/' : '/verify');
+      // An app path checked by `safeNext`; typed routes cannot know it ahead.
+      router.replace(customer.email_verified ? (safeNext(next) as Href) : '/verify');
     } catch (failure) {
       setError(failure instanceof ApiError ? failure.message : 'Something went wrong. Try again.');
     } finally {

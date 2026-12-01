@@ -143,6 +143,21 @@
               "scheme": "https",
               "host": "bitocard.com",
               "pathPrefix": "/r/"
+            },
+            {
+              "scheme": "https",
+              "host": "bitocard.com",
+              "path": "/account/gifts"
+            },
+            {
+              "scheme": "https",
+              "host": "bitocard.com",
+              "pathPrefix": "/account/gifts/"
+            },
+            {
+              "scheme": "https",
+              "host": "bitocard.com",
+              "pathPrefix": "/g/"
             }
           ],
           "category": [
