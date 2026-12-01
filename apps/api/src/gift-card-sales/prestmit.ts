@@ -65,6 +65,10 @@ export type PrestmitBuyableCard = {
   country: string | null;
   /** The region as Prestmit wrote it (its code, else its name), so a sync can say what it could not read. */
   regionLabel: string;
+  /** Where the country came from: its region, else the title ("Amazon US"), else its currency (USD is US). */
+  countryFrom: 'region' | 'title' | 'currency' | null;
+  /** The card's own field names, so a sync can say what Prestmit sent when a region is missing. */
+  fields: string[];
   category: string;
   imageUrl: string | null;
   preOrder: boolean;
@@ -139,6 +143,29 @@ export const prestmitCountry = (value: unknown) => {
   // A region may come as its 2-letter code already.
   return countries[text] ?? alpha3[text] ?? (/^[A-Z]{2}$/.test(text) && text !== 'UK' ? text : null) ?? countryByName(text);
 };
+
+/** The country of a currency used by one country only; others (EUR and the like) give none. */
+const currencyCountries: Record<string, string> = {
+  USD: 'US', GBP: 'GB', CAD: 'CA', AUD: 'AU', NZD: 'NZ', CHF: 'CH', JPY: 'JP', AED: 'AE', ZAR: 'ZA', NGN: 'NG', GHS: 'GH', KES: 'KE', SGD: 'SG',
+  MXN: 'MX', SEK: 'SE', NOK: 'NO', DKK: 'DK', PLN: 'PL', BRL: 'BR', HKD: 'HK', INR: 'IN', TRY: 'TR', SAR: 'SA', KRW: 'KR', CNY: 'CN', MYR: 'MY',
+  PHP: 'PH', IDR: 'ID', THB: 'TH', EGP: 'EG', QAR: 'QA', KWD: 'KW', ILS: 'IL', CZK: 'CZ', HUF: 'HU', RON: 'RO', ARS: 'AR', COP: 'CO', CLP: 'CL',
+};
+
+/** Country names and codes a card's title may carry ("Amazon US", "iTunes United Kingdom"), longest first. */
+const titleWords = Object.keys(countries).sort((a, b) => b.length - a.length);
+
+/**
+ * A buyable card's country: its region when Prestmit gives one we can read (its live catalogue gives none, 1 December
+ * 2026), else a country its title names, else its currency's one country; else worldwide (EUR cards and the like).
+ */
+function countryOf(region: string | null, title: string, currency: string): { country: string; countryFrom: PrestmitBuyableCard['countryFrom'] } {
+  if (region) return { country: region, countryFrom: 'region' };
+  const upper = ` ${title.toUpperCase().replace(/[^A-Z]+/g, ' ')} `;
+  const word = titleWords.find(name => upper.includes(` ${name} `));
+  if (word) return { country: countries[word], countryFrom: 'title' };
+  if (currencyCountries[currency]) return { country: currencyCountries[currency], countryFrom: 'currency' };
+  return { country: 'WW', countryFrom: 'currency' };
+}
 
 /** A sell card's country: as above, but a worldwide one stays null (sell offers without a country take every country). */
 const sellCountry = (value: unknown) => {
@@ -342,7 +369,8 @@ export class Prestmit {
       minPrice: min,
       maxPrice: max,
       currency,
-      country: prestmitCountry(region?.code) ?? prestmitCountry(region?.name) ?? prestmitCountry(region?.iso) ?? prestmitCountry(region?.slug),
+      ...countryOf(prestmitCountry(region?.code) ?? prestmitCountry(region?.name) ?? prestmitCountry(region?.iso) ?? prestmitCountry(region?.slug), String(card.title ?? ''), currency),
+      fields: Object.keys(card).sort(),
       regionLabel: String(region?.code ?? region?.name ?? (regions.length ? JSON.stringify(regions[0]).slice(0, 40) : '')).trim(),
       category: String(list(card.categories).map(record)[0]?.name ?? '').trim(),
       imageUrl: typeof card.imageUrl === 'string' && card.imageUrl.startsWith('https://') ? card.imageUrl : null,

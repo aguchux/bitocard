@@ -16,6 +16,8 @@ const defaultPaceMs = 1000;
 const defaultPagesPerChunk = 4;
 /** Pages between catalogue pages, inside Prestmit's 100 requests a minute. */
 const defaultPageGapMs = 600;
+/** Quotes refused in a row, with none priced, before a chunk stops and says why. */
+const minRefusalsToStop = 5;
 
 export type PrestmitAdapterOptions = { apiKey?: string; apiSecret?: string; accountPin?: string; baseUrl: string; paceMs?: number; rateLimitWaitMs?: number; pagesPerChunk?: number; pageGapMs?: number };
 
@@ -93,18 +95,32 @@ export class PrestmitAdapter implements SupplierAdapter {
     const pace = usable.length > paceAbove ? (this.options.paceMs ?? defaultPaceMs) : 0;
     const items: CatalogueItem[] = [];
     let unpriced = 0;
+    const refusals = new Map<string, number>();
+    let firstRefusal: ProviderError | null = null;
     for (const card of usable) {
       if (pace && items.length + unpriced > 0) await new Promise(resolve => setTimeout(resolve, pace));
       const item = await this.price(card).catch(error => {
-        // One card Prestmit cannot price is left out, never the whole chunk.
+        // One card Prestmit cannot price is left out, never the whole chunk; why is counted, so the summary says.
         if (error instanceof ProviderError && !error.definite) throw error;
+        const reason = (error as Error).message.replace(/^prestmit:\s*/, '').slice(0, 120);
+        refusals.set(reason, (refusals.get(reason) ?? 0) + 1);
+        if (!firstRefusal && error instanceof ProviderError) firstRefusal = error;
         return null;
       });
       if (item) items.push(item);
       else unpriced += 1;
+      // Every quote so far refused (wrong signature, a closed account…): stop with Prestmit's own words, not 186 silent pages.
+      if (!items.length && firstRefusal && [...refusals.values()].reduce((sum, count) => sum + count, 0) >= minRefusalsToStop) {
+        throw new ProviderError(this.code, `every price quote was refused: ${(firstRefusal as ProviderError).message}`, true);
+      }
     }
     const stats: Record<string, number> = { listed: cards.length, priced: items.length, pre_order: cards.filter(card => card.preOrder).length, unpriced };
+    for (const [reason, count] of refusals) stats[`refused:${reason}`] = count;
     for (const card of cards) if (!card.country) stats[`region:${card.regionLabel || '(none)'}`] = (stats[`region:${card.regionLabel || '(none)'}`] ?? 0) + 1;
+    for (const card of cards) if (card.countryFrom && card.countryFrom !== 'region') stats[`country_from:${card.countryFrom}`] = (stats[`country_from:${card.countryFrom}`] ?? 0) + 1;
+    // What Prestmit sends on a card without a region (once), in case its region is under another name.
+    const bare = cards.find(card => card.countryFrom !== 'region');
+    if (bare) stats[`fields:${bare.fields.join(',').slice(0, 200)}`] = 1;
     return { items: gather(items), next, pages, pagesTotal, stats };
   }
 
@@ -112,9 +128,15 @@ export class PrestmitAdapter implements SupplierAdapter {
     const regions = Object.keys(stats).filter(key => key.startsWith('region:'));
     const unread = regions.reduce((sum, key) => sum + stats[key], 0);
     const labels = regions.map(key => key.slice('region:'.length)).slice(0, 8);
+    const refused = Object.keys(stats).filter(key => key.startsWith('refused:')).sort((a, b) => stats[b] - stats[a]).slice(0, 3);
+    const fromTitle = stats['country_from:title'] ?? 0;
+    const fromCurrency = stats['country_from:currency'] ?? 0;
+    const fields = Object.keys(stats).find(key => key.startsWith('fields:'))?.slice('fields:'.length);
+    const guessed = fromTitle + fromCurrency ? ` No region given for ${fromTitle + fromCurrency}: country read from the title (${fromTitle}) or the currency (${fromCurrency})${fields ? `; fields sent: ${fields}` : ''}.` : '';
+    const why = refused.map(key => `${key.slice('refused:'.length)} (${stats[key]})`).join('; ');
     return (
       `Prestmit lists ${stats.listed ?? 0} gift cards: ${stats.priced ?? 0} priced (${stats.pre_order ?? 0} on pre-order), ` +
-      `${unread} without a region we can read${unread ? ` (regions given: ${labels.join(', ')})` : ''}, ${stats.unpriced ?? 0} it could not price.`
+      `${unread} without a region we can read${unread ? ` (regions given: ${labels.join(', ')})` : ''}, ${stats.unpriced ?? 0} it could not price${why ? ` (Prestmit said: ${why})` : ''}.${guessed}`
     );
   }
 

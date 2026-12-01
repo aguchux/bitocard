@@ -116,7 +116,7 @@ describe('Prestmit as a gift card supplier', () => {
     assert.deepEqual([range.supplierProducts[0].meta.min_value, range.supplierProducts[0].meta.max_value], ['500', '10000']);
     assert.equal(await prisma.product.count({ where: { key: { contains: 'mystery' } } }), 1, 'pre-order cards are sold: an order waits for the code');
     assert.equal(await prisma.product.count({ where: { key: { contains: 'out-of-stock' } } }), 0, 'out-of-stock cards are left out');
-    assert.equal(await prisma.product.count({ where: { key: { contains: 'nowhere' } } }), 0, 'cards without a region are left out');
+    assert.equal(await prisma.product.count({ where: { key: 'gift_cards:US:nowhere:usd-card' } }), 1, 'a card without a region takes its currency’s country');
     // Every call is signed with the key and API-Hash.
     assert.ok(fake.calls.every(call => call.headers['api-key'] === 'pk_live' && /^[0-9a-f]{64}$/.test(call.headers['api-hash'])));
   });
@@ -247,7 +247,8 @@ describe('Prestmit synced a chunk at a time', () => {
       const first = await adapter.catalogueChunk(scope, 1);
       assert.deepEqual([first.next, first.pages, first.pagesTotal, first.items.length], [2, 1, 2, 3]);
       const second = await adapter.catalogueChunk(scope, 2);
-      assert.deepEqual([second.next, second.items.length, second.stats.listed, second.stats.unpriced, second.stats['region:(none)']], [null, 1, 3, 1, 1]);
+      assert.deepEqual([second.next, second.items.length, second.stats.listed, second.stats.unpriced, second.stats['country_from:currency']], [null, 2, 3, 1, 1]);
+      assert.match(adapter.describeSync(second.stats), /No region given for 1: country read from the title \(0\) or the currency \(1\); fields sent: categories,currency,maxPrice/);
       assert.match(adapter.describeSync({ listed: 6, priced: 4, pre_order: 1, unpriced: 1, 'region:(none)': 1 }), /lists 6 gift cards: 4 priced \(1 on pre-order\), 1 without a region we can read \(regions given: \(none\)\), 1 it could not price/);
     } finally {
       await paged.close();
@@ -269,7 +270,7 @@ describe('Prestmit synced a chunk at a time', () => {
     const result = await job();
     const run = await prisma.supplierSyncRun.findUniqueOrThrow({ where: { id: held.id } });
     assert.equal(run.status, 'done', JSON.stringify(result));
-    assert.ok(run.offersSaved >= 4 && run.pagesDone === 1 && run.pagesTotal === 1);
+    assert.ok(run.offersSaved >= 5 && run.pagesDone === 1 && run.pagesTotal === 1);
     assert.equal((await prisma.supplierProduct.findUniqueOrThrow({ where: { id: stale.id } })).available, false, 'not listed any more: withdrawn');
     const amazonProduct = await prisma.product.findUniqueOrThrow({ where: { key: amazon } });
     assert.deepEqual(amazonProduct.fixedValues.map(Number), [2500, 5000], 'values read again from the available offers');
@@ -293,6 +294,15 @@ describe('Prestmit’s regions', () => {
     try {
       const page = await new Prestmit({ apiKey: 'k', apiSecret: 's', baseUrl: paged.url }).buyablePage(1);
       assert.deepEqual(page.cards.map(card => card.country), ['CA', 'FR', 'AU', 'WW']);
+      const bare = [
+        { sku: 5, title: 'Amazon UK', minPrice: 10, maxPrice: 10, currency: { code: 'GBP' } },
+        { sku: 6, title: 'Steam Wallet', minPrice: 10, maxPrice: 10, currency: { code: 'CAD' } },
+        { sku: 7, title: 'Zalando', minPrice: 10, maxPrice: 10, currency: { code: 'EUR' } },
+        { sku: 8, title: 'iTunes United States', minPrice: 10, maxPrice: 10, currency: { code: 'EUR' } },
+      ];
+      shapes.splice(0, shapes.length, ...bare);
+      const guessed = await new Prestmit({ apiKey: 'k', apiSecret: 's', baseUrl: paged.url }).buyablePage(1);
+      assert.deepEqual(guessed.cards.map(card => [card.country, card.countryFrom]), [['GB', 'title'], ['CA', 'currency'], ['WW', 'currency'], ['US', 'title']]);
     } finally {
       await paged.close();
     }
