@@ -1,5 +1,5 @@
 // Prestmit as a gift card supplier (the buy side of its partner API): its buyable cards synced (fixed cards gathered
-// on one product, any-amount cards with their limits, pre-order and region-less cards left out), priced from what it
+// on one product, any-amount cards with their limits, pre-order cards sold, region-less cards left out), priced from what it
 // charges BitoCard's Naira wallet, bought under our reference with the codes delivered, pending trades checked in its
 // buy history and never bought twice, clear refusals failing the order, and its buy notifications stored as supplier
 // notifications. The supplier is never named to resellers.
@@ -114,7 +114,7 @@ describe('Prestmit as a gift card supplier', () => {
     const range = await prisma.product.findUniqueOrThrow({ where: { key: steam }, include: { supplierProducts: true } });
     assert.deepEqual([range.denominationType, Number(range.minValueMinor), Number(range.maxValueMinor)], ['range', 500, 10_000]);
     assert.deepEqual([range.supplierProducts[0].meta.min_value, range.supplierProducts[0].meta.max_value], ['500', '10000']);
-    assert.equal(await prisma.product.count({ where: { key: { contains: 'mystery' } } }), 0, 'pre-order cards are left out');
+    assert.equal(await prisma.product.count({ where: { key: { contains: 'mystery' } } }), 1, 'pre-order cards are sold: an order waits for the code');
     assert.equal(await prisma.product.count({ where: { key: { contains: 'out-of-stock' } } }), 0, 'out-of-stock cards are left out');
     assert.equal(await prisma.product.count({ where: { key: { contains: 'nowhere' } } }), 0, 'cards without a region are left out');
     // Every call is signed with the key and API-Hash.

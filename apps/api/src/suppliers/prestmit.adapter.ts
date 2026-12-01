@@ -77,7 +77,8 @@ export class PrestmitAdapter implements SupplierAdapter {
 
   private async fetchCatalogue(): Promise<CatalogueItem[]> {
     const cards = await this.client.buyableCards();
-    const usable = cards.filter(card => card.country && !card.preOrder);
+    // Pre-order cards are sold too (the owner's decision, 1 December 2026): an order waits until Prestmit releases the code.
+    const usable = cards.filter(card => card.country);
     const pace = usable.length > paceAbove ? (this.options.paceMs ?? defaultPaceMs) : 0;
     const items: CatalogueItem[] = [];
     let unpriced = 0;
@@ -95,7 +96,7 @@ export class PrestmitAdapter implements SupplierAdapter {
     const unread = cards.filter(card => !card.country);
     const labels = [...new Set(unread.map(card => card.regionLabel || '(none)'))].slice(0, 8);
     this.report =
-      `Prestmit lists ${cards.length} gift cards: ${items.length} priced, ${preOrder} on pre-order (left out), ` +
+      `Prestmit lists ${cards.length} gift cards: ${items.length} priced (${preOrder} of them on pre-order), ` +
       `${unread.length} without a region we can read${unread.length ? ` (regions given: ${labels.join(', ')})` : ''}, ${unpriced} it could not price.`;
     return gather(items);
   }
@@ -128,7 +129,7 @@ export class PrestmitAdapter implements SupplierAdapter {
       costCurrency: 'NGN',
       costRatio: new Decimal(cost.naira).div(least).toDecimalPlaces(10, Decimal.ROUND_UP).toString(),
       costFee: 0n,
-      meta: { sku: card.sku, whole_units: true, ...(fixed ? { face_value: face.toString() } : { min_value: face.toString(), max_value: (BigInt(most) * 100n).toString() }) },
+      meta: { sku: card.sku, whole_units: true, ...(card.preOrder ? { pre_order: true } : {}), ...(fixed ? { face_value: face.toString() } : { min_value: face.toString(), max_value: (BigInt(most) * 100n).toString() }) },
     };
   }
 
