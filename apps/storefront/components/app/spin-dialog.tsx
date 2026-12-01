@@ -8,14 +8,14 @@ import { appUrl } from "@bitocard/ui/site";
 import { SpinWheel } from "@/components/app/spin-wheel";
 import styles from "@/components/app/spin/spin.module.css";
 import { useSpinSound } from "@/components/app/spin/use-spin-sound";
-import { usd } from "@/lib/spin";
+import { prize } from "@/lib/spin";
 
 /** What the card on Home says: what is won so far and today's spins, never a total. */
 export function spinNote(rewards: StoreSpinRewards) {
   const allowance = rewards.allowance;
-  if (!allowance) return "Spin the wheel and win dollar rewards to spend in the store.";
-  const won = `${usd(allowance.won_usd)} won`;
-  if (allowance.finished) return Number(rewards.rewards.usd) > 0 ? `${usd(rewards.rewards.usd)} of rewards to move to your wallet` : won;
+  if (!allowance) return "Spin the wheel and win rewards to spend in the store.";
+  const won = `${prize(allowance.won, allowance.currency)} won`;
+  if (allowance.finished) return rewards.rewards.balances.length ? `${rewards.rewards.balances.map(item => prize(item.amount, item.currency)).join(" + ")} of rewards to move to your wallet` : won;
   return allowance.today_left > 0 && rewards.enabled ? `${won} · ${allowance.today_left} ${allowance.today_left === 1 ? "spin" : "spins"} left today` : `${won} · come back tomorrow`;
 }
 
@@ -87,7 +87,7 @@ export function SpinDialog({ rewards, open: openOnArrival = false }: { rewards: 
                     Spin and win{test ? <span className="sr-only"> (test)</span> : null}
                   </h2>
                   <p className="truncate text-[11px] font-semibold tracking-[0.2em] text-white/55 uppercase">
-                    US dollar rewards · {rewards.daily_limit === 1 ? "one spin" : `${rewards.daily_limit} spins`} a day
+                    {rewards.currency} rewards · {rewards.daily_limit === 1 ? "one spin" : `${rewards.daily_limit} spins`} a day
                   </p>
                 </div>
                 {test ? <span className="shrink-0 rounded-full bg-amber-300/15 px-2.5 py-1 text-xs font-bold text-amber-200 ring-1 ring-amber-300/40" aria-hidden="true">Test</span> : null}

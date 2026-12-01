@@ -1,4 +1,5 @@
-import type { StoreSpinAllowance, StoreSpinRewards } from "@bitocard/api-client/storefront";
+import { currencySymbol, type StoreSpinAllowance, type StoreSpinRewards } from "@bitocard/api-client/storefront";
+import { money } from "@/lib/money";
 
 /**
  * The wheel's geometry, shared by the wheel and its tests. Segments run clockwise from the top: segment `i` covers
@@ -36,19 +37,19 @@ export function landingAngle({ current, segment, count, turns, offset = 0 }: { c
   return current + Math.max(1, Math.floor(turns)) * 360 + extra;
 }
 
-/** "$0.05" from "0.05"; the API's dollar strings keep two places. */
-export const usd = (value: string) => `$${Number(value).toFixed(2)}`;
+/** A prize in its market's currency, from minor units: "₦50", "GH₵2.50" (whole amounts without ".00"). */
+export const prize = (amount: number, currency: string) => money(amount, currency);
 
 /** A wedge's colour: the wheel's top prize is gold, the rest alternate navy and pink. */
 export type SegmentTone = "navy" | "pink" | "gold";
 
-export function segmentTones(segments: Array<{ usd: string }>): SegmentTone[] {
-  const top = Math.max(...segments.map(segment => Number(segment.usd)));
-  return segments.map((segment, i) => (segments.length > 2 && Number(segment.usd) === top ? "gold" : i % 2 ? "pink" : "navy"));
+export function segmentTones(segments: Array<{ amount: number }>): SegmentTone[] {
+  const top = Math.max(...segments.map(segment => segment.amount));
+  return segments.map((segment, i) => (segments.length > 2 && segment.amount === top ? "gold" : i % 2 ? "pink" : "navy"));
 }
 
-/** The dollar token on the wheel's chips, the wins and the rewards: Spin and win pays in US dollars. */
-export const dollar = { colour: "#16a34a", glyph: "$" } as const;
+/** The money token on the wheel's chips, the wins and the rewards: Spin and win pays in the market's own currency. */
+export const token = (currency: string) => ({ colour: "#16a34a", glyph: currencySymbol(currency) });
 
 /** Today's spins as lights: one per spin a day, lit for each still to spin (all lit before the first spin). */
 export function todayLights(allowance: StoreSpinAllowance | null, dailyLimit: number) {
@@ -84,4 +85,4 @@ export const spinBlocks: Record<string, { title: string; text: string; link?: { 
  * their wallet.
  */
 export const showSpin = (rewards: StoreSpinRewards | null): rewards is StoreSpinRewards =>
-  Boolean(rewards && (rewards.enabled || (rewards.allowance && !rewards.allowance.finished) || Number(rewards.rewards?.usd ?? 0) > 0));
+  Boolean(rewards && (rewards.enabled || (rewards.allowance && !rewards.allowance.finished) || (rewards.rewards?.balances?.length ?? 0) > 0));

@@ -1,7 +1,7 @@
 import type { Ref } from "react";
 import type { StoreSpinSegment } from "@bitocard/api-client/storefront";
 import { colors } from "@bitocard/ui/tokens";
-import { dollar, segmentTones, type SegmentTone, usd } from "@/lib/spin";
+import { prize, segmentTones, type SegmentTone, token } from "@/lib/spin";
 import styles from "./spin.module.css";
 
 /** The disc is drawn in 400 units; the fixed rim around it in 440 (the disc sits 20 units inside the rim's edge). */
@@ -79,11 +79,11 @@ export function WheelDisc({ segments, won }: { segments: StoreSpinSegment[]; won
                 strokeWidth={3}
                 paintOrder="stroke"
               >
-                {usd(segment.usd)}
+                {prize(segment.amount, segment.currency)}
               </text>
-              <rect x={centre - 24} y={centre - radius * 0.53 - 10} width={48} height={20} rx={10} fill={dollar.colour} stroke="white" strokeOpacity={0.55} />
+              <rect x={centre - 24} y={centre - radius * 0.53 - 10} width={48} height={20} rx={10} fill={token(segment.currency).colour} stroke="white" strokeOpacity={0.55} />
               <text x={centre} y={centre - radius * 0.53} textAnchor="middle" dominantBaseline="middle" fill="white" fontSize={10.5} fontWeight={800} className="font-display">
-                USD
+                {segment.currency}
               </text>
             </g>
           </g>

@@ -21,7 +21,7 @@ const wallet = {
     { currency: 'GHS', primary: false, balance: 0, removable: true },
   ],
 };
-const spins = { object: 'spin_rewards', enabled: false, allowance: null, rewards: { usd: '0.35', exchange_currencies: ['NGN', 'USD'] } };
+const spins = { object: 'spin_rewards', enabled: false, allowance: null, rewards: { amount: 35000, currency: 'NGN', balances: [{ currency: 'NGN', amount: 35000 }], usd: '0.23', exchange_currencies: ['NGN', 'USD'] } };
 
 beforeEach(() => {
   jest.clearAllMocks();

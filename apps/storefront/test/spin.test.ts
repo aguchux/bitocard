@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { StoreSpinAllowance, StoreSpinRewards } from "@bitocard/api-client/storefront";
 import { setRequest } from "./request";
 import { spinNote } from "@/components/app/spin-dialog";
-import { dollar, landingAngle, restingAngle, segmentAt, segmentTones, segmentWidth, showSpin, spinBlocks, todayLights, usd, winsPage, winsPerPage } from "@/lib/spin";
+import { landingAngle, prize, restingAngle, segmentAt, segmentTones, segmentWidth, showSpin, spinBlocks, todayLights, token, winsPage, winsPerPage } from "@/lib/spin";
 
 const redirect = vi.fn((url: string) => {
   throw new Error(`redirect:${url}`);
@@ -15,8 +15,8 @@ type Call = [string, RequestInit & { headers: Record<string, string> }];
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const calls = (fetch: ReturnType<typeof vi.fn>) => fetch.mock.calls as unknown as Call[];
 
-const allowance: StoreSpinAllowance = { won_usd: "0.35", spins_used: 8, today_left: 2, daily_limit: 2, next_spin_at: null, finished: false };
-const spin = { object: "spin", id: "spn_1", number: 9, segment: 4, usd: "0.05", allowance: { ...allowance, won_usd: "0.40", spins_used: 9, today_left: 1 } };
+const allowance: StoreSpinAllowance = { won: 35_000, currency: "NGN", won_usd: "0.23", spins_used: 8, today_left: 2, daily_limit: 2, next_spin_at: null, finished: false };
+const spin = { object: "spin", id: "spn_1", number: 9, segment: 4, amount: 5_000, currency: "NGN", usd: "0.03", allowance: { ...allowance, won: 40_000, spins_used: 9, today_left: 1 } };
 const nonce = "0d1c2b3a-4f5e-4d6c-8b7a-9f8e7d6c5b4a";
 
 beforeEach(() => {
@@ -81,7 +81,7 @@ describe("spinning", () => {
 });
 
 describe("exchanging rewards", () => {
-  const preview = { object: "spin_exchange_preview", usd: "0.37", currency: "NGN", amount: 55_500, rate: "1500" };
+  const preview = { object: "spin_exchange_preview", usd: "0.37", currency: "NGN", amount: 55_500, rate: "1", from: [{ currency: "NGN", amount: 55_500 }] };
 
   test("a preview asks for the quote only; exchanging sends the amount shown and the button's nonce", async () => {
     const fetch = vi.fn(async (_url: string, init: RequestInit) => reply(JSON.parse(String(init.body)).preview ? preview : { object: "spin_exchange", id: "x", usd: "0.37", currency: "NGN", amount: 55_500, rate: "1500", created_at: "" }));
@@ -138,21 +138,23 @@ describe("the wheel's geometry", () => {
     expect(landingAngle({ current: -90, segment: 2, count: 12, turns: 6 })).toBeGreaterThan(-90 + 6 * 360);
   });
 
-  test("money", () => {
-    expect(usd("0.05")).toBe("$0.05");
-    expect(usd("1")).toBe("$1.00");
+  test("money: prizes in the market's own currency", () => {
+    expect(prize(5_000, "NGN")).toBe("₦50");
+    expect(prize(250, "GHS")).toBe("GH₵2.50");
+    expect(prize(500, "UGX")).toBe("USh 500");
   });
 });
 
 describe("the wheel's look", () => {
   test("the top prize is gold, the other wedges alternate navy and pink", () => {
-    const values = ["0.01", "0.02", "0.10", "0.03", "0.01", "0.04"].map(usd => ({ usd }));
+    const values = [1000, 2000, 10000, 3000, 1000, 4000].map(amount => ({ amount }));
     expect(segmentTones(values)).toEqual(["navy", "pink", "gold", "pink", "navy", "pink"]);
-    expect(segmentTones([{ usd: "0.01" }, { usd: "0.01" }])).toEqual(["navy", "pink"]);
+    expect(segmentTones([{ amount: 1000 }, { amount: 1000 }])).toEqual(["navy", "pink"]);
   });
 
-  test("wins are dollars: one dollar token, no coins", () => {
-    expect(dollar).toEqual({ colour: expect.stringMatching(/^#[0-9a-f]{6}$/), glyph: "$" });
+  test("the token shows the market currency's sign", () => {
+    expect(token("NGN")).toEqual({ colour: expect.stringMatching(/^#[0-9a-f]{6}$/), glyph: "₦" });
+    expect(token("USD").glyph).toBe("$");
   });
 
   test("today's lights: all lit before the first spin, the spins left today, none once finished", () => {
@@ -178,8 +180,9 @@ describe("the wheel's look", () => {
 });
 
 describe("where Spin and win shows", () => {
-  const none = { usd: "0.00", exchange_currencies: ["NGN", "USD"] };
-  const rewards = (patch: Partial<StoreSpinRewards>): StoreSpinRewards => ({ object: "spin_rewards", mode: "live", enabled: true, reason: null, segments: [], daily_limit: 2, allowance: null, recent: [], rewards: none, ...patch });
+  const none = { amount: 0, currency: "NGN", balances: [], usd: "0.00", exchange_currencies: ["NGN", "USD"] };
+  const held = (amount: number) => ({ ...none, amount, balances: [{ currency: "NGN", amount }] });
+  const rewards = (patch: Partial<StoreSpinRewards>): StoreSpinRewards => ({ object: "spin_rewards", mode: "live", enabled: true, reason: null, currency: "NGN", segments: [], daily_limit: 2, allowance: null, recent: [], rewards: none, ...patch });
 
   test("on Home while the customer can spin, has spins to come, or rewards to move to the wallet", () => {
     expect(showSpin(null)).toBe(false);
@@ -187,7 +190,7 @@ describe("where Spin and win shows", () => {
     expect(showSpin(rewards({ enabled: false, reason: "not_enabled" }))).toBe(false);
     expect(showSpin(rewards({ enabled: false, reason: "email_not_verified", allowance }))).toBe(true);
     expect(showSpin(rewards({ enabled: false, reason: "not_enabled", allowance: { ...allowance, finished: true } }))).toBe(false);
-    expect(showSpin(rewards({ enabled: false, reason: "not_enabled", allowance: { ...allowance, finished: true }, rewards: { ...none, usd: "0.12" } }))).toBe(true);
+    expect(showSpin(rewards({ enabled: false, reason: "not_enabled", allowance: { ...allowance, finished: true }, rewards: held(12_000) }))).toBe(true);
   });
 
   test("the card never names a total", () => {
@@ -195,15 +198,15 @@ describe("where Spin and win shows", () => {
       spinNote(rewards({})),
       spinNote(rewards({ allowance })),
       spinNote(rewards({ allowance: { ...allowance, today_left: 0 } })),
-      spinNote(rewards({ allowance: { ...allowance, finished: true }, rewards: { ...none, usd: "0.40" } })),
+      spinNote(rewards({ allowance: { ...allowance, finished: true }, rewards: held(40_000) })),
     ];
     expect(notes).toEqual([
-      "Spin the wheel and win dollar rewards to spend in the store.",
-      "$0.35 won · 2 spins left today",
-      "$0.35 won · come back tomorrow",
-      "$0.40 of rewards to move to your wallet",
+      "Spin the wheel and win rewards to spend in the store.",
+      "₦350 won · 2 spins left today",
+      "₦350 won · come back tomorrow",
+      "₦400 of rewards to move to your wallet",
     ]);
-    expect(notes.join(" ")).not.toMatch(/\$1\b|of \$|total/i);
+    expect(notes.join(" ")).not.toMatch(/total|\$/i);
   });
 
   test("every reason the API gives has words, and an unconfirmed email links to confirming it", () => {

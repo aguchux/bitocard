@@ -3,6 +3,8 @@
  * them), and how far to turn so the won segment stops under the pointer. Free of React Native, for `node --test`.
  */
 
+import { formatMoney } from './money.ts';
+
 const radians = (degrees: number) => ((degrees - 90) * Math.PI) / 180;
 
 /** The SVG path of segment `index` of `count`, a wedge of a circle of radius `r` centred at (r, r). */
@@ -30,8 +32,7 @@ export function landingRotation(current: number, index: number, count: number, t
   return current + turns * 360 + ((target - now + 360) % 360);
 }
 
-/** `"0.05"` as `5¢`, `"1.00"` as `$1`: how the wheel shows US dollar values. */
-export function spinValue(usd: string) {
-  const cents = Math.round(Number(usd) * 100);
-  return cents < 100 ? `${cents}¢` : `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`;
+/** A prize in its market's currency, from minor units: `5000 NGN` as `₦50`, `250 GHS` as `GH₵2.50`. */
+export function spinValue(amount: number, currency: string) {
+  return formatMoney(amount, currency, { cents: false });
 }

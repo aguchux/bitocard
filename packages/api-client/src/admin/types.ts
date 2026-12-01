@@ -509,6 +509,10 @@ export type Country = {
   sms_fallback_provider?: 'termii' | 'africas_talking' | null;
   /** Spin and win: spins per customer per day here (1 to 10). Missing on older API versions. */
   spin_daily_limit?: number;
+  /** Spin and win: the wheel's 10 slots in the market's currency (minor units); empty while not set (closed here). */
+  spin_slots?: number[];
+  /** Spin and win: what each customer can win in all here (minor units); null while not set (closed here). */
+  spin_total_minor?: number | null;
   /** Customer Catcher public page: signed-out spins enabled here, and its first-visit allowance. */
   public_spins_enabled?: boolean;
   public_spin_limit?: number;

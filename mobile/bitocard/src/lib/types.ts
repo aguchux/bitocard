@@ -358,7 +358,7 @@ export type SupportTicket = {
   messages?: { id: string; author: ChatMessage['author']; author_name: string | null; author_avatar_url: string | null; visibility: 'all'; body: string; created_at: string }[];
 };
 
-export type SpinAllowance = { won_usd: string; spins_used: number; today_left: number; daily_limit: number; next_spin_at: string | null; finished: boolean };
+export type SpinAllowance = { won: number; currency: string; won_usd: string; spins_used: number; today_left: number; daily_limit: number; next_spin_at: string | null; finished: boolean };
 
 /** `GET /v1/store/spins`: the wheel, whether the customer can spin (and why not), their allowance and latest wins. */
 export type SpinRewards = {
@@ -366,15 +366,18 @@ export type SpinRewards = {
   mode: 'live' | 'test';
   enabled: boolean;
   reason: 'not_enabled' | 'email_not_verified' | 'claimed_elsewhere' | null;
-  segments: { index: number; usd: string }[];
+  /** The market's currency: what the wheel pays in. */
+  currency: string;
+  /** The market's 10 slots (minor units); empty while admins have not set them. */
+  segments: { index: number; amount: number; currency: string; usd: string }[];
   daily_limit: number;
   allowance: SpinAllowance | null;
-  recent: { id: string; number: number; usd: string; segment: number; created_at: string }[];
-  rewards: { usd: string; exchange_currencies: string[] };
+  recent: { id: string; number: number; amount: number; currency: string; usd: string; segment: number; created_at: string }[];
+  rewards: { amount: number; currency: string; balances: { currency: string; amount: number }[]; usd: string; exchange_currencies: string[] };
 };
 
-export type Spin = { object: 'spin'; id: string; number: number; segment: number; usd: string; allowance: SpinAllowance };
-export type SpinExchangePreview = { object: 'spin_exchange_preview'; usd: string; currency: string; amount: number; rate: string };
+export type Spin = { object: 'spin'; id: string; number: number; segment: number; amount: number; currency: string; usd: string; allowance: SpinAllowance };
+export type SpinExchangePreview = { object: 'spin_exchange_preview'; usd: string; currency: string; amount: number; rate: string; from: { currency: string; amount: number }[] };
 export type SpinExchange = { object: 'spin_exchange'; id: string; usd: string; currency: string; amount: number; rate: string; created_at: string };
 
 export type StoreSearch = { object: 'store_search'; query: string; products: StoreProduct[] };

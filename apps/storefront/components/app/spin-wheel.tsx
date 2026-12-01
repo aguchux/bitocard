@@ -11,7 +11,7 @@ import styles from "@/components/app/spin/spin.module.css";
 import type { SpinSound } from "@/components/app/spin/use-spin-sound";
 import { Pointer, WheelDisc, WheelFrame } from "@/components/app/spin/wheel";
 import { spinPublicWheel, spinRewards, spinWheel } from "@/lib/spin-actions";
-import { landingAngle, restingAngle, segmentAt, spinBlocks, todayLights, usd } from "@/lib/spin";
+import { landingAngle, prize, restingAngle, segmentAt, spinBlocks, todayLights } from "@/lib/spin";
 
 /** Long, smooth slow-down after a fast start, as a casino wheel. */
 const easing = "cubic-bezier(0.12, 0.8, 0.12, 1)";
@@ -51,7 +51,7 @@ export function SpinWheel({ initial, onChange, sound, visitor = false }: { initi
   const [rewards, setRewards] = useState<StoreSpinRewardBalance>(initial.rewards);
   const [enabled, setEnabled] = useState(initial.enabled);
   const [blocked, setBlocked] = useState<string | null>(initial.enabled ? null : (initial.reason ?? "not_enabled"));
-  const [angle, setAngle] = useState(() => restingAngle(count || 12));
+  const [angle, setAngle] = useState(() => restingAngle(count || 10));
   const [duration, setDuration] = useState(0);
   const [phase, setPhase] = useState<"idle" | "pending" | "spinning">("idle");
   const [win, setWin] = useState<StoreSpin | null>(null);
@@ -81,8 +81,8 @@ export function SpinWheel({ initial, onChange, sound, visitor = false }: { initi
     window.cancelAnimationFrame(done.frame);
     const { spin } = done;
     setAllowance(spin.allowance);
-    if (visitor) setRewards(current => ({ ...current, usd: spin.allowance.won_usd }));
-    setRecent(list => [{ id: spin.id, number: spin.number, usd: spin.usd, segment: spin.segment, created_at: new Date().toISOString() }, ...list.filter(item => item.id !== spin.id)]);
+    if (visitor) setRewards(current => ({ ...current, amount: spin.allowance.won, currency: spin.allowance.currency, balances: [{ currency: spin.allowance.currency, amount: spin.allowance.won }] }));
+    setRecent(list => [{ id: spin.id, number: spin.number, amount: spin.amount, currency: spin.currency, usd: spin.usd, segment: spin.segment, created_at: new Date().toISOString() }, ...list.filter(item => item.id !== spin.id)]);
     setWin(spin);
     setPhase("idle");
     sound?.win();
@@ -230,7 +230,7 @@ export function SpinWheel({ initial, onChange, sound, visitor = false }: { initi
         <dl className="mx-auto mt-5 grid max-w-[500px] grid-cols-2 gap-3">
           <div className={`${styles.panel} p-4`}>
             <dt className="text-[11px] font-semibold tracking-[0.16em] text-white/55 uppercase">Won so far</dt>
-            <dd className={`mt-1 font-display text-2xl font-black tabular-nums ${styles.goldText}`}>{usd(allowance?.won_usd ?? "0.00")}</dd>
+            <dd className={`mt-1 font-display text-2xl font-black tabular-nums ${styles.goldText}`}>{prize(allowance?.won ?? 0, allowance?.currency ?? initial.currency)}</dd>
           </div>
           <div className={`${styles.panel} p-4`}>
             <dt className="text-[11px] font-semibold tracking-[0.16em] text-white/55 uppercase">Spins today</dt>
@@ -270,8 +270,8 @@ export function SpinWheel({ initial, onChange, sound, visitor = false }: { initi
         {visitor ? (
           <section className={`${styles.goldPanel} p-5 sm:p-6`} aria-labelledby="visitor-rewards">
             <h2 id="visitor-rewards" className="text-lg font-bold">Your saved wins</h2>
-            <p className={`mt-2 font-display text-4xl font-black tabular-nums ${styles.goldText}`}>{usd(rewards.usd)}</p>
-            <p className="mt-2 text-sm text-white/70">Create your free account to add the total to your local or US dollar wallet. This browser keeps the claim for 30 days.</p>
+            <p className={`mt-2 font-display text-4xl font-black tabular-nums ${styles.goldText}`}>{prize(rewards.amount, rewards.currency)}</p>
+            <p className="mt-2 text-sm text-white/70">Create your free account to add the total to your wallet. This browser keeps the claim for 30 days.</p>
             <div className="mt-5 flex flex-wrap gap-3">
               <Link href="/signup?next=%2Fspin" className="inline-flex min-h-12 items-center justify-center rounded-xl bg-brand-500 px-5 font-bold text-white hover:bg-brand-600">
                 {allowance?.finished ? "Sign up to spin more" : "Claim my wins"}

@@ -3,7 +3,7 @@
 import { type CSSProperties, useEffect, useState } from "react";
 import type { StoreSpin } from "@bitocard/api-client/storefront";
 import { colors } from "@bitocard/ui/tokens";
-import { usd } from "@/lib/spin";
+import { prize } from "@/lib/spin";
 import { DollarToken } from "./coin-token";
 import styles from "./spin.module.css";
 
@@ -80,24 +80,24 @@ function useCountUp(target: number, ms = 900) {
 }
 
 /**
- * The prize plaque once the wheel has stopped: the dollar value counting up and the coin won. Screen readers get the
+ * The prize plaque once the wheel has stopped: the amount counting up and the coin won. Screen readers get the
  * sentence once (the counting figures are hidden from them).
  */
 export function WinPlaque({ win }: { win: StoreSpin }) {
-  const shown = useCountUp(Number(win.usd));
+  const shown = useCountUp(win.amount);
   return (
     <div className={styles.plaque}>
       <p className="sr-only">
-        You won {usd(win.usd)}
+        You won {prize(win.amount, win.currency)}
       </p>
       <span aria-hidden="true" className="text-[11px] font-bold tracking-[0.3em] text-gold-200 uppercase">
         You won
       </span>
       <span aria-hidden="true" className={`font-display text-5xl leading-tight font-black tabular-nums ${styles.goldText}`}>
-        {usd(String(shown))}
+        {prize(Math.round(shown), win.currency)}
       </span>
       <span aria-hidden="true" className="mt-0.5 inline-flex items-center gap-2 text-sm font-semibold text-white/85">
-        <DollarToken size="sm" />
+        <DollarToken size="sm" currency={win.currency} />
         In your spin rewards
       </span>
     </div>

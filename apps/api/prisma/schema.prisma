@@ -633,6 +633,11 @@ model Country {
   smsProvider        String?           @map("sms_provider")
   /// Spin and win: spins each customer may take per day (UTC) in this market, 1 to 10.
   spinDailyLimit     Int               @default(2) @map("spin_daily_limit")
+  /// Spin and win: the wheel's 10 slots, each a win in this market's currency (minor units), set by admins. Empty:
+  /// Spin and win is not available here, whatever the switch says.
+  spinSlots          Int[]             @default([]) @map("spin_slots")
+  /// Spin and win: what each customer can win in all here (minor units; again after each admin reset). Null: not available.
+  spinTotalMinor     Int?              @map("spin_total_minor")
   /// Customer Catcher: signed-out visitors may use the public Spin and win page in this market.
   publicSpinsEnabled Boolean           @default(false) @map("public_spins_enabled")
   /// Spins kept in a visitor claim before sign-up (1 to 10; six by default).
@@ -3074,9 +3079,14 @@ model SpinAllowance {
   emailKey   String     @map("email_key")
   /// Unused since wins are drawn spin by spin (28 November 2026): empty for new allowances, older ones keep theirs.
   schedule   Int[]
+  /// What can be won in all and what has been won, in `currency`'s minor units (US cents before wins went local).
   totalCents Int        @default(100) @map("total_cents")
   spinsUsed  Int        @default(0) @map("spins_used")
   wonCents   Int        @default(0) @map("won_cents")
+  /// The market's currency the allowance is counted in ('USD' for allowances from before wins went local).
+  currency   String     @default("USD") @db.VarChar(10)
+  /// The market the customer spins in (its slots and total); null for allowances from before.
+  country    String?    @db.Char(2)
   createdAt  DateTime   @default(now()) @map("created_at")
   updatedAt  DateTime   @updatedAt @map("updated_at")
   customer   Customer   @relation(fields: [customerId], references: [id], onDelete: Restrict)
@@ -3136,7 +3146,9 @@ model PublicSpinClaim {
   /// Presented outcomes, stored as objects with number, cents, asset, amount, segment and created_at.
   wins              Json                  @default("[]")
   spinsUsed         Int                   @default(0) @map("spins_used")
+  /// In `currency`'s minor units (the market's; US cents for claims from before wins went local).
   wonCents          Int                   @default(0) @map("won_cents")
+  currency          String                @default("USD") @db.VarChar(10)
   customerId        String?               @unique @map("customer_id") @db.Uuid
   claimCurrency     String?               @map("claim_currency") @db.VarChar(3)
   claimAmountMinor  BigInt?               @map("claim_amount_minor")

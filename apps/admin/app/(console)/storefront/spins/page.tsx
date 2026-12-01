@@ -4,11 +4,10 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { ArrowRightLeft, DollarSign, Gift, Users } from "lucide-react";
 import { CustomerProgress } from "@/components/spin-progress";
+import { SpinWheelSlots, wheelKey } from "@/components/spin-wheel-slots";
 import { Card, CardHeader, DataTable, errorMessage, FilterSelect, formatDateTime, formatMoney, Notice, PageHeader, Select, StatCard, Toggle, type Column } from "@bitocard/admin-ui";
 import { AdminShell, AppLink, can, useAdmin } from "@bitocard/admin-ui/shell";
 import { type Mode, type SpinReward, useCountriesQuery, useSetSwitchMutation, useSpinRewardsQuery, useSwitchesQuery, useUpdateCountryMutation } from "@bitocard/api-client/admin";
-
-const dollars = (value: string) => `$${Number(value).toFixed(2)}`;
 
 const columns: Array<Column<SpinReward>> = [
   {
@@ -23,13 +22,16 @@ const columns: Array<Column<SpinReward>> = [
   {
     key: "won",
     header: "Won",
-    cell: spin => <span className="font-semibold text-ink">{dollars(spin.usd)}</span>,
+    cell: spin => <span className="font-semibold text-ink">{formatMoney(spin.amount, spin.currency)}</span>,
   },
   { key: "number", header: "Spin", cell: spin => `#${spin.number}` },
   { key: "date", header: "Date", hideOnMobile: true, cell: spin => formatDateTime(spin.created_at) },
 ];
 
-/** Storefront > Spin and win: every customer's $1, won spin by spin in US dollars and moved into their store wallet. */
+/**
+ * Storefront > Spin and win: each market's wheel (10 slots in its own currency and what each customer can win in all;
+ * a market without them has no Spin and win), and what customers won spin by spin and moved into their store wallet.
+ */
 export default function SpinRewardsPage() {
   // useSearchParams needs a Suspense boundary (a customer's page links here with ?customer=<id>).
   return (
@@ -51,13 +53,13 @@ function SpinRewards() {
   const editable = can(admin, "operations");
   const switchValue = (country?: string) => switches.data?.data.find(row => row.key === "spin_rewards" && (country ? row.country_code === country : row.scope === "global"))?.enabled;
   const spinDefault = switches.data?.definitions.spin_rewards?.default ?? false;
-  const usdTotal = Number(spins.data?.totals.usd ?? 0);
+  const won = spins.data?.totals.won ?? [];
   const spinCount = spins.data?.totals.spins ?? 0;
   return (
     <AdminShell section="storefront" current="/storefront/spins" crumbs={[{ label: "Storefront", href: "/storefront" }, { label: "Spin and win" }]}>
       <PageHeader
         title="Spin and win"
-        description="Run Spin and win and Customer Catcher from one place: availability, visitor spins, registered daily limits, claims and promotion spend."
+        description="Run Spin and win and Customer Catcher from one place: each market's wheel in its own currency, availability, visitor spins, daily limits, claims and promotion spend."
       />
       <Card className="mt-6">
         <CardHeader title="Customer Catcher settings" description="The public /spin page is BitoCard-only. Each visitor gets a server-owned claim in an HttpOnly cookie; account eligibility is checked again before wallet credit." />
@@ -81,6 +83,7 @@ function SpinRewards() {
                   <Toggle label={`Promotion in ${country.name}`} checked={enabled} disabled={!editable} onChange={value => setSwitch({ key: "spin_rewards", country_code: country.code, enabled: value })} />
                   <Toggle label={`Public page in ${country.name}`} checked={country.public_spins_enabled ?? false} disabled={!editable} onChange={value => updateCountry({ code: country.code, public_spins_enabled: value })} />
                 </div>
+                <SpinWheelSlots key={wheelKey(country)} country={country} editable={editable} />
               </li>
             );
           })}
@@ -95,7 +98,13 @@ function SpinRewards() {
         ) : null}
       </div>
       <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard icon={<DollarSign />} label="Won" value={dollars(String(usdTotal))} loading={spins.isLoading} />
+        <StatCard
+          icon={<DollarSign />}
+          label="Won"
+          value={won.length ? won.map(item => formatMoney(item.amount, item.currency)).join(" · ") : "Nothing yet"}
+          footer={won.some(item => item.currency !== "USD") ? <span className="text-xs text-muted">About US${Number(spins.data?.totals.usd ?? 0).toFixed(2)} in all</span> : undefined}
+          loading={spins.isLoading}
+        />
         <StatCard icon={<Gift />} tone="blue" label="Spins" value={spinCount.toLocaleString("en-GB")} loading={spins.isLoading} />
         <StatCard icon={<Users />} tone="green" label="Customers started" value={(spins.data?.customers ?? 0).toLocaleString("en-GB")} loading={spins.isLoading} />
         {(spins.data?.exchanged ?? []).map(item => (
@@ -107,7 +116,7 @@ function SpinRewards() {
             value={formatMoney(item.amount, item.currency)}
             footer={
               <span className="text-xs text-muted">
-                {dollars(item.usd)} of rewards · {item.exchanges.toLocaleString("en-GB")} {item.exchanges === 1 ? "exchange" : "exchanges"}
+                {item.exchanges.toLocaleString("en-GB")} {item.exchanges === 1 ? "exchange" : "exchanges"}
               </span>
             }
           />

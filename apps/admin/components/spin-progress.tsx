@@ -2,17 +2,15 @@
 
 import { useState } from "react";
 import { RotateCcw } from "lucide-react";
-import { ActionDialog, Badge, Button, Card, CardHeader, DataTable, errorMessage, FilterSelect, type Column } from "@bitocard/admin-ui";
+import { ActionDialog, Badge, Button, Card, CardHeader, DataTable, errorMessage, FilterSelect, formatMoney, type Column } from "@bitocard/admin-ui";
 import { AppLink } from "@bitocard/admin-ui/shell";
 import { type Mode, type SpinAllowanceRow, useResetFinishedSpinsMutation, useResetSpinAllowanceMutation, useSpinAllowancesQuery } from "@bitocard/api-client/admin";
-
-const dollars = (value: string) => `$${Number(value).toFixed(2)}`;
 
 type Progress = "all" | "spinning" | "finished";
 
 /**
- * Customers' progress towards their $1: each spin wins at random until they reach it, then their spins stop until an
- * operations admin resets them (one, or everyone who has reached it), which lets them win another $1.
+ * Customers' progress towards their market's total: each spin wins at random until they reach it, then their spins
+ * stop until an operations admin resets them (one, or everyone who has reached it), which lets them win it again.
  */
 export function CustomerProgress({ mode, customer, editable }: { mode: Mode; customer?: string; editable: boolean }) {
   const [progress, setProgress] = useState<Progress>("all");
@@ -37,12 +35,12 @@ export function CustomerProgress({ mode, customer, editable }: { mode: Mode; cus
       header: "Won",
       cell: row => (
         <span className="font-semibold text-ink">
-          {dollars(row.won_usd)} <span className="font-normal text-muted">of {dollars(row.goal_usd)}</span>
+          {formatMoney(row.won, row.currency)} <span className="font-normal text-muted">of {formatMoney(row.goal, row.currency)}</span>
         </span>
       ),
     },
     { key: "spins", header: "Spins", hideOnMobile: true, cell: row => row.spins.toLocaleString("en-GB") },
-    { key: "state", header: "Status", cell: row => (row.finished ? <Badge tone="green">Won the $1</Badge> : <Badge tone="blue">Spinning</Badge>) },
+    { key: "state", header: "Status", cell: row => (row.finished ? <Badge tone="green">Won it all</Badge> : <Badge tone="blue">Spinning</Badge>) },
     {
       key: "reset",
       header: "",
@@ -58,7 +56,7 @@ export function CustomerProgress({ mode, customer, editable }: { mode: Mode; cus
     <Card className="mt-4">
       <CardHeader
         title="Customers"
-        description="Each spin wins at random until the customer reaches $1, however many spins it takes. Their spins then stop until you reset them, which lets them win another $1."
+        description="Each spin wins at random until the customer reaches their market's total, however many spins it takes. Their spins then stop until you reset them, which lets them win it again."
         actions={
           editable ? (
             <Button size="sm" variant="secondary" icon={<RotateCcw className="size-4" />} disabled={!finished} onClick={() => setResettingAll(true)}>
@@ -76,7 +74,7 @@ export function CustomerProgress({ mode, customer, editable }: { mode: Mode; cus
           options={[
             { value: "all", label: "Everyone" },
             { value: "spinning", label: "Still spinning" },
-            { value: "finished", label: "Won the $1" },
+            { value: "finished", label: "Won it all" },
           ]}
         />
       </div>
@@ -85,15 +83,15 @@ export function CustomerProgress({ mode, customer, editable }: { mode: Mode; cus
         open={resetting !== null}
         onClose={() => setResetting(null)}
         title="Reset this customer's Spin and win?"
-        description={resetting ? `${resetting.customer.email} has won ${dollars(resetting.won_usd)}. Their spins open again and they can win another $1, within the daily limit.` : null}
+        description={resetting ? `${resetting.customer.email} has won ${formatMoney(resetting.won, resetting.currency)}. Their spins open again and they can win their market's total again, within the daily limit.` : null}
         confirmLabel="Reset"
         onConfirm={reason => resetOne({ id: resetting!.id, reason }).unwrap()}
       />
       <ActionDialog
         open={resettingAll}
         onClose={() => setResettingAll(false)}
-        title={`Reset everyone who won their $1 (${mode})?`}
-        description={`${finished.toLocaleString("en-GB")} ${finished === 1 ? "customer" : "customers"} can spin again and win another $1 each. Customers still spinning are not changed.`}
+        title={`Reset everyone who won it all (${mode})?`}
+        description={`${finished.toLocaleString("en-GB")} ${finished === 1 ? "customer" : "customers"} can spin again and win their market's total again. Customers still spinning are not changed.`}
         confirmLabel="Reset everyone"
         onConfirm={reason => resetAll({ mode, reason }).unwrap()}
       />

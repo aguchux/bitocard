@@ -5,12 +5,12 @@ import { useState } from "react";
 import { ArrowRightLeft, Coins, Loader2 } from "lucide-react";
 import { formatFace, type StoreSpinExchangePreview, type StoreSpinRewardBalance } from "@bitocard/api-client/storefront";
 import { exchangeRewards, previewExchange } from "@/lib/spin-actions";
-import { usd } from "@/lib/spin";
+import { prize } from "@/lib/spin";
 import styles from "./spin.module.css";
 
 /**
  * The customer's rewards and the way to use them: never withdrawn or traded, they are exchanged into the store wallet
- * (their country's currency or US dollars) to buy from the store. The amount is quoted first; exchanging refuses a
+ * (their country's currency, or another wallet at BitoCard's rate) to buy from the store. The amount is quoted first; exchanging refuses a
  * lower amount than the one shown.
  */
 export function RewardsPanel({ rewards, onExchanged }: { rewards: StoreSpinRewardBalance; onExchanged: () => void }) {
@@ -18,7 +18,8 @@ export function RewardsPanel({ rewards, onExchanged }: { rewards: StoreSpinRewar
   const [quote, setQuote] = useState<StoreSpinExchangePreview | null>(null);
   const [state, setState] = useState<"idle" | "quoting" | "exchanging">("idle");
   const [message, setMessage] = useState<{ tone: "error" | "done"; text: string } | null>(null);
-  const has = Number(rewards.usd) > 0;
+  const held = rewards.balances ?? [];
+  const has = held.length > 0;
 
   async function quoteFor(code: string) {
     setMessage(null);
@@ -54,10 +55,10 @@ export function RewardsPanel({ rewards, onExchanged }: { rewards: StoreSpinRewar
           </h2>
           <p className="mt-1 text-sm text-white/65">Move them into your wallet and spend them in the store. Rewards cannot be withdrawn or sent anywhere else.</p>
         </div>
-        <span className={`shrink-0 font-display text-3xl font-black tabular-nums ${styles.goldText}`}>{usd(rewards.usd)}</span>
+        <span className={`shrink-0 font-display text-3xl font-black tabular-nums ${styles.goldText}`}>{held.length ? held.map(item => prize(item.amount, item.currency)).join(" + ") : prize(0, rewards.currency)}</span>
       </div>
 
-      {Number(rewards.usd) > 0 ? null : <p className="mt-4 text-sm text-white/65">What you win collects here.</p>}
+      {has ? null : <p className="mt-4 text-sm text-white/65">What you win collects here.</p>}
 
       {has ? (
         <div className="mt-5 space-y-3">
@@ -89,8 +90,8 @@ export function RewardsPanel({ rewards, onExchanged }: { rewards: StoreSpinRewar
                   <p className="font-display text-3xl font-black tabular-nums">{formatFace(quote.amount, quote.currency)}</p>
                 </div>
                 <p className="text-right text-xs text-slate-500">
-                  {usd(quote.usd)}
-                  {quote.currency === "USD" ? "" : ` at ${Number(quote.rate).toLocaleString("en-GB", { maximumFractionDigits: 2 })} ${quote.currency} to the dollar`}
+                  From {quote.from.map(item => prize(item.amount, item.currency)).join(" + ")}
+                  {quote.rate === "1" ? "" : " at BitoCard's wallet rate"}
                 </p>
               </div>
               <button

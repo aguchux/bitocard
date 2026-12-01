@@ -23,9 +23,8 @@ test('segment 0 is centred at the top', () => {
   assert.ok(right.x > 100 && Math.abs(right.y - 100) < 1e-9);
 });
 
-test('values', () => {
-  assert.equal(spinValue('0.05'), '5¢');
-  assert.equal(spinValue('0.10'), '10¢');
-  assert.equal(spinValue('1.00'), '$1');
-  assert.equal(spinValue('1.25'), '$1.25');
+test('values: prizes in the market currency, whole amounts without .00', () => {
+  assert.equal(spinValue(5000, 'NGN'), '₦50');
+  assert.equal(spinValue(250, 'GHS'), 'GH₵2.50');
+  assert.equal(spinValue(100, 'USD'), '$1');
 });

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { ChevronLeft, ChevronRight, History } from "lucide-react";
 import type { StoreSpinWin } from "@bitocard/api-client/storefront";
-import { usd, winsPage } from "@/lib/spin";
+import { prize, winsPage } from "@/lib/spin";
 import { DollarToken } from "./coin-token";
 import styles from "./spin.module.css";
 
@@ -40,14 +40,14 @@ export function WinsPanel({ wins }: { wins: StoreSpinWin[] }) {
           <ul key={current} className={`divide-y divide-white/10 ${styles.pageIn} ${pages > 1 ? "min-h-65" : ""}`}>
             {shown.map(item => (
               <li key={item.id} className="flex h-13 items-center gap-3">
-                <DollarToken size="sm" />
+                <DollarToken size="sm" currency={item.currency ?? "USD"} />
                 <span className="min-w-0 flex-1 leading-tight">
-                  <span className="block truncate text-sm font-semibold">{usd(item.usd)}</span>
+                  <span className="block truncate text-sm font-semibold">{prize(item.amount, item.currency)}</span>
                   <span className="block truncate text-xs text-white/50" suppressHydrationWarning>
                     Spin {item.number} · {winDate(item.created_at)}
                   </span>
                 </span>
-                <span className="shrink-0 rounded-full bg-emerald-400/10 px-2 py-0.5 text-xs font-bold text-emerald-300 tabular-nums ring-1 ring-emerald-400/25">+{usd(item.usd)}</span>
+                <span className="shrink-0 rounded-full bg-emerald-400/10 px-2 py-0.5 text-xs font-bold text-emerald-300 tabular-nums ring-1 ring-emerald-400/25">+{prize(item.amount, item.currency)}</span>
               </li>
             ))}
           </ul>

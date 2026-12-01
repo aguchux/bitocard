@@ -1,7 +1,8 @@
-// Spin and win: each customer (one per person across every store) wins exactly $1 in US dollars over 50 to 100 spins,
-// at most two a day, never told the total. Wins are fixed on the server and credited once to spin rewards (US cents,
-// never withdrawn); parallel spins never pay twice; rewards are moved into the store wallet in dollars or the local
-// currency. Crypto has left BitoCard, so none of this touches crypto.
+// Spin and win: each market's wheel is 10 slots in its own currency, set by admins with what each customer can win in
+// all; without them the market has no Spin and win. Each customer (one per person across every store) wins exactly that
+// total, at most two spins a day, never told the total. Wins are drawn on the server and credited once to spin rewards
+// in the market's currency (never withdrawn); parallel spins never pay twice; rewards are moved into the store wallet.
+// Allowances and rewards from before wins went local (US dollars) carry on in the market's currency.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
@@ -12,7 +13,7 @@ let admin;
 let prisma;
 
 before(async () => {
-  server = await startApp({ env: { CHECKOUT_SANDBOX: 'on' } });
+  server = await startApp({ env: { CHECKOUT_SANDBOX: 'on', LOG_LEVEL: process.env.SPIN_LOG ?? 'silent' } });
   prisma = server.app.get((await import('../dist/database/prisma.service.js')).PrismaService);
   admin = await adminClient(server);
   for (const source of ['open_exchange_rates', 'flutterwave']) {
@@ -27,6 +28,13 @@ after(async () => {
 const switches = async enabled => {
   for (const key of ['spin_rewards']) assert.equal((await admin.put(`/v1/admin/switches/${key}`, { enabled })).status, 200);
 };
+/** Nigeria's wheel in the tests: ₦10 to ₦100 a slot, ₦1,000 in all (kobo). */
+const slots = [1000, 5000, 2000, 10000, 1000, 3000, 4000, 2000, 1000, 8000];
+const total = 100_000;
+const setWheel = async (wheel = { spin_slots: slots, spin_total_minor: total }) => {
+  const res = await admin.patch('/v1/admin/countries/NG', wheel);
+  assert.equal(res.status, 200, JSON.stringify(res.json));
+};
 const ledgerOk = async () => assert.equal((await admin.get('/v1/admin/ledger/check')).json.ok, true);
 
 function storeServer(subdomain = null) {
@@ -37,7 +45,7 @@ function storeServer(subdomain = null) {
       headers: {
         ...(subdomain ? { 'bitocard-store': subdomain } : {}),
         ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
-        ...(token ? { 'bitocard-customer-session': token } : {}),
+        ...(token ? { 'bitocard-customer-session': token, 'bitocard-transaction-pin': '246802' } : {}),
         ...(method === 'POST' ? { 'idempotency-key': `spin-${Date.now()}-${Math.random()}` } : {}),
         ...extraHeaders,
       },
@@ -62,6 +70,9 @@ async function customer(subdomain = null, email = `spin${(counter += 1)}-${Date.
   assert.equal((await shopper.post('/v1/store/account/email/verify', { code: await lastEmailCode(server.app, email.toLowerCase()) })).status, 200);
   shopper.id = signup.json.customer.id;
   shopper.email = email;
+  // Moving rewards into the wallet is a transaction: it needs the customer's transaction PIN.
+  assert.equal((await shopper.post('/v1/store/account/transaction-pin/code')).status, 200);
+  assert.equal((await shopper.post('/v1/store/account/transaction-pin', { code: await lastEmailCode(server.app, email.toLowerCase()), pin: '246802' })).status, 200);
   return shopper;
 }
 
@@ -97,38 +108,70 @@ function publicVisitor(subdomain = null) {
 }
 
 describe('each spin', () => {
-  test('a random segment of the whole wheel, only what still fits, adding up to exactly $1 however many spins', async () => {
-    const { spinWin, spinSegments } = await import('../dist/spins/spins.service.js');
-    assert.equal(spinSegments.length, 12);
-    assert.ok(spinSegments.every(item => !('asset' in item)), 'dollars, no coins');
+  test('a random slot of the whole wheel, only what still fits, adding up to exactly the total however many spins', async () => {
+    const { spinWin } = await import('../dist/spins/spins.service.js');
     const seen = new Set();
     const counts = [];
     for (let run = 0; run < 300; run += 1) {
-      let left = 100;
+      let left = total;
       let spins = 0;
-      for (let win = spinWin(left); win; win = spinWin(left)) {
-        assert.equal(spinSegments[win.segment].cents, win.cents, 'it lands on a segment showing what it won');
-        assert.ok(win.cents <= left, 'never more than is left');
-        left -= win.cents;
+      for (let win = spinWin(left, slots); win; win = spinWin(left, slots)) {
+        assert.equal(slots[win.segment], win.amount, 'it lands on a slot showing what it won');
+        assert.ok(win.amount <= left, 'never more than is left');
+        left -= win.amount;
         spins += 1;
         seen.add(win.segment);
       }
-      assert.equal(left, 0, 'exactly $1');
+      assert.equal(left, 0, 'exactly the total');
       counts.push(spins);
     }
-    assert.equal(seen.size, 12, 'every segment comes up');
+    assert.equal(seen.size, 10, 'every slot comes up');
     assert.ok(new Set(counts).size > 3, 'the number of spins is not fixed');
-    // With plenty left every segment is equally likely; the last cents only take what fits.
-    assert.deepEqual([0, 6, 11].map(roll => spinWin(100, () => roll).segment), [0, 6, 11]);
-    assert.deepEqual(spinWin(2, max => max - 1), { cents: 1, segment: 8 });
-    assert.deepEqual(spinWin(2, () => 1), { cents: 2, segment: 2 });
-    assert.equal(spinWin(0), null);
+    // With plenty left every slot is equally likely; the last units only take what fits.
+    assert.deepEqual([0, 6, 9].map(roll => spinWin(total, slots, () => roll).segment), [0, 6, 9]);
+    assert.deepEqual(spinWin(2000, slots, max => max - 1), { amount: 1000, segment: 8 });
+    assert.deepEqual(spinWin(2000, slots, () => 1), { amount: 2000, segment: 2 });
+    assert.deepEqual(spinWin(1000, slots, () => 1), { amount: 1000, segment: 4 });
+    assert.equal(spinWin(999, slots), null);
+    assert.equal(spinWin(total, []), null);
   });
 });
 
 describe('spin and win', () => {
-  before(() => switches(true));
+  before(async () => {
+    await switches(true);
+    await setWheel();
+  });
   after(() => switches(null));
+
+  test('admins set the wheel per market: 10 slots in its currency and the total, or the market has no Spin and win', async () => {
+    const support = await adminClient(server, ['support']);
+    assert.equal((await support.patch('/v1/admin/countries/NG', { spin_slots: slots })).status, 403, 'operations only');
+    for (const bad of [slots.slice(0, 9), [...slots, 1000], [0, ...slots.slice(1)], [1.5, ...slots.slice(1)]]) {
+      assert.equal((await admin.patch('/v1/admin/countries/NG', { spin_slots: bad })).status, 400, JSON.stringify(bad));
+    }
+    const small = await admin.patch('/v1/admin/countries/NG', { spin_total_minor: 999 });
+    assert.deepEqual([small.status, small.json.error.param], [400, 'spin_total_minor'], 'at least the smallest slot');
+    const saved = (await admin.get('/v1/admin/countries')).json.data.find(item => item.code === 'NG');
+    assert.deepEqual([saved.spin_slots, saved.spin_total_minor], [slots, total]);
+    assert.equal('spin_slots' in (await fetch(`${server.base}/v1/countries`).then(res => res.json())).data[0], false, 'not in the public market view');
+
+    const shopper = await customer();
+    try {
+      // Cleared: closed in that market, whatever the switch says.
+      await setWheel({ spin_slots: [] });
+      let status = (await shopper.get('/v1/store/spins')).json;
+      assert.deepEqual([status.enabled, status.reason, status.segments], [false, 'not_enabled', []]);
+      assert.deepEqual([(await shopper.post('/v1/store/spins')).status], [409]);
+      await setWheel({ spin_slots: slots, spin_total_minor: null });
+      status = (await shopper.get('/v1/store/spins')).json;
+      assert.deepEqual([status.enabled, status.reason], [false, 'not_enabled'], 'the total is needed too');
+    } finally {
+      await setWheel();
+    }
+    const open = (await shopper.get('/v1/store/spins')).json;
+    assert.deepEqual([open.enabled, open.currency, open.segments.map(item => [item.amount, item.currency])], [true, 'NGN', slots.map(amount => [amount, 'NGN'])]);
+  });
 
   test('off by default: the wheel says why and a spin is refused', async () => {
     assert.equal((await admin.put('/v1/admin/switches/spin_rewards', { enabled: null })).status, 200);
@@ -136,7 +179,7 @@ describe('spin and win', () => {
       const shopper = await customer();
       const status = await shopper.get('/v1/store/spins');
       assert.equal(status.status, 200, JSON.stringify(status.json));
-      assert.deepEqual([status.json.enabled, status.json.reason, status.json.allowance, status.json.segments.length], [false, 'not_enabled', null, 12]);
+      assert.deepEqual([status.json.enabled, status.json.reason, status.json.allowance, status.json.segments.length], [false, 'not_enabled', null, 10]);
       const spin = await shopper.post('/v1/store/spins');
       assert.deepEqual([spin.status, spin.json.error.code], [409, 'spins_not_enabled']);
     } finally {
@@ -144,23 +187,23 @@ describe('spin and win', () => {
     }
   });
 
-  test('two spins a day, each credited at once to spin rewards, until they add up to exactly $1; admins open them again', async () => {
+  test('two spins a day, each credited at once to spin rewards in naira, until they add up to exactly the total; admins open them again', async () => {
     const shopper = await customer();
     const before = (await shopper.get('/v1/store/spins')).json;
     assert.deepEqual([before.enabled, before.reason, before.allowance], [true, null, null]);
-    assert.ok(before.segments.every(item => Number(item.usd) <= 0.1), 'the wheel shows only what can be won');
+    assert.deepEqual(before.segments.map(item => item.amount), slots, 'the wheel shows only what can be won');
 
     const first = await shopper.post('/v1/store/spins');
     assert.equal(first.status, 200, JSON.stringify(first.json));
     assert.equal(first.json.number, 1);
     for (const hidden of ['total_usd', 'spins_total', 'spins_left']) assert.equal(hidden in first.json.allowance, false, `${hidden} is not shown`);
     const segment = before.segments[first.json.segment];
-    assert.equal(segment.usd, first.json.usd, 'it lands on a segment showing what it won');
+    assert.deepEqual([segment.amount, first.json.currency], [first.json.amount, 'NGN'], 'it lands on a slot showing what it won');
     const rewards = (await shopper.get('/v1/store/spins')).json.rewards;
-    assert.equal(rewards.usd, first.json.usd, 'credited to spin rewards at once');
+    assert.deepEqual([rewards.amount, rewards.currency], [first.json.amount, 'NGN'], 'credited to spin rewards at once');
     assert.deepEqual(rewards.exchange_currencies, ['NGN', 'USD']);
     assert.equal('asset' in first.json, false, 'no coin');
-    assert.equal((await shopper.get('/v1/store/wallet?currency=USD')).json.balance, 0, 'not in the wallet until moved');
+    assert.equal((await shopper.get('/v1/store/wallet?currency=NGN')).json.balance, 0, 'not in the wallet until moved');
 
     assert.equal((await shopper.post('/v1/store/spins')).status, 200);
     const limited = await shopper.post('/v1/store/spins');
@@ -169,45 +212,45 @@ describe('spin and win', () => {
     assert.deepEqual([today.spins_used, today.today_left, today.daily_limit], [2, 0, 2]);
     assert.ok(today.next_spin_at, 'tells them when they can spin again');
 
-    let total = 2;
+    let count = 2;
     for (let finished = false; !finished; ) {
       await nextDay(shopper);
       for (let spin = 0; spin < 2 && !finished; spin += 1) {
         const res = await shopper.post('/v1/store/spins');
         assert.equal(res.status, 200, JSON.stringify(res.json));
-        total += 1;
+        count += 1;
         finished = res.json.allowance.finished;
       }
-      assert.ok(total <= 100, 'never more than 100 spins');
+      assert.ok(count <= 100, 'never more than 100 spins');
     }
     const finished = (await shopper.get('/v1/store/spins')).json;
-    assert.deepEqual([finished.enabled, finished.allowance.finished, finished.allowance.won_usd], [false, true, '1.00']);
-    assert.deepEqual(finished.recent.map(item => item.number), Array.from({ length: total }, (_, i) => total - i), 'every win, newest first');
+    assert.deepEqual([finished.enabled, finished.allowance.finished, finished.allowance.won, finished.allowance.currency], [false, true, total, 'NGN']);
+    assert.deepEqual(finished.recent.map(item => item.number), Array.from({ length: count }, (_, i) => count - i), 'every win, newest first');
     await nextDay(shopper);
     const more = await shopper.post('/v1/store/spins');
     assert.deepEqual([more.status, more.json.error.code], [409, 'spins_finished']);
 
-    // Exactly $1 in all, in US cents.
+    // Exactly the total in all, in kobo.
     const spins = await prisma.spin.findMany({ where: { customerId: shopper.id } });
-    assert.equal(spins.length, total);
-    assert.equal(spins.reduce((sum, item) => sum + item.cents, 0), 100);
-    assert.ok(spins.every(item => item.asset === 'USD' && item.amount === BigInt(item.cents) && item.priceUsd === null));
-    assert.equal((await shopper.get('/v1/store/spins')).json.rewards.usd, '1.00');
+    assert.equal(spins.length, count);
+    assert.equal(spins.reduce((sum, item) => sum + Number(item.amount), 0), total);
+    assert.ok(spins.every(item => item.asset === 'NGN' && slots.includes(Number(item.amount)) && item.priceUsd === null));
+    assert.equal((await shopper.get('/v1/store/spins')).json.rewards.amount, total);
     const credited = await prisma.journalEntry.count({ where: { reference: { startsWith: 'spin_win:' }, postings: { some: { account: { customerId: shopper.id } } } } });
-    assert.equal(credited, total, 'one ledger entry per spin');
+    assert.equal(credited, count, 'one ledger entry per spin');
     await ledgerOk();
 
-    // An admin opens their spins again: they can win another $1, within the daily limit.
+    // An admin opens their spins again: they can win the market's total again, within the daily limit.
     const allowance = await prisma.spinAllowance.findFirstOrThrow({ where: { customerId: shopper.id } });
     const support = await adminClient(server, ['support']);
     const listed = await support.get(`/v1/admin/spins/allowances?mode=${allowance.mode}&finished=true&customer_id=${shopper.id}`);
     assert.equal(listed.status, 200, JSON.stringify(listed.json));
-    assert.deepEqual(listed.json.data.map(item => [item.id, item.finished, item.won_usd, item.goal_usd]), [[allowance.id, true, '1.00', '1.00']]);
+    assert.deepEqual(listed.json.data.map(item => [item.id, item.finished, item.won, item.goal, item.currency]), [[allowance.id, true, total, total, 'NGN']]);
     assert.ok(listed.json.finished >= 1);
     assert.equal((await support.post(`/v1/admin/spins/allowances/${allowance.id}/reset`, { reason: 'Promotion extended' })).status, 403, 'operations only');
     const reset = await admin.post(`/v1/admin/spins/allowances/${allowance.id}/reset`, { reason: 'Promotion extended' });
     assert.equal(reset.status, 200, JSON.stringify(reset.json));
-    assert.deepEqual([reset.json.finished, reset.json.goal_usd], [false, '2.00']);
+    assert.deepEqual([reset.json.finished, reset.json.goal], [false, 2 * total]);
     const again = await admin.post(`/v1/admin/spins/allowances/${allowance.id}/reset`, { reason: 'Twice' });
     assert.deepEqual([again.status, again.json.error.code], [409, 'spins_not_finished']);
     const reopened = (await shopper.get('/v1/store/spins')).json;
@@ -215,14 +258,14 @@ describe('spin and win', () => {
     assert.equal((await shopper.post('/v1/store/spins')).status, 200);
     assert.ok(await prisma.auditLog.findFirst({ where: { action: 'spins.reset', targetId: allowance.id } }));
 
-    // Everyone who has won their $1 at once.
+    // Everyone who has won their total at once, each by their market's total.
     const second = await customer();
-    await prisma.spinAllowance.create({ data: { customerId: second.id, mode: allowance.mode, emailKey: second.email.toLowerCase(), schedule: [], wonCents: 100, spinsUsed: 30 } });
+    await prisma.spinAllowance.create({ data: { customerId: second.id, mode: allowance.mode, emailKey: second.email.toLowerCase(), schedule: [], currency: 'NGN', country: 'NG', totalCents: total, wonCents: total, spinsUsed: 30 } });
     const all = await admin.post('/v1/admin/spins/reset-finished', { mode: allowance.mode, reason: 'New month' });
     assert.equal(all.status, 200, JSON.stringify(all.json));
     assert.ok(all.json.reset >= 1);
-    assert.equal((await prisma.spinAllowance.findFirstOrThrow({ where: { customerId: second.id } })).totalCents, 200);
-    assert.equal((await prisma.spinAllowance.findUniqueOrThrow({ where: { id: allowance.id } })).totalCents, 200, 'one still spinning is left as it is');
+    assert.equal((await prisma.spinAllowance.findFirstOrThrow({ where: { customerId: second.id } })).totalCents, 2 * total);
+    assert.equal((await prisma.spinAllowance.findUniqueOrThrow({ where: { id: allowance.id } })).totalCents, 2 * total, 'one still spinning is left as it is');
   });
 
   test('admins set the spins per day per market on Settings > Markets', async () => {
@@ -292,43 +335,67 @@ describe('spin and win', () => {
     }
   });
 
-  test('rewards are moved into the store wallet, in US dollars or the local currency, once', async () => {
+  test('an allowance from before wins went local carries on in naira, keeping its progress', async () => {
+    const shopper = await customer();
+    const legacy = await prisma.spinAllowance.create({ data: { customerId: shopper.id, mode: 'test', emailKey: shopper.email.toLowerCase(), schedule: [], totalCents: 100, wonCents: 40, spinsUsed: 12 } });
+    const status = (await shopper.get('/v1/store/spins')).json;
+    assert.deepEqual([status.enabled, status.allowance.won, status.allowance.currency, status.allowance.spins_used], [true, 40_000, 'NGN', 12]);
+    const moved = await prisma.spinAllowance.findUniqueOrThrow({ where: { id: legacy.id } });
+    assert.deepEqual([moved.currency, moved.country, moved.totalCents, moved.wonCents], ['NGN', 'NG', total, 40_000]);
+    const spin = await shopper.post('/v1/store/spins');
+    assert.deepEqual([spin.status, spin.json.number, spin.json.currency], [200, 13, 'NGN']);
+
+    // A finished one stays finished.
+    const done = await customer();
+    await prisma.spinAllowance.create({ data: { customerId: done.id, mode: 'test', emailKey: done.email.toLowerCase(), schedule: [], totalCents: 100, wonCents: 100, spinsUsed: 30 } });
+    const finished = (await done.get('/v1/store/spins')).json;
+    assert.deepEqual([finished.enabled, finished.allowance.finished, finished.allowance.won], [false, true, total]);
+  });
+
+  test('rewards are moved into the store wallet once, older US dollar rewards with them', async () => {
     const shopper = await customer();
     assert.equal((await shopper.post('/v1/store/spins/exchange', { preview: true })).json.error.code, 'nothing_to_exchange');
     for (let spin = 0; spin < 2; spin += 1) assert.equal((await shopper.post('/v1/store/spins')).status, 200);
-    const cents = (await prisma.spin.findMany({ where: { customerId: shopper.id } })).reduce((sum, item) => sum + item.cents, 0);
+    const won = (await prisma.spin.findMany({ where: { customerId: shopper.id } })).reduce((sum, item) => sum + Number(item.amount), 0);
     const rewards = (await shopper.get('/v1/store/spins')).json.rewards;
-    assert.equal(Math.round(Number(rewards.usd) * 100), cents, 'exactly what was won');
+    assert.deepEqual([rewards.amount, rewards.currency, rewards.balances], [won, 'NGN', [{ currency: 'NGN', amount: won }]], 'exactly what was won');
 
     assert.equal((await shopper.post('/v1/store/spins/exchange', { currency: 'GHS' })).json.error.code, 'currency_unsupported');
     const preview = await shopper.post('/v1/store/spins/exchange', { currency: 'NGN', preview: true });
     assert.equal(preview.status, 200, JSON.stringify(preview.json));
-    assert.equal(preview.json.object, 'spin_exchange_preview');
-    const usdCents = Math.round(Number(preview.json.usd) * 100);
-    assert.equal(preview.json.amount, Math.floor(usdCents * Number(preview.json.rate)), 'at BitoCard’s receive rate, rounded down');
-    assert.equal((await shopper.post('/v1/store/spins/exchange', { currency: 'NGN', expected_amount: preview.json.amount + 1 })).json.error.code, 'rate_changed');
+    assert.deepEqual([preview.json.object, preview.json.amount, preview.json.rate], ['spin_exchange_preview', won, '1'], 'naira to naira as they are');
+    assert.equal((await shopper.post('/v1/store/spins/exchange', { currency: 'NGN', expected_amount: won + 1 })).json.error.code, 'rate_changed');
 
-    const results = await Promise.all([1, 2].map(() => shopper.post('/v1/store/spins/exchange', { currency: 'NGN', expected_amount: preview.json.amount })));
+    const results = await Promise.all([1, 2].map(() => shopper.post('/v1/store/spins/exchange', { currency: 'NGN', expected_amount: won })));
     const done = results.filter(res => res.status === 200);
     assert.equal(done.length, 1, JSON.stringify(results.map(res => res.json)));
     assert.ok(results.every(res => res.status === 200 || res.json.error.code === 'nothing_to_exchange'));
-    assert.deepEqual([done[0].json.object, done[0].json.currency, done[0].json.amount], ['spin_exchange', 'NGN', preview.json.amount]);
+    assert.deepEqual([done[0].json.object, done[0].json.currency, done[0].json.amount], ['spin_exchange', 'NGN', won]);
 
     const wallet = (await shopper.get('/v1/store/wallet?currency=NGN')).json;
-    assert.equal(wallet.balance, preview.json.amount, 'credited to the store wallet');
+    assert.equal(wallet.balance, won, 'credited to the store wallet');
     const activity = (await shopper.get('/v1/store/wallet/transactions')).json.data;
-    assert.deepEqual([activity[0].type, activity[0].amount], ['spin_exchange', preview.json.amount]);
-    assert.equal((await shopper.get('/v1/store/spins')).json.rewards.usd, '0.00', 'nothing left in rewards');
+    assert.deepEqual([activity[0].type, activity[0].amount], ['spin_exchange', won]);
+    assert.deepEqual((await shopper.get('/v1/store/spins')).json.rewards.balances, [], 'nothing left in rewards');
     assert.equal((await shopper.post('/v1/store/spins/exchange', {})).json.error.code, 'nothing_to_exchange');
 
-    // Into US dollars: a cent is a cent.
+    // Rewards won in US dollars before go with the naira ones, converted at the wallet rate.
     await nextDay(shopper);
     for (let spin = 0; spin < 2; spin += 1) await shopper.post('/v1/store/spins');
-    const later = (await shopper.get('/v1/store/spins')).json.rewards;
-    const dollars = await shopper.post('/v1/store/spins/exchange', { currency: 'usd' });
-    assert.equal(dollars.status, 200, JSON.stringify(dollars.json));
-    assert.equal(dollars.json.amount, Math.round(Number(later.usd) * 100));
-    assert.equal((await shopper.get('/v1/store/wallet?currency=USD')).json.balance, dollars.json.amount);
+    const { LedgerService } = await import('../dist/ledger/ledger.service.js');
+    await server.app.get(LedgerService).post({
+      mode: 'test', type: 'spin_win', reference: `spin_win:legacy-${shopper.id}`, description: 'Older reward',
+      lines: [{ account: { kind: 'promotions', currency: 'USD' }, debit: 25n }, { account: { kind: 'spin_rewards', currency: 'USD', customerId: shopper.id }, credit: 25n }],
+    });
+    const mixed = (await shopper.get('/v1/store/spins')).json.rewards;
+    assert.deepEqual(mixed.balances.map(item => item.currency), ['NGN', 'USD']);
+    const naira = mixed.balances.find(item => item.currency === 'NGN').amount;
+    const both = await shopper.post('/v1/store/spins/exchange', { currency: 'NGN', preview: true });
+    assert.equal(both.json.rate, 'mixed');
+    assert.ok(both.json.amount > naira, 'the dollars add to the naira');
+    const moved = await shopper.post('/v1/store/spins/exchange', { currency: 'NGN', expected_amount: both.json.amount });
+    assert.equal(moved.status, 200, JSON.stringify(moved.json));
+    assert.equal((await shopper.get('/v1/store/wallet?currency=NGN')).json.balance, won + both.json.amount);
 
     // Rewards already won are never trapped: exchanging needs no switch.
     await nextDay(shopper);
@@ -346,9 +413,9 @@ describe('spin and win', () => {
     const list = await admin.get('/v1/admin/spins?mode=test');
     assert.equal(list.status, 200, JSON.stringify(list.json));
     assert.ok(list.json.data.length > 0 && list.json.customers >= 3);
-    assert.ok(list.json.data.every(item => item.customer.email && item.mode === 'test' && item.usd));
-    assert.ok(Number(list.json.totals.usd) >= 1, 'at least the finished customer’s $1');
-    assert.ok(list.json.exchanged.some(item => item.currency === 'NGN' && item.exchanges === 1 && item.amount > 0), JSON.stringify(list.json.exchanged));
+    assert.ok(list.json.data.every(item => item.customer.email && item.mode === 'test' && item.amount > 0 && item.currency));
+    assert.ok(list.json.totals.won.find(item => item.currency === 'NGN').amount >= total, 'at least the finished customer’s total');
+    assert.ok(list.json.exchanged.some(item => item.currency === 'NGN' && item.exchanges === 2 && item.amount > 0), JSON.stringify(list.json.exchanged));
     const support = await adminClient(server, ['support']);
     assert.equal((await support.get('/v1/admin/spins')).status, 200);
   });
@@ -359,7 +426,10 @@ describe('spin and win', () => {
 // visitor uses the first `public_spin_limit` entries, then must sign up to continue; on first sign-in the saved win
 // is offered once into the local or USD wallet, or invalidated with a reason if the account cannot take it.
 describe('customer catcher: public spins', () => {
-  before(() => switches(true));
+  before(async () => {
+    await switches(true);
+    await setWheel();
+  });
   after(async () => {
     await switches(null);
     await admin.patch('/v1/admin/countries/NG', { public_spins_enabled: false, public_spin_limit: 6 });
@@ -385,14 +455,14 @@ describe('customer catcher: public spins', () => {
     const first = await visitor.status;
     assert.equal(first.status, 200, JSON.stringify(first.json));
     assert.deepEqual([first.json.object, first.json.enabled, first.json.daily_limit, first.json.allowance.spins_used], ['public_spin_rewards', true, 6, 0]);
-    assert.ok(first.json.segments.every(item => Number(item.usd) <= 0.1), 'the wheel shows only what can be won');
+    assert.deepEqual([first.json.currency, first.json.segments.map(item => item.amount)], ['NGN', slots], 'the market’s wheel');
 
     let wonCents = 0;
     for (let spin = 1; spin <= 6; spin += 1) {
       const res = await visitor.spin();
       assert.equal(res.status, 200, JSON.stringify(res.json));
       assert.equal(res.json.spin.number, spin);
-      wonCents += Math.round(Number(res.json.spin.usd) * 100);
+      wonCents += res.json.spin.amount;
       assert.deepEqual([res.json.status.allowance.spins_used, res.json.status.allowance.today_left], [spin, 6 - spin]);
     }
     assert.ok(visitor.token, 'the opaque claim token is kept, never the prize values');
@@ -406,7 +476,7 @@ describe('customer catcher: public spins', () => {
 
     const claim = await prisma.publicSpinClaim.findUniqueOrThrow({ where: { tokenHash: createHash('sha256').update(visitor.token).digest('hex') } });
     assert.equal(claim.spinsUsed, 6);
-    assert.equal(claim.wonCents, wonCents);
+    assert.deepEqual([claim.wonCents, claim.currency], [wonCents, 'NGN']);
     assert.deepEqual(claim.schedule, [], 'wins are drawn spin by spin, never fixed up front');
     assert.equal(claim.customerId, null, 'no account exists yet');
   });
@@ -442,7 +512,7 @@ describe('customer catcher: public spins', () => {
 
     const allowance = await prisma.spinAllowance.findFirstOrThrow({ where: { customerId: shopper.id } });
     assert.equal(allowance.spinsUsed, 2, 'carries over the visitor’s two spins already used');
-    assert.equal(allowance.wonCents, Math.round(Number(claimed.json.usd) * 100), 'and what they won towards the $1');
+    assert.deepEqual([allowance.wonCents, allowance.currency, allowance.totalCents], [before.json.amount, 'NGN', total], 'and what they won towards the total');
     await ledgerOk();
   });
 
@@ -509,6 +579,17 @@ describe('customer catcher: public spins', () => {
 
     const unknown = await shopper.get('/v1/store/spins/public-claim', { 'bitocard-spin-claim': 'not-a-real-token' });
     assert.equal(unknown.json, null);
+  });
+
+  test('no public wheel where the market has no slots', async () => {
+    assert.equal((await admin.patch('/v1/admin/countries/NG', { public_spins_enabled: true })).status, 200);
+    try {
+      await setWheel({ spin_slots: [] });
+      const status = await publicVisitor().status;
+      assert.deepEqual([status.status, status.json.error.code], [409, 'spins_not_enabled']);
+    } finally {
+      await setWheel();
+    }
   });
 
   test('admins set the visitor allowance and public availability per market', async () => {

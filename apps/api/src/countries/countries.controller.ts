@@ -39,6 +39,10 @@ class UpdateCountryDto {
   @IsOptional() @IsInt() @Min(0) @Max(90) payout_hold_days?: number;
   /** Spin and win: spins per customer per day in this market. */
   @IsOptional() @IsInt() @Min(1) @Max(10) spin_daily_limit?: number;
+  /** Spin and win: the wheel's 10 slots, each a win in the market's currency (minor units, at least 1), or [] to clear them. */
+  @IsOptional() @IsArray() @IsInt({ each: true }) @Min(1, { each: true }) @Max(1_000_000_000, { each: true }) spin_slots?: number[];
+  /** Spin and win: what each customer can win in all (minor units), or null to clear it. */
+  @ValidateIf((_object, value) => value !== null) @IsOptional() @IsInt() @Min(1) @Max(2_000_000_000) spin_total_minor?: number | null;
   /** Customer Catcher public landing page and its signed-out allowance. */
   @IsOptional() @IsBoolean() public_spins_enabled?: boolean;
   @IsOptional() @IsInt() @Min(1) @Max(10) public_spin_limit?: number;

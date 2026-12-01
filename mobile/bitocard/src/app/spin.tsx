@@ -22,8 +22,8 @@ const blocked: Record<NonNullable<SpinRewards['reason']>, string> = {
 
 /**
  * Spin and win: the wheel shows only values that can be won, and the server decides each spin before the wheel turns
- * to it. What is won is held in US dollars and moved into a wallet (the country's currency or US dollars) when the
- * customer chooses, its amount shown first.
+ * to it. Prizes are in the market's own currency (admins set each market's 10 slots); what is won is held as spin
+ * rewards and moved into a wallet when the customer chooses, its amount shown first.
  */
 export default function SpinScreen() {
   const theme = useTheme();
@@ -31,7 +31,7 @@ export default function SpinScreen() {
   const state = useQuery({ queryKey: ['spins'], queryFn: () => api<SpinRewards>('/v1/store/spins') });
   const [turn] = useState(() => new Animated.Value(0));
   const at = useRef(0);
-  const [won, setWon] = useState<string | null>(null);
+  const [won, setWon] = useState<Spin | null>(null);
   const [turning, setTurning] = useState(false);
   const [currency, setCurrency] = useState<string | null>(null);
   const [preview, setPreview] = useState<SpinExchangePreview | null>(null);
@@ -40,7 +40,7 @@ export default function SpinScreen() {
     void AccessibilityInfo.isReduceMotionEnabled().then(setStill);
   }, []);
 
-  const count = state.data?.segments.length ?? 12;
+  const count = state.data?.segments.length || 10;
   const spin = useMutation({
     mutationFn: () => api<Spin>('/v1/store/spins', { body: {} }),
     onMutate: () => setWon(null),
@@ -50,8 +50,8 @@ export default function SpinScreen() {
       setTurning(true);
       Animated.timing(turn, { toValue: next, duration: still ? 0 : turnMs, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start(() => {
         setTurning(false);
-        setWon(result.usd);
-        AccessibilityInfo.announceForAccessibility(`You won ${spinValue(result.usd)}`);
+        setWon(result);
+        AccessibilityInfo.announceForAccessibility(`You won ${spinValue(result.amount, result.currency)}`);
         void queries.invalidateQueries({ queryKey: ['spins'] });
       });
     },
@@ -74,7 +74,7 @@ export default function SpinScreen() {
   const allowance = data.allowance;
   const canSpin = data.enabled && !allowance?.finished && (allowance ? allowance.today_left > 0 : true);
   const rotate = turn.interpolate({ inputRange: [0, 360], outputRange: ['0deg', '360deg'] });
-  const rewards = Number(data.rewards.usd);
+  const held = data.rewards.balances ?? [];
   const choice = currency ?? data.rewards.exchange_currencies[0] ?? null;
 
   return (
@@ -92,7 +92,7 @@ export default function SpinScreen() {
                 <G key={segment.index}>
                   <Path d={wedgePath(segment.index, count, r)} fill={segment.index % 2 ? theme.pink : '#070f4c'} stroke="#ffffff" strokeWidth={2} />
                   <SvgText x={label.x} y={label.y} fill="#ffffff" fontSize={15} fontFamily={inter.bold} textAnchor="middle" alignmentBaseline="middle" rotation={label.rotate} origin={`${label.x}, ${label.y}`}>
-                    {spinValue(segment.usd)}
+                    {spinValue(segment.amount, segment.currency)}
                   </SvgText>
                 </G>
               );
@@ -103,23 +103,23 @@ export default function SpinScreen() {
 
       {won ? (
         <T kind="title" color={theme.good} style={{ textAlign: 'center' }} accessibilityLiveRegion="polite">
-          You won {spinValue(won)}
+          You won {spinValue(won.amount, won.currency)}
         </T>
       ) : null}
       {spin.isError ? <Notice tone="bad">{spin.error instanceof ApiError ? spin.error.message : 'The spin did not go through. Try again.'}</Notice> : null}
       <Button label={turning ? 'Spinning…' : 'Spin'} onPress={() => spin.mutate()} busy={spin.isPending} disabled={!canSpin || turning} />
       {allowance ? (
         <Card>
-          <Line label="Won so far" value={`$${allowance.won_usd}`} strong />
+          <Line label="Won so far" value={spinValue(allowance.won, allowance.currency)} strong />
           <Line label="Spins left today" value={`${allowance.today_left} of ${allowance.daily_limit}`} />
           {allowance.finished ? <T kind="small" muted>You have had all your spins. Thank you for playing.</T> : null}
           {!allowance.finished && allowance.today_left === 0 && allowance.next_spin_at ? <T kind="small" muted>Your next spin is from {new Date(allowance.next_spin_at).toLocaleString()}.</T> : null}
         </Card>
       ) : null}
 
-      {rewards > 0 ? (
+      {held.length ? (
         <Card>
-          <T kind="heading">Your rewards: ${data.rewards.usd}</T>
+          <T kind="heading">Your rewards: {held.map(item => spinValue(item.amount, item.currency)).join(' + ')}</T>
           <T kind="small" muted>
             Move them into a wallet to spend. They are never paid out to a bank.
           </T>
@@ -153,7 +153,7 @@ export default function SpinScreen() {
         <Card>
           <T kind="label">Recent wins</T>
           {data.recent.slice(0, 5).map(win => (
-            <Line key={win.id} label={new Date(win.created_at).toLocaleDateString()} value={spinValue(win.usd)} />
+            <Line key={win.id} label={new Date(win.created_at).toLocaleDateString()} value={spinValue(win.amount, win.currency)} />
           ))}
         </Card>
       ) : null}

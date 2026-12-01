@@ -724,8 +724,11 @@ export type StoreCustomerPayout = {
 /** Why a customer cannot spin (null when they can). */
 export type StoreSpinBlock = 'not_enabled' | 'email_not_verified' | 'claimed_elsewhere';
 
-/** One of the wheel's segments, clockwise from the top (index 0 first). `usd`: its value in US dollars, "0.05". */
-export type StoreSpinSegment = { index: number; usd: string };
+/**
+ * One of the wheel's 10 slots, clockwise from the top (index 0 first): `amount` in the market currency's minor units
+ * (admins set each market's slots). `usd` is its rough US dollar worth, kept for older app builds.
+ */
+export type StoreSpinSegment = { index: number; amount: number; currency: string; usd: string };
 
 /**
  * The customer's spins: what they have won so far and today's spins (up to `daily_limit` a day). The total and the
@@ -733,6 +736,10 @@ export type StoreSpinSegment = { index: number; usd: string };
  * remain; `finished` once they have had them all.
  */
 export type StoreSpinAllowance = {
+  /** What has been won so far, in `currency`'s minor units (the market's). */
+  won: number;
+  currency: string;
+  /** @deprecated Its rough US dollar worth, for older app builds. */
   won_usd: string;
   spins_used: number;
   today_left: number;
@@ -742,13 +749,21 @@ export type StoreSpinAllowance = {
 };
 
 /**
- * What the customer holds in spin rewards, in US dollars. Rewards are never withdrawn: they are moved into the store
- * wallet, in one of `exchange_currencies` (their country's currency at BitoCard's rate, or US dollars as they are).
+ * What the customer holds in spin rewards: `amount` in the market's `currency`, and `balances` every currency held
+ * (rewards won before wins went local are in US dollars). Rewards are never withdrawn: they are moved into the store
+ * wallet, in one of `exchange_currencies` (any other currency at BitoCard's wallet rate).
  */
-export type StoreSpinRewardBalance = { usd: string; exchange_currencies: string[] };
+export type StoreSpinRewardBalance = {
+  amount: number;
+  currency: string;
+  balances: Array<{ currency: string; amount: number }>;
+  /** @deprecated Their rough US dollar worth, for older app builds. */
+  usd: string;
+  exchange_currencies: string[];
+};
 
-/** A spin won: `usd` what it won in US dollars, `segment` where the wheel landed. */
-export type StoreSpinWin = { id: string; number: number; usd: string; segment: number; created_at: string };
+/** A spin won: `amount` in `currency`'s minor units, `segment` where the wheel landed. */
+export type StoreSpinWin = { id: string; number: number; amount: number; currency: string; usd: string; segment: number; created_at: string };
 
 /** `GET /v1/store/spins`: the wheel, whether the customer can spin (and why not), their allowance and latest wins. */
 export type StoreSpinRewards = {
@@ -756,6 +771,9 @@ export type StoreSpinRewards = {
   mode: 'live' | 'test';
   enabled: boolean;
   reason: StoreSpinBlock | null;
+  /** The market's currency: what the wheel pays in. */
+  currency: string;
+  /** Empty while the market's wheel is not set (Spin and win is then closed there). */
   segments: StoreSpinSegment[];
   /** Spins a day in the customer's market (admins set it per market). */
   daily_limit: number;
@@ -766,13 +784,22 @@ export type StoreSpinRewards = {
 };
 
 /** `POST /v1/store/spins`: the spin's outcome, decided by the server, and the allowance after it. */
-export type StoreSpin = { object: 'spin'; id: string; number: number; segment: number; usd: string; allowance: StoreSpinAllowance };
+export type StoreSpin = { object: 'spin'; id: string; number: number; segment: number; amount: number; currency: string; usd: string; allowance: StoreSpinAllowance };
 
 /** `POST /v1/store/spins/exchange { preview: true }`: what the rewards are worth in a wallet's currency now. */
-export type StoreSpinExchangePreview = { object: 'spin_exchange_preview'; usd: string; currency: string; amount: number; rate: string };
+export type StoreSpinExchangePreview = {
+  object: 'spin_exchange_preview';
+  usd: string;
+  currency: string;
+  amount: number;
+  /** "1" in the same currency, the conversion rate, or "mixed" when rewards in several currencies are moved. */
+  rate: string;
+  /** The rewards moved, per currency held. */
+  from: Array<{ currency: string; amount: number }>;
+};
 
 /** `POST /v1/store/spins/exchange`: the rewards moved into the store wallet (`amount` in its minor units). */
-export type StoreSpinExchange = { object: 'spin_exchange'; id: string; usd: string; currency: string; amount: number; rate: string; created_at: string };
+export type StoreSpinExchange = Omit<StoreSpinExchangePreview, 'object'> & { object: 'spin_exchange'; id: string; created_at: string };
 
 /** Signed-out Customer Catcher state. The opaque claim token is kept by the storefront server, never in this shape. */
 export type StorePublicSpinRewards = Omit<StoreSpinRewards, 'object' | 'mode' | 'reason'> & {
@@ -789,12 +816,14 @@ export type StorePublicSpinClaim = {
   status: 'active' | 'claimed' | 'invalidated' | 'expired';
   reason: string | null;
   message?: string | null;
+  /** Active: what the visitor won, in `won_currency`'s minor units. Claimed: what was credited, in `currency`'s. */
+  amount?: number;
+  won_currency?: string;
   usd?: string;
   spins?: number;
   currencies?: Array<{ currency: string; amount: number }>;
   id?: string;
   currency?: string;
-  amount?: number;
 };
 
 /** A gift card customers of BitoCard's own stores can sell, at its rate after BitoCard's margin (`GET /v1/store/gift-card-sales/offers`). */

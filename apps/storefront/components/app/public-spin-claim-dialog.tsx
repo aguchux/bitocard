@@ -41,7 +41,7 @@ export function PublicSpinClaimDialog({ initial }: { initial: StorePublicSpinCla
         {claim.status === "active" ? (
           <>
             <h2 id="saved-spin-title" className="font-display mt-5 text-3xl font-black">Add your saved wins</h2>
-            <p className="mt-2 text-slate-600">Welcome. Your {claim.spins} visitor spins won ${Number(claim.usd ?? 0).toFixed(2)}. Choose where to add it; this credit can be spent in the store and cannot be withdrawn.</p>
+            <p className="mt-2 text-slate-600">Welcome. Your {claim.spins} visitor spins won {formatFace(claim.amount ?? 0, claim.won_currency ?? "USD")}. Choose where to add it; this credit can be spent in the store and cannot be withdrawn.</p>
             <div className="mt-6 grid gap-3 sm:grid-cols-2">
               {(claim.currencies ?? []).map(option => (
                 <button key={option.currency} type="button" disabled={busy !== null} onClick={() => move(option.currency)} className="min-h-14 rounded-2xl bg-navy-900 px-4 font-bold text-white hover:bg-navy-800 disabled:opacity-60">

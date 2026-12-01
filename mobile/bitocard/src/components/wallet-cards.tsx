@@ -22,9 +22,9 @@ export function balanceCards(wallet: Wallet | undefined, spins: SpinRewards | un
       action: { label: 'Add funds', onPress: () => router.push({ pathname: '/add-funds', params: { currency: item.currency } }) },
     };
   });
-  const usd = Number(spins?.rewards.usd ?? 0);
-  if (usd > 0) {
-    const amount = formatMoney(Math.round(usd * 100), 'USD');
+  const held = spins?.rewards.balances ?? [];
+  if (held.length) {
+    const amount = held.map(item => formatMoney(item.amount, item.currency)).join(' + ');
     cards.push({ key: 'spin', title: 'Spin rewards', amount, label: `Spin rewards ${amount}`, action: { label: 'Move to my wallet', onPress: () => router.push('/spin') } });
   }
   return cards;

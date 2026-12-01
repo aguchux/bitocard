@@ -31,12 +31,19 @@ export function presentCountry(country: CountryWithCategories) {
   };
 }
 
+/** Spin and win's wheel has this many slots, each set by admins per market. */
+export const spinSlotCount = 10;
+
 /** Admin view: every setting. */
 export function presentCountryAdmin(country: CountryWithCategories) {
   return {
     ...presentCountry(country),
     dva_gateway_priority: country.dvaGatewayPriority as Array<'paystack' | 'flutterwave'>,
     spin_daily_limit: country.spinDailyLimit,
+    /** Spin and win: the wheel's 10 slots in the market's currency (minor units); empty means not available here. */
+    spin_slots: country.spinSlots,
+    /** Spin and win: what each customer can win in all here (minor units); null means not available here. */
+    spin_total_minor: country.spinTotalMinor,
     public_spins_enabled: country.publicSpinsEnabled,
     public_spin_limit: country.publicSpinLimit,
     sms_provider: country.smsProvider as 'termii' | 'africas_talking' | null,
@@ -61,6 +68,8 @@ export type CountryUpdate = Partial<{
   payout_hold_days: number;
   min_withdrawal_minor: number;
   spin_daily_limit: number;
+  spin_slots: number[];
+  spin_total_minor: number | null;
   public_spins_enabled: boolean;
   public_spin_limit: number;
   reseller_two_step_methods: Array<'authenticator' | 'email' | 'sms'>;
@@ -126,6 +135,14 @@ export class CountriesService {
 
   async update(actorId: string | null, code: string, input: CountryUpdate) {
     const before = await this.get(code);
+    if (input.spin_slots !== undefined && input.spin_slots.length !== 0 && input.spin_slots.length !== spinSlotCount) {
+      throw new ApiError(HttpStatus.BAD_REQUEST, 'invalid_request_error', 'parameter_invalid', `Set all ${spinSlotCount} slots of the wheel, or none.`, 'spin_slots');
+    }
+    const slots = input.spin_slots ?? before.spinSlots;
+    const total = input.spin_total_minor === undefined ? before.spinTotalMinor : input.spin_total_minor;
+    if (slots.length && total !== null && total < Math.min(...slots)) {
+      throw new ApiError(HttpStatus.BAD_REQUEST, 'invalid_request_error', 'parameter_invalid', 'What each customer can win in all must be at least the smallest slot.', 'spin_total_minor');
+    }
     const country = await this.prisma.country.update({
       where: { code: before.code },
       data: {
@@ -138,6 +155,8 @@ export class CountriesService {
         markupCapPercent: input.markup_cap_percent,
         payoutHoldDays: input.payout_hold_days,
         spinDailyLimit: input.spin_daily_limit,
+        spinSlots: input.spin_slots,
+        spinTotalMinor: input.spin_total_minor,
         publicSpinsEnabled: input.public_spins_enabled,
         publicSpinLimit: input.public_spin_limit,
         whatsappGroupUrl: input.whatsapp_group_url,

@@ -93,23 +93,24 @@ test('a question about an order names it', async () => {
 
 test('the wheel stops on what the server decided; rewards move to a wallet at the amount shown', async () => {
   jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
-  const segments = Array.from({ length: 12 }, (_, index) => ({ index, usd: ['0.01', '0.02', '0.03', '0.04', '0.05', '0.06', '0.08', '0.10', '0.05', '0.03', '0.02', '0.01'][index]! }));
-  const allowance = { won_usd: '0.05', spins_used: 1, today_left: 1, daily_limit: 2, next_spin_at: null, finished: false };
+  const segments = [1000, 5000, 2000, 10000, 5000, 3000, 4000, 2000, 1000, 8000].map((amount, index) => ({ index, amount, currency: 'NGN', usd: '0.01' }));
+  const allowance = { won: 5000, currency: 'NGN', won_usd: '0.03', spins_used: 1, today_left: 1, daily_limit: 2, next_spin_at: null, finished: false };
+  const held = { amount: 5000, currency: 'NGN', balances: [{ currency: 'NGN', amount: 5000 }], usd: '0.03', exchange_currencies: ['NGN', 'USD'] };
   answers({
-    'GET /v1/store/spins': { object: 'spin_rewards', mode: 'live', enabled: true, reason: null, segments, daily_limit: 2, allowance: null, recent: [], rewards: { usd: '0.05', exchange_currencies: ['NGN', 'USD'] } },
-    'POST /v1/store/spins': { object: 'spin', id: 's1', number: 1, segment: 4, usd: '0.05', allowance },
+    'GET /v1/store/spins': { object: 'spin_rewards', mode: 'live', enabled: true, reason: null, currency: 'NGN', segments, daily_limit: 2, allowance: null, recent: [], rewards: held },
+    'POST /v1/store/spins': { object: 'spin', id: 's1', number: 1, segment: 4, amount: 5000, currency: 'NGN', usd: '0.03', allowance },
     'POST /v1/store/spins/exchange': (body: unknown) =>
       (body as { preview?: boolean }).preview
-        ? (expect(body).toEqual({ currency: 'NGN', preview: true }), { object: 'spin_exchange_preview', usd: '0.05', currency: 'NGN', amount: 8000, rate: '1600' })
-        : (expect(body).toEqual({ currency: 'NGN', expected_amount: 8000 }), { object: 'spin_exchange', id: 'x1', usd: '0.05', currency: 'NGN', amount: 8000, rate: '1600', created_at: '' }),
+        ? (expect(body).toEqual({ currency: 'NGN', preview: true }), { object: 'spin_exchange_preview', usd: '0.03', currency: 'NGN', amount: 5000, rate: '1', from: [{ currency: 'NGN', amount: 5000 }] })
+        : (expect(body).toEqual({ currency: 'NGN', expected_amount: 5000 }), { object: 'spin_exchange', id: 'x1', usd: '0.03', currency: 'NGN', amount: 5000, rate: '1', from: [{ currency: 'NGN', amount: 5000 }], created_at: '' }),
   });
   await renderScreen(<SpinScreen />);
   await fireEvent.press(await screen.findByRole('button', { name: 'Spin' }));
-  expect(await screen.findByText('You won 5¢')).toBeTruthy();
+  expect(await screen.findByText('You won ₦50')).toBeTruthy();
   await fireEvent.press(screen.getByRole('button', { name: 'See what you get' }));
-  expect(await screen.findByText('₦80.00')).toBeTruthy();
+  expect(await screen.findByText('₦50.00')).toBeTruthy();
   await fireEvent.press(screen.getByRole('button', { name: 'Move to my wallet' }));
-  expect(await screen.findByText('₦80.00 is in your wallet.')).toBeTruthy();
+  expect(await screen.findByText('₦50.00 is in your wallet.')).toBeTruthy();
 });
 
 test('search opens gift cards, pay-TV and everything else in the app', async () => {
