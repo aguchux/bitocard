@@ -20,13 +20,14 @@ import { linksFor } from './links.js';
 import { aiProvider, type AiProviderName, aiProviderLabels } from '../support/ai/providers.js';
 import { GithubIssues } from '../support/github.js';
 import { Prestmit } from '../gift-card-sales/prestmit.js';
+import { africasTalkingBalance } from '../notifications/africas-talking-sms.js';
 
 type Source = 'admin' | 'environment' | 'default' | 'unset';
 type Submitted = string | number | boolean | null;
 
 const maxValueLength = 4000;
 /** Platform integrations with their own Test connection check (not a connectable adapter). */
-const ownTests = new Set(['domains', 'store_hosts']);
+const ownTests = new Set(['domains', 'store_hosts', 'sms_africas_talking']);
 const notFound = () => new ApiError(HttpStatus.NOT_FOUND, 'not_found_error', 'resource_missing', 'No such integration.');
 const invalidValue = (key: string, message: string) => new ApiError(HttpStatus.BAD_REQUEST, 'invalid_request_error', 'invalid_value', message, `values.${key}`);
 
@@ -67,6 +68,7 @@ export class IntegrationsAdminService {
     if (group.id === 'store_hosts') return this.testStoreHosts(adminId);
     if (group.id === 'anthropic' || group.id === 'openai' || group.id === 'deepseek') return this.testAi(adminId, group.id);
     if (group.id === 'github') return this.testGithub(adminId);
+    if (group.id === 'sms_africas_talking') return this.testSmsAfricasTalking(adminId);
     if (group.id === 'prestmit') return this.testPrestmit(adminId);
     const integration = connectable(groupId);
     if (!integration) {
@@ -120,6 +122,35 @@ export class IntegrationsAdminService {
     }
     await this.audit.record({ actorId: adminId || null, action: 'integration.tested', targetType: 'integration', targetId: 'prestmit', before: null, after: { environment, ok } });
     return { object: 'integration_test' as const, integration: 'prestmit', environment, ok, message, tested_at: new Date().toISOString() };
+  }
+
+  /**
+   * SMS verification through Africa's Talking: the account's balance, read with the username and API key (sends
+   * nothing). Says the sender ID used and where delivery reports go, since a text it takes may still not arrive.
+   */
+  private async testSmsAfricasTalking(adminId: string) {
+    await this.integrations.refresh(true);
+    const config = this.integrations.config;
+    const username = config.AFRICASTALKING_USERNAME;
+    const apiKey = config.AFRICASTALKING_API_KEY;
+    const environment = username === 'sandbox' ? ('sandbox' as const) : ('live' as const);
+    let ok = false;
+    let message: string | null;
+    if (!username || !apiKey) message = 'Set the username and API key first.';
+    else {
+      try {
+        const balance = await africasTalkingBalance(username, apiKey, config.AFRICASTALKING_API_URL);
+        ok = true;
+        const sender = config.AFRICASTALKING_SENDER_ID ? `sender ID ${config.AFRICASTALKING_SENDER_ID}` : 'Africa’s Talking’s shared sender ID (Nigerian networks do not deliver it to numbers on the do-not-disturb list)';
+        const reports = config.AFRICAS_TALKING_CALLBACK_TOKEN ? 'Set its SMS delivery reports address to /v1/webhooks/africas-talking/sms?token=<the callback token> to hear about texts that do not arrive.' : 'Set a callback token (Suppliers > Africa’s Talking) and the SMS delivery reports address to hear about texts that do not arrive.';
+        message = `Connected as ${username}: balance ${balance}, ${sender}. ${reports}`;
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : 'unknown error';
+        message = (error as { definite?: boolean }).definite ? `Africa’s Talking refused these credentials (${detail}).` : `Could not verify Africa’s Talking (${detail}). Try again in a moment.`;
+      }
+    }
+    await this.audit.record({ actorId: adminId || null, action: 'integration.tested', targetType: 'integration', targetId: 'sms_africas_talking', before: null, after: { environment, ok } });
+    return { object: 'integration_test' as const, integration: 'sms_africas_talking', environment, ok, message, tested_at: new Date().toISOString() };
   }
 
   /** Engineering escalations: the repository read with BitoCard's token. */

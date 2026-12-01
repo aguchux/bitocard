@@ -5,6 +5,7 @@ import { ApiError } from '../common/errors/api-error.js';
 import type { Platform } from '../generated/prisma/client.js';
 import { inProductWords } from '../products/product.js';
 import type { AppConfig } from '../config/config.js';
+import { acceptedRecipient, maskNumber, type AfricasTalkingReply } from './africas-talking-sms.js';
 
 export type SmsMessage = { to: string; text: string };
 
@@ -222,17 +223,15 @@ export class SmsService {
     const response = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json', apiKey: config.AFRICASTALKING_API_KEY! }, body, signal: AbortSignal.timeout(10_000) });
     const reply = await response.text();
     if (!response.ok) throw new Error(`Africa's Talking HTTP ${response.status}: ${reply.slice(0, 200)}`);
-    let result: { SMSMessageData?: { Message?: string; Recipients?: Array<{ statusCode?: number; status?: string; messageId?: string }> } };
+    let result: AfricasTalkingReply;
     try {
-      result = JSON.parse(reply) as typeof result;
+      result = JSON.parse(reply) as AfricasTalkingReply;
     } catch {
       throw new Error(`Africa's Talking sent an unreadable reply: ${reply.slice(0, 200)}`);
     }
-    const recipients = result.SMSMessageData?.Recipients ?? [];
-    const accepted = recipients.find(recipient => recipient.statusCode === 100 || recipient.statusCode === 101);
-    if (!accepted) {
-      throw new Error(`Africa's Talking rejected the SMS: ${recipients.map(recipient => recipient.status).join(', ') || result.SMSMessageData?.Message || 'no recipients'}`);
-    }
+    // Processed, Sent and Queued are taken; taken is not delivered, so the message ID is logged to match its delivery report.
+    const accepted = acceptedRecipient(result);
+    this.logger.log({ to: maskNumber(message.to), messageId: accepted.messageId ?? null, status: accepted.status ?? null, cost: accepted.cost ?? null, from: from ?? null }, 'SMS taken by Africa’s Talking');
     return accepted.messageId ?? null;
   }
 

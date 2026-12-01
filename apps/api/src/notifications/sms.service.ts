@@ -3,6 +3,7 @@ import { IntegrationsService } from '../integrations/integrations.service.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { ApiError } from '../common/errors/api-error.js';
 import { inProductWords } from '../products/product.js';
+import { acceptedRecipient, africasTalkingBase, maskNumber, type AfricasTalkingReply } from './africas-talking-sms.js';
 
 export type SmsMessage = { to: string; text: string };
 
@@ -41,22 +42,20 @@ export class SmsService {
     const body = new URLSearchParams({ username: config.AFRICASTALKING_USERNAME, to: message.to, message: message.text });
     if (config.AFRICASTALKING_SENDER_ID) body.set('from', config.AFRICASTALKING_SENDER_ID);
     // The sandbox account (username `sandbox`) has its own address; an address set in Settings wins (tests use a fake).
-    const base = config.AFRICASTALKING_API_URL ?? (config.AFRICASTALKING_USERNAME === 'sandbox' ? 'https://api.sandbox.africastalking.com' : 'https://api.africastalking.com');
-    const url = `${base.replace(/\/+$/, '')}/version1/messaging`;
+    const url = `${africasTalkingBase(config.AFRICASTALKING_USERNAME, config.AFRICASTALKING_API_URL)}/version1/messaging`;
     // Africa's Talking answers in XML unless JSON is asked for.
     const response = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json', apiKey: config.AFRICASTALKING_API_KEY }, body, signal: AbortSignal.timeout(10_000) });
     const reply = await response.text();
     if (!response.ok) throw new Error(`Africa's Talking HTTP ${response.status}: ${reply.slice(0, 200)}`);
-    let result: { SMSMessageData?: { Message?: string; Recipients?: Array<{ statusCode?: number; status?: string }> } };
+    let result: AfricasTalkingReply;
     try {
-      result = JSON.parse(reply) as typeof result;
+      result = JSON.parse(reply) as AfricasTalkingReply;
     } catch {
       throw new Error(`Africa's Talking sent an unreadable reply: ${reply.slice(0, 200)}`);
     }
-    const recipients = result.SMSMessageData?.Recipients ?? [];
-    if (!recipients.some(recipient => recipient.statusCode === 100 || recipient.statusCode === 101)) {
-      throw new Error(`Africa's Talking rejected the SMS: ${recipients.map(recipient => recipient.status).join(', ') || result.SMSMessageData?.Message || 'no recipients'}`);
-    }
+    const accepted = acceptedRecipient(result);
+    // Taken is not delivered: its delivery report (to /v1/webhooks/africas-talking/sms) says whether it arrived, by this ID.
+    this.logger.log({ to: maskNumber(message.to), country: countryCode, messageId: accepted.messageId ?? null, status: accepted.status ?? null, cost: accepted.cost ?? null, from: config.AFRICASTALKING_SENDER_ID ?? null }, 'SMS taken by Africa’s Talking');
     return 'africas_talking';
   }
 

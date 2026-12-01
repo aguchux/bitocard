@@ -107,6 +107,9 @@ test('Africa’s Talking’s address can be set (tests and sandbox), and a refus
   try {
     assert.equal(await service.sendForCountry('KE', { to: '+254711123456', text: 'Code 123456' }), 'africas_talking');
     assert.equal(urls[0], 'https://sms.example.test/version1/messaging');
+    // Queued (102) is taken like Sent: it was refused before, so queued codes failed although they were on their way.
+    status = 102;
+    assert.equal(await service.sendForCountry('KE', { to: '+254711123456', text: 'Code 123456' }), 'africas_talking');
     status = 403;
     await assert.rejects(service.sendForCountry('KE', { to: '+254711123456', text: 'Code 123456' }), /rejected the SMS/);
     // Its XML answer (sent when JSON is not asked for) is reported as such, never mistaken for a parsing bug.

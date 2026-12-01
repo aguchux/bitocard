@@ -239,11 +239,11 @@ const platformGroups: Array<Omit<IntegrationGroup, 'section' | 'adapterReady'>> 
   {
     id: 'sms_africas_talking',
     name: 'SMS verification (Africa’s Talking)',
-    description: 'Select Africa’s Talking for a country in Markets after connecting this integration.',
+    description: 'Select Africa’s Talking for a country in Markets after connecting this integration. Delivery reports: set Messaging > SMS > Callback URLs > Delivery Reports to https://api.bitocard.com/v1/webhooks/africas-talking/sms?token=<the Africa’s Talking callback token>.',
     fields: [
       field('AFRICASTALKING_USERNAME', 'Username', { required: true, help: 'Your app’s username in the Africa’s Talking dashboard (sandbox for its test account).' }),
       secret('AFRICASTALKING_API_KEY', 'API key'),
-      field('AFRICASTALKING_SENDER_ID', 'Sender ID', { required: false, help: 'An approved alphanumeric sender ID or short code; leave empty for the shared one.' }),
+      field('AFRICASTALKING_SENDER_ID', 'Sender ID', { required: false, help: 'An approved alphanumeric sender ID or short code; leave empty for the shared one. In Nigeria, codes reach numbers on the do-not-disturb list only from a sender ID registered with Africa’s Talking for transactional messages.' }),
       field('AFRICASTALKING_API_URL', 'API address', { kind: 'url', required: false, help: 'Leave empty: the live address, or the sandbox one for the username sandbox.' }),
     ],
   },
