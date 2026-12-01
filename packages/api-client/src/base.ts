@@ -165,6 +165,7 @@ export const tagTypes = [
   'Order',
   'Supplier',
   'SupplierFunding',
+  'PrestmitSandbox',
   'Report',
   'Product',
   'PricingRule',

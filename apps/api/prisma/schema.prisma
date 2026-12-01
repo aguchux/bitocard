@@ -4856,6 +4856,32 @@ model GiftCardSellOffer {
 }
 
 /// A customer's gift card sold to Prestmit through BitoCard: credited to their wallet once Prestmit approves it, never before.
+/// Admins' runs against Prestmit's sandbox (sell approved, sell rejected, buy, withdrawal), with the references Prestmit
+/// gave and the webhooks it sent, to show Prestmit before going live. Never live money: refused unless its Sandbox is on.
+model PrestmitSandboxTest {
+  id                String    @id @default(uuid()) @db.Uuid
+  /// sell_approved, sell_rejected, buy or withdrawal.
+  kind              String
+  /// BitoCard's reference sent as `uniqueIdentifier` (`bc_pt_<id>`).
+  uniqueIdentifier  String    @unique @map("unique_identifier")
+  /// Prestmit's trade reference or withdrawal id.
+  providerReference String?   @map("provider_reference")
+  /// Prestmit's status (PENDING, COMPLETED, REJECTED, FAILED, APPROVED…), or `error` when it refused.
+  status            String
+  /// What was tested: the card, amount, bank account; never codes or PINs.
+  details           Json      @default("{}")
+  lastError         String?   @map("last_error")
+  /// Webhooks Prestmit sent about it: `{ event, status, received_at }`.
+  webhooks          Json      @default("[]")
+  createdById       String?   @map("created_by_id") @db.Uuid
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+  checkedAt         DateTime? @map("checked_at")
+
+  @@index([createdAt])
+  @@map("prestmit_sandbox_tests")
+}
+
 model GiftCardSale {
   id                   String            @id @default(uuid()) @db.Uuid
   /// Shown as GS-000123.

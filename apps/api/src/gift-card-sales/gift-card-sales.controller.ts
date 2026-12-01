@@ -20,6 +20,7 @@ import { ProductOnly } from '../products/product.js';
 import { SettingsModule } from '../settings/settings.module.js';
 import { GiftCardSalesService } from './gift-card-sales.service.js';
 import { prestmitSignatureValid } from './prestmit.js';
+import { AdminPrestmitSandboxController, PrestmitSandboxService } from './prestmit-sandbox.js';
 
 class OffersQueryDto {
   @IsOptional() @Matches(/^gift_cards:[A-Z]{2}:[a-z0-9-]{1,80}$/, { message: 'product must be a gift card product key' })
@@ -141,11 +142,12 @@ export class PrestmitWebhookController {
     private readonly sales: GiftCardSalesService,
     private readonly integrations: IntegrationsService,
     private readonly modules: ModuleRef,
+    private readonly sandbox: PrestmitSandboxService,
   ) {}
 
   @Post()
   @HttpCode(HttpStatus.OK)
-  receive(@Req() req: Request & { rawBody?: Buffer }) {
+  async receive(@Req() req: Request & { rawBody?: Buffer }) {
     if (!prestmitSignatureValid(this.integrations.config.PRESTMIT_WEBHOOK_SECRET, req.rawBody, req.get('x-prestmit-signature'))) {
       throw new ApiError(HttpStatus.UNAUTHORIZED, 'authentication_error', 'signature_invalid', 'The signature does not match.');
     }
@@ -155,6 +157,8 @@ export class PrestmitWebhookController {
     } catch {
       return { received: true };
     }
+    // About one of admins' sandbox tests (sell, buy or withdrawal): recorded on it, and nothing else happens.
+    if (await this.sandbox.recordWebhook(payload)) return { received: true };
     const event = (payload as { event?: unknown } | null)?.event;
     if (typeof event === 'string' && event.startsWith('giftcard-trade.buy.')) {
       return this.modules.get(SupplierWebhooksService, { strict: false }).receivePrestmitBuy(req.rawBody!, payload);
@@ -214,8 +218,8 @@ export class AdminGiftCardSalesController {
 
 @Module({
   imports: [CheckoutModule, IdentityModule, SettingsModule],
-  controllers: [GiftCardSellOffersController, CustomerGiftCardSalesController, ResellerGiftCardSalesController, PrestmitWebhookController, AdminGiftCardSalesController],
-  providers: [GiftCardSalesService],
+  controllers: [GiftCardSellOffersController, CustomerGiftCardSalesController, ResellerGiftCardSalesController, PrestmitWebhookController, AdminGiftCardSalesController, AdminPrestmitSandboxController],
+  providers: [GiftCardSalesService, PrestmitSandboxService],
   exports: [GiftCardSalesService],
 })
 export class GiftCardSalesModule {}

@@ -63,6 +63,11 @@ export type PrestmitBuyTrade = {
 
 export type PrestmitCode = { cardNumber: string; pinCode: string | null; claimUrl: string | null; expireDate: string | null };
 
+export type PrestmitAccount = { nairaBalance: number | null; hasAccountPin: boolean; withdrawal2fa: boolean; frozen: boolean };
+export type PrestmitBankAccount = { id: string; bank: string; accountName: string; last4: string; status: string };
+/** A Naira withdrawal: PENDING, then APPROVED/COMPLETED or REJECTED. */
+export type PrestmitWithdrawal = { id: string; reference: string | null; status: string; amount: number | null; rejectReason: string | null };
+
 /** Prestmit's country names, as it writes them, to ISO codes. */
 const countries: Record<string, string> = {
   USA: 'US', 'UNITED STATES': 'US', US: 'US', UK: 'GB', 'UNITED KINGDOM': 'GB', CANADA: 'CA', AUSTRALIA: 'AU', GERMANY: 'DE', FRANCE: 'FR',
@@ -309,6 +314,99 @@ export class Prestmit {
   async buyCodes(reference: string): Promise<PrestmitCode[]> {
     const body = await this.call('GET', `/giftcard-trade/buy/fetch-codes/${encodeURIComponent(reference)}`);
     return codesOf(Array.isArray(body) ? body : record(body).data);
+  }
+
+  // The account and withdrawals (Naira wallet to a Nigerian bank account).
+
+  /** The account: its Naira balance and whether it has a PIN or withdrawal 2FA (`general/user`). */
+  async account(): Promise<PrestmitAccount> {
+    const body = record(await this.call('GET', '/general/user'));
+    const user = record(body.data ?? body);
+    const naira = Number(user.nairaBalance);
+    return {
+      nairaBalance: Number.isFinite(naira) ? naira : null,
+      hasAccountPin: user.hasAccountPIN === true,
+      withdrawal2fa: user.withdrawal2fa === true,
+      frozen: user.isFrozen === true,
+    };
+  }
+
+  /** Nigerian banks a Naira bank account can be added at. */
+  async nigerianBanks(): Promise<Array<{ id: string; name: string }>> {
+    const body = record(await this.call('GET', '/general/nigerian-banks'));
+    return list(body.data ?? body).map(record).filter(bank => bank.available !== false && bank.id !== undefined).map(bank => ({ id: String(bank.id), name: String(bank.name ?? bank.id) }));
+  }
+
+  /** The account's Naira bank accounts (first page, 10). */
+  async bankAccounts(): Promise<PrestmitBankAccount[]> {
+    const body = record(await this.call('GET', '/bank-accounts/naira/list', { page: '1' }));
+    return list(body.data).map(item => this.bankAccount(item));
+  }
+
+  /** Adds a Naira bank account; Prestmit checks it with the bank first. */
+  async addBankAccount(input: { bankId: string; accountNumber: string; uniqueIdentifier: string }): Promise<PrestmitBankAccount> {
+    const fields = { bankId: input.bankId, accountNumber: input.accountNumber, uniqueIdentifier: input.uniqueIdentifier };
+    const body = record(await this.call('POST', '/bank-accounts/naira/create', fields, formOf(fields)));
+    return this.bankAccount(body.data ?? body);
+  }
+
+  /**
+   * Asks for a Naira withdrawal to one of the account's bank accounts (at least ₦1,000), with BitoCard's reference as
+   * `uniqueIdentifier`. The account PIN authorises it; `2fa_code` is six zeroes, as Prestmit says for accounts without
+   * withdrawal 2FA (an account with it cannot withdraw through the API).
+   */
+  async withdraw(input: { bankAccountId: string; amount: number; uniqueIdentifier: string; narration?: string }): Promise<PrestmitWithdrawal> {
+    const pin = this.options.accountPin?.trim();
+    if (!pin) throw new ProviderError('prestmit', 'the account PIN is not set', true);
+    const fields: Record<string, string> = {
+      bankAccountId: input.bankAccountId,
+      amount: String(input.amount),
+      wallet: 'NAIRA',
+      currentAccountPIN: pin,
+      '2fa_code': '000000',
+      uniqueIdentifier: input.uniqueIdentifier,
+      ...(input.narration ? { userNarration: input.narration } : {}),
+    };
+    const body = record(await this.call('POST', '/wallet/fiat/create-withdrawal', fields, formOf(fields)));
+    return this.withdrawal(body.withdrawalRequest ?? record(body.data).withdrawalRequest ?? body.data ?? body);
+  }
+
+  /** The withdrawal made with BitoCard's reference (or Prestmit's id), from the latest pages of the Naira withdrawal history. */
+  async findWithdrawal(match: { uniqueIdentifier?: string; id?: string }, maxPages = 4): Promise<PrestmitWithdrawal | null> {
+    for (let page = 1; page <= maxPages; page += 1) {
+      const body = record(await this.call('GET', '/wallet/fiat/withdrawal-history', { wallet: 'NAIRA', page: String(page) }));
+      const data = record(body.data);
+      const rows = list(Array.isArray(body.data) ? body.data : (data.withdrawals ?? data.data)).map(record);
+      const row = rows.find(item => (match.id && String(item.id ?? '') === match.id) || (match.uniqueIdentifier && [item.partnersApiIdentifier, item.uniqueIdentifier].some(value => value === match.uniqueIdentifier)));
+      if (row) return this.withdrawal(row);
+      if (rows.length < 10) break;
+    }
+    return null;
+  }
+
+  private bankAccount(value: unknown): PrestmitBankAccount {
+    const account = record(value);
+    const bank = record(account.nigerianBank);
+    const number = String(account.accountNumber ?? '');
+    return {
+      id: String(account.id ?? ''),
+      bank: String(bank.name ?? account.bank ?? ''),
+      accountName: String(account.accountName ?? ''),
+      last4: number.slice(-4),
+      status: String(account.status ?? ''),
+    };
+  }
+
+  private withdrawal(value: unknown): PrestmitWithdrawal {
+    const item = record(value);
+    const amount = Number(item.amount);
+    return {
+      id: String(item.id ?? item.reference ?? ''),
+      reference: typeof item.reference === 'string' ? item.reference : null,
+      status: String(item.status ?? 'PENDING').toUpperCase(),
+      amount: Number.isFinite(amount) ? amount : null,
+      rejectReason: typeof item.rejectReason === 'string' && item.rejectReason.trim() ? item.rejectReason.trim() : null,
+    };
   }
 
   private buyTrade(value: unknown): PrestmitBuyTrade {
