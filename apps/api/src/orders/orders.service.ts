@@ -798,6 +798,7 @@ export class OrdersService {
     return {
       ...this.present(order),
       reseller_id: order.resellerId,
+      account: await this.accountOf(order),
       needs_review: order.needsReview,
       supplier: {
         code: order.supplierCode,
@@ -835,6 +836,26 @@ export class OrdersService {
         postings: e.postings.map(p => ({ account: p.account.kind, owner: p.account.ownerKey, currency: p.account.currency, amount: Number(p.amountMinor) })),
       })),
     };
+  }
+
+  /**
+   * Whose account the order was placed from, for admins: the store customer who bought it at checkout, else the
+   * reseller account's owner (their own systems or the API). Name, email and mobile (confirmed or not, as `phone_verified`
+   * says); null when neither can be found.
+   */
+  private async accountOf(order: { customerId: string | null; resellerId: string }) {
+    if (order.customerId) {
+      const customer = await this.prisma.customer.findUnique({ where: { id: order.customerId }, select: { id: true, name: true, email: true, phone: true, phoneVerifiedAt: true } });
+      if (customer) return { kind: 'customer' as const, id: customer.id, name: customer.name, email: customer.email, phone: customer.phone, phone_verified: Boolean(customer.phone && customer.phoneVerifiedAt) };
+    }
+    const reseller = await this.prisma.reseller.findUnique({
+      where: { id: order.resellerId },
+      select: { id: true, name: true, signupPhone: true, members: { where: { role: 'owner' }, take: 1, select: { user: { select: { name: true, email: true, phone: true, phoneVerifiedAt: true } } } } },
+    });
+    const owner = reseller?.members[0]?.user;
+    if (!reseller || !owner) return null;
+    const verified = Boolean(owner.phone && owner.phoneVerifiedAt);
+    return { kind: 'reseller' as const, id: reseller.id, business: reseller.name, name: owner.name, email: owner.email, phone: verified ? owner.phone : (owner.phone ?? reseller.signupPhone), phone_verified: verified };
   }
 
   async adminRequery(id: string) {

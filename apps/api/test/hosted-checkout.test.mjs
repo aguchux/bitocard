@@ -74,7 +74,7 @@ function storeServer(subdomain = null) {
       headers: {
         ...(subdomain ? { 'bitocard-store': subdomain } : {}),
         ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
-        ...(token ? { 'bitocard-customer-session': token } : {}),
+        ...(token ? { 'bitocard-customer-session': token, 'bitocard-transaction-pin': '246802' } : {}),
         ...(method === 'POST' ? { 'idempotency-key': `store-${Date.now()}-${Math.random()}` } : {}),
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -102,6 +102,9 @@ async function customer(subdomain = null) {
   const signup = await shopper.post('/v1/store/account/signup', { name: 'Chi Okafor', email, password: 'correct horse battery', country: 'NG' });
   assert.equal(signup.status, 201, JSON.stringify(signup.json));
   assert.equal((await shopper.post('/v1/store/account/email/verify', { code: await lastEmailCode(server.app, email) })).status, 200);
+  // Paying needs a transaction PIN (sent with every signed-in request above).
+  assert.equal((await shopper.post('/v1/store/account/transaction-pin/code')).status, 200);
+  assert.equal((await shopper.post('/v1/store/account/transaction-pin', { code: await lastEmailCode(server.app, email), pin: '246802' })).status, 200);
   shopper.email = email;
   shopper.id = signup.json.customer.id;
   return shopper;
@@ -133,6 +136,8 @@ describe('refunding delivered checkout orders', () => {
     assert.equal(refunded.status, 200, JSON.stringify(refunded.json));
     assert.equal(refunded.json.status, 'refunded');
     assert.deepEqual([refunded.json.checkout.id, refunded.json.checkout.own_gateway, refunded.json.checkout.gateway], [started.json.id, false, 'stripe'], 'admins see the store checkout');
+    // The store customer who placed it, with their email and mobile (none given here).
+    assert.deepEqual(refunded.json.account, { kind: 'customer', id: shopper.id, name: 'Chi Okafor', email: shopper.email, phone: null, phone_verified: false });
 
     const after = await shopper.get(`/v1/store/checkouts/${started.json.id}`);
     assert.deepEqual([after.json.status, Boolean(after.json.refunded_at)], ['refunded', true]);

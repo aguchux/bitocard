@@ -21,6 +21,7 @@ import {
   KeyValue,
   Notice,
   PageHeader,
+  PhoneContact,
   RefreshFailed,
   Select,
   Skeleton,
@@ -157,6 +158,51 @@ export default function OrderPage() {
               </dl>
             </Card>
           </div>
+
+          {order.account ? (
+            <Card>
+              <CardHeader
+                title={order.account.kind === "customer" ? "Customer" : "Account owner"}
+                description={order.account.kind === "customer" ? "The store customer who placed this order." : `Placed through ${order.account.business}'s account (their own systems or the API).`}
+              />
+              <div className="p-5 sm:p-6">
+                <KeyValue
+                  items={[
+                    {
+                      label: "Name",
+                      value:
+                        order.account.kind === "customer" ? (
+                          <AppLink href={`/storefront/customers/${order.account.id}`} className="font-medium text-blue-600 hover:underline">
+                            {order.account.name}
+                          </AppLink>
+                        ) : (
+                          order.account.name
+                        ),
+                    },
+                    {
+                      label: "Email",
+                      value: (
+                        <a href={`mailto:${order.account.email}`} className="font-medium text-blue-600 hover:underline">
+                          {order.account.email}
+                        </a>
+                      ),
+                    },
+                    {
+                      label: "Mobile",
+                      value: order.account.phone ? (
+                        <span className="inline-flex flex-wrap items-center gap-2">
+                          <PhoneContact phone={order.account.phone} />
+                          {order.account.phone_verified ? null : <span className="text-xs text-muted">Not confirmed</span>}
+                        </span>
+                      ) : (
+                        "—"
+                      ),
+                    },
+                  ]}
+                />
+              </div>
+            </Card>
+          ) : null}
 
           <Card>
             <CardHeader

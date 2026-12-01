@@ -251,9 +251,19 @@ export type Order = {
   completed_at: string | null;
 };
 export type AdminOrder = Order & { reseller_id: string; needs_review: boolean; supplier: string };
+/**
+ * Whose account an order was placed from: the store customer who bought it at checkout, or the reseller account's
+ * owner (their own systems or the API). `phone_verified` says whether the mobile was confirmed.
+ */
+export type AdminOrderAccount =
+  | { kind: 'customer'; id: string; name: string; email: string; phone: string | null; phone_verified: boolean }
+  | { kind: 'reseller'; id: string; business: string; name: string; email: string; phone: string | null; phone_verified: boolean };
+
 export type AdminOrderDetail = Order & {
   reseller_id: string;
   needs_review: boolean;
+  /** Null on API versions before it, or when the account cannot be found. */
+  account?: AdminOrderAccount | null;
   /** `reported_cost`: what the supplier said it charged; `cost_mismatch`: it differs from `cost` (a changed discount or commission). */
   supplier: { code: string; reference: string; transaction_id: string | null; cost: number; currency: string; reported_cost: number | null; cost_mismatch: boolean };
   checks: number;

@@ -149,7 +149,7 @@ describe('live orders', () => {
 
   test('a Reloadly gift card: codes delivered and encrypted, wholesale taken, supplier cost recorded, nothing about the supplier shown', async () => {
     reloadly.state.orderReply = { status: 'SUCCESSFUL' };
-    const { browser } = await funded();
+    const { browser, email, resellerId } = await funded();
     const q = await quote(browser, { product_id: await amazon(), face_value: 2500, quantity: 2 });
     const order = (await browser.post('/v1/orders', { quote_id: q.id })).json;
     assert.equal(order.status, 'completed');
@@ -175,6 +175,9 @@ describe('live orders', () => {
     assert.deepEqual([trace.supplier.code, trace.attempts.length, trace.attempts[0].outcome], ['reloadly', 1, 'completed']);
     assert.deepEqual(trace.ledger.map(e => e.type), ['hold', 'hold_capture', 'order_cost']);
     assert.equal(trace.deliveries, undefined, 'admins trace orders without seeing codes');
+    // Placed through the API: the account is the reseller's owner, with their email and the mobile they gave.
+    assert.deepEqual([trace.account.kind, trace.account.id, trace.account.name, trace.account.email, trace.account.business], ['reseller', resellerId, 'Ada Obi', email, 'Ada Digital']);
+    assert.ok('phone' in trace.account && 'phone_verified' in trace.account);
   });
 
   test('a pending top-up holds the money until a later check confirms it', async () => {
