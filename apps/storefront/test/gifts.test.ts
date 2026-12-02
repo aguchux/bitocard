@@ -225,6 +225,44 @@ describe("the gift's card and its pages", () => {
     expect(missing.status).toBe(404);
   });
 
+  test("the preview JPEG stays under WhatsApp's limit, even with a busy photo behind the card", async () => {
+    const sharp = (await import("sharp")).default;
+    // A photo of pure noise: the hardest picture there is to compress.
+    const noise = Buffer.alloc(900 * 1100 * 3);
+    for (let i = 0; i < noise.length; i++) noise[i] = (i * 2654435761) >>> 24;
+    const photo = await sharp(noise, { raw: { width: 900, height: 1100, channels: 3 } }).png().toBuffer();
+    const real = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const address = String(input);
+      if (address.startsWith("http://api.test")) return reply({ ...view, background_url: "https://media.test/banner.png" });
+      if (address === "https://media.test/banner.png") return new Response(new Uint8Array(photo), { headers: { "content-type": "image/png" } });
+      return real(input, init);
+    }));
+    const { GET } = await import("@/app/g/[token]/card.jpg/route");
+    const res = await GET(new Request(`https://bitocard.com/g/${token}/card.jpg`), { params: Promise.resolve({ token }) });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("image/jpeg");
+    expect(res.headers.get("x-robots-tag")).toBe("noindex");
+    const bytes = Buffer.from(await res.arrayBuffer());
+    expect(bytes.length).toBeLessThanOrEqual(290_000);
+    expect(await sharp(bytes).metadata()).toMatchObject({ format: "jpeg", width: 1200, height: 630 });
+  }, 30_000);
+
+  test("the link preview names the gift, uses full addresses on the store's own host, and leads with the JPEG", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => reply({ ...view, message: "Happy birthday!" })));
+    setRequest({ host: "bitocard.com" }, {});
+    const { generateMetadata } = await import("@/app/g/[token]/page");
+    const meta = await generateMetadata({ params: Promise.resolve({ token }) });
+    const og = meta.openGraph as { url: string; siteName: string; images: Array<{ url: string; type: string; width: number }> };
+    expect(og.url).toMatch(new RegExp(`^https?://[^/]+/g/${token}$`));
+    expect(og.siteName).toBe("Bitocard Gift");
+    expect(og.images[0]).toMatchObject({ url: `${og.url}/card.jpg`, type: "image/jpeg", width: 1200 });
+    expect(og.images[1]!.url).toBe(`${og.url}/card.png`);
+    expect(meta.description).toContain("Happy birthday!");
+    expect((meta.twitter as { card: string }).card).toBe("summary_large_image");
+    expect(meta.robots).toMatchObject({ index: false, follow: false });
+  });
+
   test("gift links are never crawled", () => {
     const rules = robots().rules as { disallow: string[] };
     expect(rules.disallow).toContain("/g/");

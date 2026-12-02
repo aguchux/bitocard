@@ -17,6 +17,7 @@
     "country-flag-icons": "^1.6.20",
     "lucide-react": "^1.52.0",
     "next": "16.3.6",
+    "sharp": "^0.35.5",
     "qrcode": "^1.5.4",
     "react": "19.2.8",
     "react-dom": "19.2.8",

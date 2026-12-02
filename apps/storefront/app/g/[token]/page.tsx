@@ -4,29 +4,47 @@ import { notFound } from "next/navigation";
 import { Gift, LockKeyhole } from "lucide-react";
 import { brand } from "@bitocard/ui/site";
 import { ClaimForm } from "@/components/app/gifts/claim-form";
-import { currentCustomer } from "@/lib/customer";
+import { currentCustomer, siteOrigin } from "@/lib/customer";
+import { giftCardColor } from "@/lib/gift-card";
 import { giftTitle, giftView } from "@/lib/gifts";
 import { money } from "@/lib/money";
 
 type Props = { params: Promise<{ token: string }> };
 
 /**
- * A gift's link preview: its own drawn card (amount, network, who sent it). Never indexed, and no Referer to other
- * sites (the link is the gift's value for a public gift).
+ * A gift's link preview: its own drawn card (amount, network, who sent it, the sender's banner), as a JPEG small enough
+ * for WhatsApp (`card.jpg`, under 300 KB) with the PNG after it, at absolute addresses on this store's own host (a
+ * reseller's gift is read on its store), with the full Open Graph and X tags previews read. Never indexed, and no
+ * Referer to other sites (the link is the gift's value for a public gift).
  */
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { token } = await params;
   const gift = await giftView(token);
-  const title = gift ? `${gift.sender_name} sent you ${money(gift.face_value, gift.face_currency)} ${giftTitle(gift)}` : "A gift";
-  const description = gift ? "Claim it in seconds: enter your number and it is sent to your phone." : undefined;
-  const image = { url: `/g/${token}/card.png`, width: 1200, height: 630, alt: title };
+  if (!gift) return { title: "A gift", robots: { index: false, follow: false }, referrer: "no-referrer" };
+  const origin = await siteOrigin();
+  const url = `${origin}/g/${token}`;
+  const amount = money(gift.face_value, gift.face_currency);
+  const what = giftTitle(gift);
+  const title = gift.giveaway ? `${gift.sender_name} is giving away ${amount} ${what}` : `${gift.sender_name} sent you ${amount} ${what}`;
+  const action = gift.kind === "gift_card" ? "enter your email and the code is sent to you" : `enter your number and the ${gift.kind === "data" ? "data" : "airtime"} is sent to your phone`;
+  const lead = gift.status === "open" ? `Claim it in seconds: ${action}.` : gift.status === "claimed" ? "This gift has been claimed." : "This gift has ended.";
+  const description = `${gift.message ? `“${gift.message}” ` : ""}${lead}`.slice(0, 200);
+  const alt = `${amount} ${what} gift from ${gift.sender_name}`;
+  const images = [
+    { url: `${url}/card.jpg`, secureUrl: `${url}/card.jpg`, type: "image/jpeg", width: 1200, height: 630, alt },
+    { url: `${url}/card.png`, secureUrl: `${url}/card.png`, type: "image/png", width: 1200, height: 630, alt },
+  ];
+  const siteName = gift.store.subdomain === "bitocard" ? "Bitocard Gift" : gift.store.name;
   return {
-    title,
+    title: { absolute: `${title} · ${siteName}` },
     description,
-    robots: { index: false, follow: false },
+    applicationName: siteName,
+    alternates: { canonical: url },
+    robots: { index: false, follow: false, nocache: true, googleBot: { index: false, follow: false, noimageindex: true } },
     referrer: "no-referrer",
-    openGraph: gift ? { title, description, images: [image] } : undefined,
-    twitter: gift ? { card: "summary_large_image", title, description, images: [image.url] } : undefined,
+    openGraph: { type: "website", url, siteName, locale: "en_GB", title, description, images },
+    twitter: { card: "summary_large_image", title, description, images: [{ url: images[0]!.url, alt }] },
+    other: { "theme-color": giftCardColor(gift.store.color) },
   };
 }
 
