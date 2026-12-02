@@ -191,7 +191,7 @@ export class CustomerGiftsController {
     private readonly backgrounds: GiftBackgroundsService,
   ) {}
 
-  /** A banner for a gift's card (JPEG or PNG, at most 1 MB and 1600 pixels on its longest side, at least 600 × 315; its metadata removed). */
+  /** A banner for a gift's card (JPEG or PNG, at most 1 MB and 1600 pixels on its longest side, at least 315 × 315, best a 630 × 630 square; its metadata removed). */
   @UseGuards(CustomerGuard)
   @Post('backgrounds')
   @SkipIdempotency()

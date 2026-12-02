@@ -4,6 +4,7 @@ import { BookUser, Gift } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
 import { Image } from 'expo-image';
 import { Alert, StyleSheet, View } from 'react-native';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
 import { BrandTile, networkBrand } from '@/components/brand-tile';
 import { ContactPicker } from '@/components/contact-picker';
@@ -95,15 +96,26 @@ export default function ClaimGift() {
   };
   const failure = claim.error instanceof ApiError ? claim.error.message : claim.error ? 'Something went wrong. Try again.' : null;
 
+  const cardColor = gift.store.color && /^#[0-9a-f]{6}$/i.test(gift.store.color) ? gift.store.color : theme.navy;
   return (
     <Page>
-      <View style={[styles.card, { backgroundColor: gift.store.color && /^#[0-9a-f]{6}$/i.test(gift.store.color) ? gift.store.color : theme.navy }]}>
+      <View style={[styles.card, { backgroundColor: cardColor }]}>
         {gift.background_url ? (
-          <>
-            {/* The whole picture, never cropped, against the card's right edge; the store's colour fills the rest. */}
-            <Image source={{ uri: gift.background_url }} style={StyleSheet.absoluteFill} contentFit="contain" contentPosition="right" accessibilityIgnoresInvertColors />
-            <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(7,15,76,0.5)' }]} />
-          </>
+          <View style={styles.bannerSquare} pointerEvents="none">
+            {/* A square on the card's right edge (the full height), fading into the card's colour on its left. */}
+            <Image source={{ uri: gift.background_url }} style={StyleSheet.absoluteFill} contentFit="cover" accessibilityIgnoresInvertColors />
+            <Svg style={StyleSheet.absoluteFill} preserveAspectRatio="none" viewBox="0 0 100 100">
+              <Defs>
+                <LinearGradient id="fade" x1="0" y1="0" x2="1" y2="0">
+                  <Stop offset="0" stopColor={cardColor} stopOpacity={1} />
+                  <Stop offset="0.16" stopColor={cardColor} stopOpacity={0.82} />
+                  <Stop offset="0.42" stopColor={cardColor} stopOpacity={0.35} />
+                  <Stop offset="0.7" stopColor={cardColor} stopOpacity={0} />
+                </LinearGradient>
+              </Defs>
+              <Rect x="0" y="0" width="100" height="100" fill="url(#fade)" />
+            </Svg>
+          </View>
         ) : null}
         <View style={styles.row}>
           <T kind="small" color="#ffffff" style={{ flex: 1 }}>
@@ -218,6 +230,7 @@ export default function ClaimGift() {
 
 const styles = StyleSheet.create({
   card: { borderRadius: 24, padding: 20, gap: 12, overflow: 'hidden' },
+  bannerSquare: { position: 'absolute', top: 0, right: 0, bottom: 0, aspectRatio: 1 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
 });

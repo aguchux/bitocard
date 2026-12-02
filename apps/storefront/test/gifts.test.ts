@@ -225,7 +225,7 @@ describe("the gift's card and its pages", () => {
     expect(missing.status).toBe(404);
   });
 
-  test("the preview JPEG stays under WhatsApp's limit, even with a busy photo behind the card", async () => {
+  test("the preview stays a PNG under WhatsApp's limit, even with a busy photo behind the card; the JPEG is never progressive", async () => {
     const sharp = (await import("sharp")).default;
     // A photo of pure noise: the hardest picture there is to compress.
     const noise = Buffer.alloc(900 * 1100 * 3);
@@ -238,16 +238,15 @@ describe("the gift's card and its pages", () => {
       if (address === "https://media.test/banner.png") return new Response(new Uint8Array(photo), { headers: { "content-type": "image/png" } });
       return real(input, init);
     }));
-    // The preview's address, card.png: too heavy as a PNG with this photo, so a baseline JPEG (never progressive:
-    // WhatsApp draws those as a small square, not the full card).
+    // The preview's address, card.png: too heavy as a full PNG with this photo, so the same picture in 256 colours.
     const { GET } = await import("@/app/g/[token]/card.png/route");
     const res = await GET(new Request(`https://bitocard.com/g/${token}/card.png`), { params: Promise.resolve({ token }) });
     expect(res.status).toBe(200);
-    expect(res.headers.get("content-type")).toBe("image/jpeg");
+    expect(res.headers.get("content-type")).toBe("image/png");
     expect(res.headers.get("x-robots-tag")).toBe("noindex");
     const bytes = Buffer.from(await res.arrayBuffer());
     expect(bytes.length).toBeLessThanOrEqual(290_000);
-    expect(await sharp(bytes).metadata()).toMatchObject({ format: "jpeg", width: 1200, height: 630, isProgressive: false });
+    expect(await sharp(bytes).metadata()).toMatchObject({ format: "png", width: 1200, height: 630 });
     // Resized on request, whole: 600 wide keeps the card's shape; an odd width rounds up to an offered one.
     const jpg = (await import("@/app/g/[token]/card.jpg/route")).GET;
     const small = await jpg(new Request(`https://bitocard.com/g/${token}/card.jpg?w=600`), { params: Promise.resolve({ token }) });
@@ -298,19 +297,15 @@ describe("the store's brand on the card", () => {
 });
 
 describe("Bitocard Gift banners and branding", () => {
-  test("a banner is never cut: scaled to fit, shown whole on the card; too small is refused before it is sent", async () => {
-    const { bannerScale, bannerProblem } = await import("@/lib/gift-banner");
-    const { bannerPlacement } = await import("@/lib/gift-card");
-    expect(bannerScale(2400, 1260)).toEqual({ width: 1200, height: 630 });
-    expect(bannerScale(1080, 1350)).toEqual({ width: 960, height: 1200 });
-    expect(bannerScale(800, 600)).toEqual({ width: 800, height: 600 });
-    expect(bannerPlacement(1200, 630)).toEqual({ left: 0, top: 0, width: 1200, height: 630 });
-    expect(bannerPlacement(960, 1200)).toEqual({ left: 696, top: 0, width: 504, height: 630 });
-    expect(bannerPlacement(3000, 630)).toEqual({ left: 0, top: 189, width: 1200, height: 252 });
-    expect(bannerProblem(600, 900)).toBeNull();
-    expect(bannerProblem(400, 800)).toMatch(/too small/);
-    expect(bannerProblem(1600, 900)).toBeNull();
-    expect(bannerProblem(500, 500)).toMatch(/too small/);
+  test("a banner is the picture's middle square (630 × 630 at most, fading into the card); too small is refused before it is sent", async () => {
+    const { bannerCrop, bannerProblem, bannerSize, bannerMaxBytes } = await import("@/lib/gift-banner");
+    expect(bannerSize).toEqual({ width: 630, height: 630 });
+    expect(bannerMaxBytes).toBeLessThanOrEqual(150_000);
+    expect(bannerCrop(1200, 630)).toEqual({ x: 285, y: 0, size: 630 });
+    expect(bannerCrop(1080, 1350)).toEqual({ x: 0, y: 135, size: 1080 });
+    expect(bannerCrop(630, 630)).toEqual({ x: 0, y: 0, size: 630 });
+    expect(bannerProblem(400, 900)).toBeNull();
+    expect(bannerProblem(1200, 300)).toMatch(/too small/);
   });
 
   test("the banner is sent with the gift only as an upload's id", async () => {

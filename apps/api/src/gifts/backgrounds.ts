@@ -8,17 +8,16 @@ import { MediaStorage } from '../media/storage.js';
 
 export type BackgroundUpload = { buffer: Buffer; mimetype: string; size: number };
 
-/** The card is 1200 × 630 (1.91:1): a banner is drawn on it whole, as big as fits. */
-export const giftBackgroundSize = { width: 1200, height: 630 } as const;
+/** The card is 1200 × 630: a banner is a 630 × 630 square on its right edge, fading into the card's colour. */
+export const giftBackgroundSize = { width: 630, height: 630 } as const;
 /**
  * A banner's most: 1 MB and 1600 pixels on its longest side. The card (and its link preview) carries the banner, and
- * WhatsApp shows no full card for a preview over about 300 KB: the apps send at most 1200 pixels, compressed to about
- * 300 KB, so these limits only stop what never went through them.
+ * WhatsApp shows no full card for a preview over about 300 KB: the apps send a 630 × 630 square of about 150 KB, so these limits only stop what never went through them.
  */
 export const giftBackgroundMaxBytes = 1024 * 1024;
 export const giftBackgroundMaxEdge = 1600;
 /** The least a banner may be, so it is not blurred across the card. */
-export const giftBackgroundMin = { width: 600, height: 315 } as const;
+export const giftBackgroundMin = { width: 315, height: 315 } as const;
 /** Uploads a customer may make a day (each is a public file). */
 export const giftBackgroundsPerDay = 20;
 

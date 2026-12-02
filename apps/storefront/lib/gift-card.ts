@@ -79,17 +79,9 @@ export function imageSize(bytes: Buffer): { width: number; height: number } | nu
   return null;
 }
 
-/** Where the whole banner sits on the 1200 × 630 card: as big as fits, against the right edge, never cropped. */
-export function bannerPlacement(width: number, height: number, card = { width: 1200, height: 630 }) {
-  const scale = Math.min(card.width / width, card.height / height);
-  const w = Math.round(width * scale);
-  const h = Math.round(height * scale);
-  return { left: card.width - w, top: Math.round((card.height - h) / 2), width: w, height: h };
-}
-
 /**
  * The sender's banner for the card, as a data address with its size: only an https PNG or JPEG under 4 MB, fetched
- * within 4 seconds; otherwise null (the card falls back to the store's colours). The card shows it whole.
+ * within 4 seconds; otherwise null (the card falls back to the store's colours). The card draws it as a square on its right.
  */
 export async function giftCardBackground(url: string | null | undefined) {
   if (!url || !/^https:\/\//.test(url)) return null;

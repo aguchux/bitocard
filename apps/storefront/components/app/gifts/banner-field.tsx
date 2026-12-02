@@ -5,8 +5,8 @@ import { ImagePlus, LoaderCircle, X } from "lucide-react";
 import { bannerImage, bannerSize } from "@/lib/gift-banner";
 
 /**
- * Send a gift's optional banner: a picture (an event, an idea, a promotion) shown behind the gift's card. Scaled down (never cut)
- * in the browser, uploaded at once through this site, then sent with the gift as `background_id`.
+ * Send a gift's optional banner: a picture (an event, an idea, a promotion) shown behind the gift's card. Cut to a
+ * square and made small in the browser, uploaded at once through this site, then sent with the gift as `background_id`.
  */
 export function BannerField({ onChange }: { onChange?: () => void }) {
   const input = useRef<HTMLInputElement>(null);
@@ -39,9 +39,9 @@ export function BannerField({ onChange }: { onChange?: () => void }) {
       <span className="text-sm font-semibold">Banner (optional)</span>
       <input type="hidden" name="background_id" value={banner?.id ?? ""} />
       {banner ? (
-        <div className="relative overflow-hidden rounded-2xl ring-1 ring-slate-200">
+        <div className="relative w-40 overflow-hidden rounded-2xl ring-1 ring-slate-200 sm:w-48">
           {/* eslint-disable-next-line @next/next/no-img-element -- the sender's own upload, shown as stored */}
-          <img src={banner.url} alt="Your banner" className="aspect-[1200/630] w-full bg-slate-100 object-contain" />
+          <img src={banner.url} alt="Your banner" className="aspect-square w-full object-cover" />
           <button
             type="button"
             onClick={() => {
@@ -54,14 +54,14 @@ export function BannerField({ onChange }: { onChange?: () => void }) {
           </button>
         </div>
       ) : (
-        <button type="button" disabled={busy} onClick={() => input.current?.click()} className="flex aspect-[1200/630] w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50 text-sm font-semibold text-slate-600 hover:border-brand-400 hover:text-navy-900 disabled:opacity-60">
+        <button type="button" disabled={busy} onClick={() => input.current?.click()} className="flex aspect-square w-40 flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50 text-sm font-semibold text-slate-600 hover:border-brand-400 hover:text-navy-900 disabled:opacity-60">
           {busy ? <LoaderCircle className="size-6 animate-spin" aria-hidden="true" /> : <ImagePlus className="size-6" aria-hidden="true" />}
-          {busy ? "Adding your banner…" : "Add a picture behind the gift card"}
+          {busy ? "Adding…" : "Add a picture"}
         </button>
       )}
       <input ref={input} type="file" accept="image/jpeg,image/png" className="sr-only" tabIndex={-1} aria-label="Choose a banner picture" onChange={event => void choose(event.target.files?.[0])} />
       <span className="text-xs text-slate-500">
-        Promote an event or an idea. Best {bannerSize.width} × {bannerSize.height} pixels (JPEG or PNG); the whole picture is shown, made smaller here to keep the card quick to share. Anyone with the gift&apos;s link sees it.
+        Promote an event or an idea. A square picture on the right of the card, fading into it (JPEG or PNG; we cut it to a square around its middle, best {bannerSize.width} × {bannerSize.height} pixels). Anyone with the gift&apos;s link sees it.
       </span>
       {error ? (
         <span role="alert" className="text-sm text-red-700">

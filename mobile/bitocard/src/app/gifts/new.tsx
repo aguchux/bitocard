@@ -369,7 +369,7 @@ export default function SendGift() {
         <T kind="label">Banner (optional)</T>
         {banner ? (
           <View>
-            <Image source={{ uri: banner.url }} style={[styles.banner, { borderColor: theme.line }]} contentFit="contain" accessibilityLabel="Your banner" />
+            <Image source={{ uri: banner.url }} style={[styles.banner, { borderColor: theme.line }]} contentFit="cover" accessibilityLabel="Your banner" />
             <Pressable accessibilityRole="button" accessibilityLabel="Remove the banner" onPress={() => setBanner(null)} hitSlop={8} style={[styles.bannerRemove, { backgroundColor: theme.card }]}>
               <X size={18} color={theme.text} />
             </Pressable>
@@ -440,7 +440,7 @@ export default function SendGift() {
 
 const styles = StyleSheet.create({
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  banner: { width: '100%', aspectRatio: 1200 / 630, borderRadius: 16, borderWidth: 1 },
+  banner: { width: 160, aspectRatio: 1, borderRadius: 16, borderWidth: 1 },
   bannerEmpty: { borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center', gap: 6 },
   bannerRemove: { position: 'absolute', top: 8, right: 8, width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
   terms: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, minHeight: 44 },

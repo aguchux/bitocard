@@ -50,13 +50,6 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 function Shell({ store, children }: { store: string | null; children: React.ReactNode }) {
   return (
     <div className="min-h-svh bg-canvas text-navy-900">
-      <header className="border-b border-slate-100 bg-white">
-        <div className="mx-auto flex h-16 max-w-2xl items-center px-4 sm:px-6">
-          <Link href="/" className="truncate text-lg font-extrabold">
-            {store ?? brand.name}
-          </Link>
-        </div>
-      </header>
       <main id="main" className="mx-auto grid max-w-2xl gap-5 px-4 py-6 sm:px-6 sm:py-10">
         {children}
       </main>
