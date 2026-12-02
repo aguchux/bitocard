@@ -61,7 +61,7 @@ export function BannerField({ onChange }: { onChange?: () => void }) {
       )}
       <input ref={input} type="file" accept="image/jpeg,image/png" className="sr-only" tabIndex={-1} aria-label="Choose a banner picture" onChange={event => void choose(event.target.files?.[0])} />
       <span className="text-xs text-slate-500">
-        Promote an event or an idea. Best {bannerSize.width} × {bannerSize.height} pixels (JPEG or PNG); the whole picture is shown. Anyone with the gift&apos;s link sees it.
+        Promote an event or an idea. Best {bannerSize.width} × {bannerSize.height} pixels (JPEG or PNG); the whole picture is shown, made smaller here to keep the card quick to share. Anyone with the gift&apos;s link sees it.
       </span>
       {error ? (
         <span role="alert" className="text-sm text-red-700">

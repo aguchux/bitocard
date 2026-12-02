@@ -223,6 +223,15 @@ describe('gifts', () => {
     await fetch(again.json.upload.url, { method: 'PUT', headers: again.json.upload.headers, body: small });
     const refused = await sender.post(`/v1/store/gifts/backgrounds/uploads/${again.json.id}/complete`);
     assert.deepEqual([refused.status, refused.json.error.code], [400, 'banner_too_small'], 'checked as a sent file is');
+
+    // Kept light for the card and its link preview: over 1 MB is refused before any link is given, over 1600 pixels once checked.
+    const heavy = await sender.post('/v1/store/gifts/backgrounds/uploads', { content_type: 'image/jpeg', size: 1024 * 1024 + 1 });
+    assert.equal(heavy.status, 400);
+    const huge = jpeg(2400, 1260);
+    const third = await sender.post('/v1/store/gifts/backgrounds/uploads', { content_type: 'image/jpeg', size: huge.length });
+    await fetch(third.json.upload.url, { method: 'PUT', headers: third.json.upload.headers, body: huge });
+    const tooLarge = await sender.post(`/v1/store/gifts/backgrounds/uploads/${third.json.id}/complete`);
+    assert.deepEqual([tooLarge.status, tooLarge.json.error.code], [400, 'banner_too_large']);
   });
 
   test('a banner behind the card: uploaded first (checked, its location removed, public), then named by the sender only', async () => {

@@ -22,9 +22,8 @@ import { TransactionPinGuard } from '../customers/transaction-pin.js';
 import { ProductOnly } from '../products/product.js';
 import { SettingsModule } from '../settings/settings.module.js';
 import { SkipIdempotency } from '../common/idempotency/idempotency.interceptor.js';
-import { maxDocumentBytes } from '../kyc/files.js';
 import { MediaStorage } from '../media/storage.js';
-import { type BackgroundUpload, GiftBackgroundsService } from './backgrounds.js';
+import { type BackgroundUpload, GiftBackgroundsService, giftBackgroundMaxBytes } from './backgrounds.js';
 import { giftTokenPattern, GiftsService } from './gifts.service.js';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -35,7 +34,7 @@ class BackgroundUploadDto {
   @IsIn(['image/jpeg', 'image/png'])
   content_type: 'image/jpeg' | 'image/png';
 
-  @IsInt() @Min(1) @Max(4 * 1024 * 1024)
+  @IsInt() @Min(1) @Max(giftBackgroundMaxBytes)
   size: number;
 }
 
@@ -192,11 +191,11 @@ export class CustomerGiftsController {
     private readonly backgrounds: GiftBackgroundsService,
   ) {}
 
-  /** A banner for a gift's card (JPEG or PNG, at most 4 MB, at least 600 × 315; its metadata removed). */
+  /** A banner for a gift's card (JPEG or PNG, at most 1 MB and 1600 pixels on its longest side, at least 600 × 315; its metadata removed). */
   @UseGuards(CustomerGuard)
   @Post('backgrounds')
   @SkipIdempotency()
-  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: maxDocumentBytes + 1, files: 1, fields: 1 } }))
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: giftBackgroundMaxBytes + 1, files: 1, fields: 1 } }))
   background(@CurrentCustomer() caller: CustomerCaller, @UploadedFile() file?: BackgroundUpload) {
     return this.backgrounds.upload(caller.customer, file);
   }

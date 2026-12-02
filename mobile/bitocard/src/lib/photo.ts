@@ -1,4 +1,5 @@
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
+import { getInfoAsync } from 'expo-file-system/legacy';
 import * as ImagePicker from 'expo-image-picker';
 
 /** The longest side a card photo is sent at: sharp enough to read the code, and well under the API's 4 MB. */
@@ -37,6 +38,9 @@ export const bannerSize = { width: 1200, height: 630 } as const;
 export const bannerMin = { width: 600, height: 315 } as const;
 /** The longest side a banner is sent at: it is never cut, only scaled down. */
 export const bannerEdge = 1200;
+/** What a banner is compressed to (the API refuses over 1 MB), quality stepped down until it fits. */
+export const bannerMaxBytes = 300_000;
+export const bannerQualities = [0.82, 0.72, 0.62, 0.52, 0.42];
 
 /** Why a picture cannot be a banner, or null. */
 export function bannerProblem(width: number, height: number) {
@@ -60,6 +64,12 @@ export async function prepareBanner(photo: PickedPhoto) {
   const longest = Math.max(photo.width, photo.height);
   if (longest > bannerEdge) context.resize(photo.width >= photo.height ? { width: bannerEdge } : { height: bannerEdge });
   const image = await context.renderAsync();
-  const saved = await image.saveAsync({ compress: 0.85, format: SaveFormat.JPEG });
-  return saved.uri;
+  // Kept light: the card and its link preview carry it, and WhatsApp shows no full card past about 300 KB.
+  let uri = '';
+  for (const compress of bannerQualities) {
+    uri = (await image.saveAsync({ compress, format: SaveFormat.JPEG })).uri;
+    const info = await getInfoAsync(uri);
+    if (info.exists && info.size <= bannerMaxBytes) break;
+  }
+  return uri;
 }

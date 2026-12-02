@@ -3,13 +3,20 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import { ApiError } from '../common/errors/api-error.js';
 import type { CustomerWithStore } from '../customers/customers.service.js';
 import { PrismaService } from '../database/prisma.service.js';
-import { checkDocument, maxDocumentBytes } from '../kyc/files.js';
+import { checkDocument } from '../kyc/files.js';
 import { MediaStorage } from '../media/storage.js';
 
 export type BackgroundUpload = { buffer: Buffer; mimetype: string; size: number };
 
-/** The card is 1200 × 630 (1.91:1): a banner is drawn over it edge to edge, cropped to fit. */
+/** The card is 1200 × 630 (1.91:1): a banner is drawn on it whole, as big as fits. */
 export const giftBackgroundSize = { width: 1200, height: 630 } as const;
+/**
+ * A banner's most: 1 MB and 1600 pixels on its longest side. The card (and its link preview) carries the banner, and
+ * WhatsApp shows no full card for a preview over about 300 KB: the apps send at most 1200 pixels, compressed to about
+ * 300 KB, so these limits only stop what never went through them.
+ */
+export const giftBackgroundMaxBytes = 1024 * 1024;
+export const giftBackgroundMaxEdge = 1600;
 /** The least a banner may be, so it is not blurred across the card. */
 export const giftBackgroundMin = { width: 600, height: 315 } as const;
 /** Uploads a customer may make a day (each is a public file). */
@@ -51,7 +58,7 @@ export class GiftBackgroundsService {
    */
   async startUpload(customer: CustomerWithStore, input: { content_type: string; size: number }) {
     this.requireStorage();
-    if (input.size > maxDocumentBytes) throw invalid('A banner can be at most 4 MB.', 'file_too_large');
+    if (input.size > giftBackgroundMaxBytes) throw invalid('A banner can be at most 1 MB. Use a smaller picture.', 'file_too_large');
     const uploadId = randomUUID();
     const link = this.storage.presignUpload(this.stagingKey(customer.id, uploadId), input.content_type, input.size);
     return { object: 'gift_background_upload' as const, id: uploadId, upload: link };
@@ -63,9 +70,9 @@ export class GiftBackgroundsService {
     const key = this.stagingKey(customer.id, uploadId);
     const head = await this.storage.head(key);
     if (!head) throw new ApiError(HttpStatus.NOT_FOUND, 'not_found_error', 'resource_missing', 'The picture has not arrived. Choose it again.', 'id');
-    if (head.size > maxDocumentBytes) {
+    if (head.size > giftBackgroundMaxBytes) {
       await this.storage.remove(key);
-      throw invalid('A banner can be at most 4 MB.', 'file_too_large');
+      throw invalid('A banner can be at most 1 MB. Use a smaller picture.', 'file_too_large');
     }
     const bytes = await this.storage.read(key, head.size);
     try {
@@ -76,11 +83,14 @@ export class GiftBackgroundsService {
   }
 
   private async store(customer: CustomerWithStore, buffer: Buffer, mimetype: string, size: number) {
-    if (size > maxDocumentBytes) throw invalid('A banner can be at most 4 MB.', 'file_too_large');
+    if (size > giftBackgroundMaxBytes) throw invalid('A banner can be at most 1 MB. Use a smaller picture.', 'file_too_large');
     const checked = checkDocument(buffer, mimetype, false);
     if ('problem' in checked) throw invalid(checked.problem, 'file_invalid');
     if (checked.width === null || checked.height === null || checked.width < giftBackgroundMin.width || checked.height < giftBackgroundMin.height) {
       throw invalid(`A banner needs to be at least ${giftBackgroundMin.width} × ${giftBackgroundMin.height} pixels (best ${giftBackgroundSize.width} × ${giftBackgroundSize.height}).`, 'banner_too_small');
+    }
+    if (Math.max(checked.width, checked.height) > giftBackgroundMaxEdge) {
+      throw invalid(`A banner can be at most ${giftBackgroundMaxEdge} pixels on its longest side (best ${giftBackgroundSize.width} × ${giftBackgroundSize.height}).`, 'banner_too_large');
     }
     const today = await this.prisma.giftBackground.count({ where: { customerId: customer.id, createdAt: { gte: new Date(Date.now() - 86_400_000) } } });
     if (today >= giftBackgroundsPerDay) throw new ApiError(HttpStatus.TOO_MANY_REQUESTS, 'rate_limit_error', 'banner_limit', 'You have added as many banners as you can today. Use one you added, or try again tomorrow.', 'file');

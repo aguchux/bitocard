@@ -8,6 +8,9 @@ export const bannerMin = { width: 600, height: 315 } as const;
 
 /** The whole picture scaled to fit within 1200 × 1200 (never enlarged): nothing is cut, the card shows all of it. */
 export const bannerEdge = 1200;
+/** What a banner is compressed to (the API refuses over 1 MB), quality stepped down until it fits. */
+export const bannerMaxBytes = 300_000;
+export const bannerQualities = [0.82, 0.72, 0.62, 0.52, 0.42];
 
 export function bannerScale(width: number, height: number) {
   if (!(width > 0) || !(height > 0)) return { width: 0, height: 0 };
@@ -20,7 +23,7 @@ export function bannerProblem(width: number, height: number) {
   return width < bannerMin.width || height < bannerMin.height ? `This picture is too small. Use one at least ${bannerMin.width} × ${bannerMin.height} pixels (best ${bannerSize.width} × ${bannerSize.height}).` : null;
 }
 
-/** The whole picture, at most 1200 on its longest side (never enlarged), as a JPEG without its metadata. */
+/** The whole picture, at most 1200 on its longest side (never enlarged), as a JPEG of at most about 300 KB without its metadata. */
 export async function bannerImage(file: Blob): Promise<Blob> {
   const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
   try {
@@ -35,7 +38,13 @@ export async function bannerImage(file: Blob): Promise<Blob> {
     context.fillStyle = "#ffffff";
     context.fillRect(0, 0, canvas.width, canvas.height);
     context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    return await new Promise<Blob>((resolve, reject) => canvas.toBlob(blob => (blob ? resolve(blob) : reject(new Error("The picture could not be prepared."))), "image/jpeg", 0.85));
+    // Kept light: the card and its link preview carry it, and WhatsApp shows no full card past about 300 KB.
+    let blob: Blob | null = null;
+    for (const quality of bannerQualities) {
+      blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(made => (made ? resolve(made) : reject(new Error("The picture could not be prepared."))), "image/jpeg", quality));
+      if (blob.size <= bannerMaxBytes) break;
+    }
+    return blob!;
   } finally {
     bitmap.close();
   }
