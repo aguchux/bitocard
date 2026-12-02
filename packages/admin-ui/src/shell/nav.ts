@@ -1,4 +1,4 @@
-import { AlertTriangle, Banknote, FlaskConical, Landmark, Gift, Inbox, LifeBuoy, MessagesSquare, Cpu, Bot, ShieldEllipsis, Bell, CreditCard, MessageSquareWarning, BellRing, PlugZap, Plug, Percent, BadgePercent, Boxes, Building2, ChartNoAxesColumn, Clock, Globe2, History, House, KeyRound, Image, Images, BookImage, LayoutGrid, Shapes, ListChecks, Package, ReceiptText, Settings, ShieldCheck, ScanFace, Smartphone, ToggleRight, TrendingUp, Truck, Users, Wallet, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, Banknote, FlaskConical, Landmark, Gift, Inbox, LifeBuoy, MessagesSquare, Cpu, Bot, ShieldEllipsis, Bell, CreditCard, MessageSquareWarning, BellRing, PlugZap, Plug, Percent, BadgePercent, Boxes, Building2, ChartNoAxesColumn, Clock, Globe2, History, House, KeyRound, Image, Images, BookImage, LayoutGrid, Shapes, ListChecks, Package, ReceiptText, Settings, ShieldCheck, ScanFace, Smartphone, ToggleRight, TrendingUp, Trophy, Truck, Users, Wallet, type LucideIcon } from 'lucide-react';
 import type { AdminRole } from '@bitocard/api-client/admin';
 
 export type SectionKey = 'home' | 'orders' | 'catalog' | 'resellers' | 'verifications' | 'activity' | 'storefront' | 'reports' | 'support' | 'settings';
@@ -109,6 +109,7 @@ export const menus: Record<SectionKey, { title: string; items: SubNavItem[] }> =
       { label: 'P&L', href: '/reports', icon: ChartNoAxesColumn, roles: operationsFinance },
       { label: 'Growth', href: '/reports/growth', icon: TrendingUp, roles: operationsFinance },
       { label: 'Supplier funding', href: '/reports/suppliers', icon: Wallet, roles: operationsFinance },
+      { label: 'Wallet leaderboard', href: '/reports/wallets', icon: Trophy, roles: operationsFinance },
       { label: 'Statements', href: '/reports/statements', icon: ReceiptText, roles: ['finance'] },
     ],
   },
