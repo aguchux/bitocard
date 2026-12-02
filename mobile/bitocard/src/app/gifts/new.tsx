@@ -161,7 +161,7 @@ export default function SendGift() {
   return (
     <Page>
       <T kind="title" accessibilityRole="header">
-        Send a Bito-Gift
+        Send a Bitocard Gift
       </T>
       <Segmented
         label="What to send"

@@ -251,7 +251,7 @@ describe("the store's brand on the card", () => {
   });
 });
 
-describe("Bito-Gift banners and branding", () => {
+describe("Bitocard Gift banners and branding", () => {
   test("a banner is cut to the card's shape around its middle; too small is refused before it is sent", async () => {
     const { bannerCrop, bannerProblem } = await import("@/lib/gift-banner");
     expect(bannerCrop(2400, 1260)).toEqual({ x: 0, y: 0, width: 2400, height: 1260 });
@@ -273,9 +273,9 @@ describe("Bito-Gift banners and branding", () => {
     expect(bodyOf((fetch.mock.calls as unknown as Call[])[1])).not.toHaveProperty("background_id");
   });
 
-  test("bitocard.com's card says Bito-Gift; a reseller's never does; banners only https images", async () => {
+  test("bitocard.com's card says Bitocard Gift; a reseller's never does; banners only https images", async () => {
     const { giftCardBackground, giftCardTag, isBitoGift } = await import("@/lib/gift-card");
-    expect(giftCardTag({ subdomain: "bitocard" })).toBe("Bito-Gift");
+    expect(giftCardTag({ subdomain: "bitocard" })).toBe("Bitocard Gift");
     expect(isBitoGift({ subdomain: "acme" })).toBe(false);
     expect(giftCardTag({ subdomain: "acme" })).toBe("A gift for you");
     expect(await giftCardBackground("http://media.example/b.jpg")).toBeNull();

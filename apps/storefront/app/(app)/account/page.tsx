@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ChevronRight, Gift, PackageCheck, ReceiptText, ShoppingBag, Wallet } from "lucide-react";
+import { ChevronRight, Gift, PackageCheck, ReceiptText, ShoppingBag, UserPlus, Wallet } from "lucide-react";
 import { formatFace, type StoreCheckout, type StoreCustomerSummary, type StoreList, type StoreProduct, type StoreSpinRewards } from "@bitocard/api-client/storefront";
 import { CategoryEntry, ProductLine, SectionTitle, StatCard } from "@/components/app/blocks";
 import { giftCardGroup } from "@/components/app/gift-card-actions";
@@ -49,6 +49,10 @@ export default async function AccountHome({ searchParams }: { searchParams: Prom
   const [sellOpen, promotions, gifts, subdomain] = await Promise.all([sellingOpenIn(customer?.country), currentPromotions(customer?.country), giftOptions(), storeSubdomain()]);
   // bitocard.com only (currentPromotions is null on a reseller's store): invite friends while referrals pay.
   const referral = promotions?.referral ?? null;
+  const giftsOpen = Boolean(gifts?.available);
+  // bitocard.com's own gifts are Bitocard Gifts; a reseller's store never shows BitoCard's name.
+  const bitoGift = !subdomain || subdomain === "bitocard";
+  const giftName = bitoGift ? "Bitocard Gift" : "Send a gift";
   // The airtime exchange is bitocard.com's own, never a reseller's store.
   const exchangeOpen = Boolean((await airtimePool())?.open);
   const topUpOpen = Boolean(navigation.groups.find(group => group.key === "mobile")?.on_sale);
@@ -89,28 +93,46 @@ export default async function AccountHome({ searchParams }: { searchParams: Prom
         </StatsSlider>
       </section>
 
-      {showSpin(rewards) ? (
-        <section aria-label="Spin and win">
-          <SpinDialog rewards={rewards} open={spin === "1"} />
-        </section>
+      {/* Spin and win, Invite friends and Bitocard Gift: one row of three on desktops, stacked on phones and tablets. */}
+      {showSpin(rewards) || referral || giftsOpen ? (
+        <div className="grid gap-4 lg:grid-cols-3">
+          {showSpin(rewards) ? (
+            <section aria-label="Spin and win" className="min-w-0">
+              <SpinDialog rewards={rewards} open={spin === "1"} />
+            </section>
+          ) : null}
+          {referral ? (
+            <section aria-label="Invite friends" className="min-w-0">
+              <Link href="/account/profile/referrals" className="flex h-full items-center gap-4 rounded-3xl bg-pink-50 p-4 ring-1 ring-pink-100 hover:ring-pink-200 sm:p-5">
+                <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-white text-brand-500">
+                  <UserPlus className="size-6" aria-hidden="true" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block font-bold text-navy-900">Invite friends, earn {usd(referral.amount)} each</span>
+                  <span className="block text-sm text-slate-600">You get it when they join and confirm their email.</span>
+                </span>
+                <ChevronRight className="size-5 shrink-0 text-slate-400" aria-hidden="true" />
+              </Link>
+            </section>
+          ) : null}
+          {giftsOpen ? (
+            <section aria-label={giftName} className="min-w-0">
+              <Link href="/account/gifts/new" className="flex h-full items-center gap-4 rounded-3xl bg-gradient-to-r from-navy-900 to-brand-600 p-4 text-white hover:shadow-md sm:p-5">
+                <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-white/15">
+                  <Gift className="size-6" aria-hidden="true" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block font-bold">{giftName}</span>
+                  <span className="block text-sm text-white/80">Send airtime, data or a gift card as a link.</span>
+                </span>
+                <ChevronRight className="size-5 shrink-0 text-white/70" aria-hidden="true" />
+              </Link>
+            </section>
+          ) : null}
+        </div>
       ) : null}
 
-      {referral ? (
-        <section aria-label="Invite friends">
-          <Link href="/account/profile/referrals" className="flex items-center gap-4 rounded-3xl bg-pink-50 p-5 ring-1 ring-pink-100 hover:ring-pink-200">
-            <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-white text-brand-500">
-              <Gift className="size-6" aria-hidden="true" />
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block font-bold text-navy-900">Invite friends, earn {usd(referral.amount)} each</span>
-              <span className="block text-sm text-slate-600">Share your link. You get your bonus when they join and confirm their email.</span>
-            </span>
-            <ChevronRight className="size-5 shrink-0 text-slate-400" aria-hidden="true" />
-          </Link>
-        </section>
-      ) : null}
-
-      <HomeActions giftCards={navigation.groups.find(group => group.key === giftCardGroup)} groups={navigation.groups} sellOpen={sellOpen} topUpOpen={topUpOpen} exchangeOpen={exchangeOpen} giftsOpen={Boolean(gifts?.available)} bitoGift={!subdomain || subdomain === "bitocard"} />
+      <HomeActions giftCards={navigation.groups.find(group => group.key === giftCardGroup)} groups={navigation.groups} sellOpen={sellOpen} topUpOpen={topUpOpen} exchangeOpen={exchangeOpen} giftsOpen={giftsOpen} bitoGift={bitoGift} />
 
       <section aria-labelledby="shop">
         <SectionTitle id="shop" title="Shop by category" href="/account/catalog" />

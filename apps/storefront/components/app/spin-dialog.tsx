@@ -56,7 +56,7 @@ export function SpinDialog({ rewards, open: openOnArrival = false }: { rewards: 
 
   return (
     <>
-      <button type="button" onClick={show} className={`${styles.launch} flex w-full items-center gap-4 rounded-3xl p-4 text-left text-white sm:p-5`}>
+      <button type="button" onClick={show} className={`${styles.launch} flex h-full w-full items-center gap-4 rounded-3xl p-4 text-left text-white sm:p-5`}>
         <span className={styles.miniWheel} aria-hidden="true" />
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-2 font-display text-lg font-extrabold">
@@ -65,10 +65,10 @@ export function SpinDialog({ rewards, open: openOnArrival = false }: { rewards: 
           </span>
           <span className="block text-sm text-white/80">{spinNote(rewards)}</span>
         </span>
-        <span className={`${styles.launchCta} hidden shrink-0 items-center gap-1 rounded-xl px-3.5 py-2 text-sm font-extrabold sm:inline-flex`}>
+        <span className={`${styles.launchCta} hidden shrink-0 items-center gap-1 rounded-xl px-3.5 py-2 text-sm font-extrabold sm:inline-flex lg:hidden`}>
           {rewards.enabled ? "Spin now" : "Open"} <ChevronRight className="size-4" aria-hidden="true" />
         </span>
-        <ChevronRight className="size-5 shrink-0 text-gold-400 sm:hidden" aria-hidden="true" />
+        <ChevronRight className="size-5 shrink-0 text-gold-400 sm:hidden lg:block" aria-hidden="true" />
       </button>
 
       <dialog

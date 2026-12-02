@@ -87,10 +87,10 @@ describe("the Mobile catalogue's tiles", () => {
 });
 
 describe("Home's airtime and data", () => {
-  test("tiles as the app has them, only those offered: three across on phones, six on desktops", () => {
+  test("tiles as the app has them, only those offered: four across at every width", () => {
     const closed = renderToStaticMarkup(createElement(HomeActions, { giftCards: undefined, sellOpen: false, topUpOpen: true, exchangeOpen: false }));
-    expect(closed).toContain("grid-cols-3");
-    expect(closed).toContain("lg:grid-cols-6");
+    expect(closed).toContain("grid-cols-4");
+    expect(closed).not.toContain("lg:grid-cols-6");
     for (const title of ["Buy airtime", "Buy data", "Buy gift cards", "All products"]) expect(closed).toContain(title);
     for (const title of ["Sell gift cards", "Sell airtime", "Buy unused airtime", "Pay bills"]) expect(closed).not.toContain(title);
     expect(closed).toContain('href="/account/topup"');

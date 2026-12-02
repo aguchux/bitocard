@@ -32,7 +32,7 @@ export async function preparePhoto(photo: PickedPhoto) {
   return saved.uri;
 }
 
-/** A Bito-Gift banner fills the gift's card, which is 1200 × 630; the API refuses anything under 600 × 315. */
+/** A Bitocard Gift banner fills the gift's card, which is 1200 × 630; the API refuses anything under 600 × 315. */
 export const bannerSize = { width: 1200, height: 630 } as const;
 export const bannerMin = { width: 600, height: 315 } as const;
 

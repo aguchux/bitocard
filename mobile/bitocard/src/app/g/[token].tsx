@@ -106,7 +106,7 @@ export default function ClaimGift() {
         ) : null}
         <View style={styles.row}>
           <T kind="small" color="#ffffff" style={{ flex: 1 }}>
-            {gift.store.subdomain === 'bitocard' ? 'Bito-Gift' : gift.store.name}
+            {gift.store.subdomain === 'bitocard' ? 'Bitocard Gift' : gift.store.name}
           </T>
           <Gift color="#ffffff" size={20} />
         </View>

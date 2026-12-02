@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { router, type Href } from 'expo-router';
-import { ArrowUpRight, Bell, ChevronRight, Gift, KeyRound, LayoutGrid, RefreshCw, Search, Server, ShieldCheck, Smartphone, Sparkles, Tv, Wallet as WalletIcon, Wifi, Zap } from 'lucide-react-native';
+import { ArrowUpRight, Bell, CreditCard, Gift, KeyRound, LayoutGrid, RefreshCw, Search, Server, ShieldCheck, Smartphone, Sparkles, Tv, Wallet as WalletIcon, Wifi, Zap } from 'lucide-react-native';
 import { Image, Pressable, StyleSheet, useColorScheme, View } from 'react-native';
 
 import { InviteButton, InviteCard } from '@/components/invite';
@@ -16,11 +16,25 @@ import type { AccountSummary, SpinRewards, Wallet } from '@/lib/types';
  * What the "I want to" tiles open: every product BitoCard sells, always shown (as bitocard.com's menu lists every
  * group), a category with nothing on sale in the customer's market saying so on its own screen.
  */
+type Action = { label: string; href: Href; Icon: typeof Gift; tint: 'pink' | 'blue' | 'amber' | 'violet' | 'green' | 'sky' };
+
+/** Bitocard Gift: first in the grid where gifts are open in the customer's market. */
+const giftAction: Action = { label: 'Bitocard Gift', href: '/gifts/new', Icon: Gift, tint: 'pink' };
+
+/** The tiles in rows of `size`, the last row padded with gaps so every tile is the same width. */
+function rowsOf<T>(items: T[], size: number): (T | null)[][] {
+  const rows: (T | null)[][] = [];
+  for (let start = 0; start < items.length; start += size) rows.push(items.slice(start, start + size));
+  const last = rows.at(-1);
+  while (last && last.length < size) last.push(null);
+  return rows;
+}
+
 const actions: { label: string; href: Href; Icon: typeof Gift; tint: 'pink' | 'blue' | 'amber' | 'violet' | 'green' | 'sky' }[] = [
   { label: 'Buy airtime', href: { pathname: '/mobile', params: { kind: 'airtime' } }, Icon: Smartphone, tint: 'pink' },
   { label: 'Buy data', href: { pathname: '/mobile', params: { kind: 'data' } }, Icon: Wifi, tint: 'blue' },
   { label: 'Sell airtime', href: '/airtime/sell', Icon: ArrowUpRight, tint: 'amber' },
-  { label: 'Buy gift cards', href: { pathname: '/gift-cards', params: { mode: 'buy' } }, Icon: Gift, tint: 'violet' },
+  { label: 'Buy gift cards', href: { pathname: '/gift-cards', params: { mode: 'buy' } }, Icon: CreditCard, tint: 'violet' },
   { label: 'Sell gift cards', href: { pathname: '/gift-cards', params: { mode: 'sell' } }, Icon: WalletIcon, tint: 'green' },
   { label: 'Buy unused airtime', href: '/airtime/buy', Icon: RefreshCw, tint: 'sky' },
   { label: 'Pay bills', href: { pathname: '/browse', params: { category: 'bills' } }, Icon: Zap, tint: 'amber' },
@@ -59,7 +73,7 @@ export default function Home() {
   const summary = useQuery({ queryKey: ['account-summary'], queryFn: () => api<AccountSummary>('/v1/store/account/summary') });
   const unread = useQuery({ queryKey: ['notices-unread'], queryFn: () => api<{ unread_count: number }>('/v1/store/account/notifications/unread-count'), refetchInterval: 60_000 });
   const spins = useQuery({ queryKey: ['spins'], queryFn: () => api<SpinRewards>('/v1/store/spins') });
-  // Bito-Gift: offered where gifts are open in the customer's market.
+  // Bitocard Gift: offered where gifts are open in the customer's market.
   const gifts = useQuery({ queryKey: ['gift-options'], queryFn: () => api<GiftOptions>('/v1/store/gifts/options') });
   const giftsOpen = Boolean(gifts.data?.available);
   const firstName = customer?.name.split(/\s+/)[0] ?? '';
@@ -102,7 +116,7 @@ export default function Home() {
         </View>
         <InviteButton country={customer?.country} />
         {giftsOpen ? (
-          <Pressable accessibilityRole="button" accessibilityLabel="Send a Bito-Gift" onPress={() => router.push('/gifts/new')} hitSlop={6} style={[styles.pill, { backgroundColor: theme.pinkSoft }]}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Send a Bitocard Gift" onPress={() => router.push('/gifts/new')} hitSlop={6} style={[styles.pill, { backgroundColor: theme.pinkSoft }]}>
             <Gift color={theme.pinkText} size={18} />
             <T kind="label" color={theme.pinkText} style={{ fontFamily: inter.bold }}>
               Gift
@@ -118,32 +132,24 @@ export default function Home() {
         <T kind="heading" accessibilityRole="header">
           I want to
         </T>
-        {giftsOpen ? (
-          <Pressable accessibilityRole="button" accessibilityLabel="Bito-Gift: send airtime, data or a gift card as a link" onPress={() => router.push('/gifts/new')} style={[styles.bitoGift, { backgroundColor: theme.navy }]}>
-            <View style={styles.bitoGiftIcon}>
-              <Gift color="#ffffff" size={24} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <T kind="label" color="#ffffff" style={{ fontFamily: inter.extrabold, fontSize: 17 }}>
-                Bito-Gift
-              </T>
-              <T kind="small" color="rgba(255,255,255,0.8)">
-                Send airtime, data or a gift card as a link
-              </T>
-            </View>
-            <ChevronRight color="rgba(255,255,255,0.7)" size={20} />
-          </Pressable>
-        ) : null}
         <View style={styles.grid}>
-          {actions.map(({ label, href, Icon, tint }) => (
-            <Pressable key={label} accessibilityRole="button" accessibilityLabel={label} onPress={() => router.push(href)} style={[styles.tile, { backgroundColor: theme.card, borderColor: theme.line }]}>
-              <View style={[styles.tileIcon, { backgroundColor: tileTints[tint][0] }]}>
-                <Icon color={tileTints[tint][1]} size={22} />
-              </View>
-              <T kind="small" style={{ fontFamily: inter.semibold, textAlign: 'center' }}>
-                {label}
-              </T>
-            </Pressable>
+          {rowsOf(giftsOpen ? [giftAction, ...actions] : actions, 4).map((row, index) => (
+            <View key={index} style={styles.gridRow}>
+              {row.map((action, position) =>
+                action ? (
+                  <Pressable key={action.label} accessibilityRole="button" accessibilityLabel={action.label} onPress={() => router.push(action.href)} style={[styles.tile, { backgroundColor: theme.card, borderColor: theme.line }]}>
+                    <View style={[styles.tileIcon, { backgroundColor: tileTints[action.tint][0] }]}>
+                      <action.Icon color={tileTints[action.tint][1]} size={20} />
+                    </View>
+                    <T kind="small" style={{ fontFamily: inter.semibold, textAlign: 'center', fontSize: 12, lineHeight: 15 }}>
+                      {action.label}
+                    </T>
+                  </Pressable>
+                ) : (
+                  <View key={`gap-${position}`} style={styles.tileGap} />
+                ),
+              )}
+            </View>
           ))}
         </View>
       </View>
@@ -193,10 +199,10 @@ const styles = StyleSheet.create({
   search: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, borderRadius: 14, borderWidth: 1, paddingHorizontal: 14 },
   spin: { flexDirection: 'row', alignItems: 'center', gap: 14, borderRadius: 18, padding: 16 },
   pill: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 40, borderRadius: 20, paddingHorizontal: 14 },
-  bitoGift: { flexDirection: 'row', alignItems: 'center', gap: 14, borderRadius: 18, padding: 14 },
-  bitoGiftIcon: { width: 46, height: 46, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.15)' },
   avatar: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  tile: { width: '31%', flexGrow: 1, minHeight: 104, borderRadius: 18, borderWidth: 1, padding: 10, alignItems: 'center', justifyContent: 'center', gap: 10 },
-  tileIcon: { width: 42, height: 42, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
+  grid: { gap: 8 },
+  gridRow: { flexDirection: 'row', gap: 8 },
+  tile: { flex: 1, minHeight: 92, borderRadius: 16, borderWidth: 1, paddingVertical: 10, paddingHorizontal: 4, alignItems: 'center', justifyContent: 'center', gap: 8 },
+  tileGap: { flex: 1 },
+  tileIcon: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
 });

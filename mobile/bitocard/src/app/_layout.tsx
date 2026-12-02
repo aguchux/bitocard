@@ -117,8 +117,8 @@ function ThemedApp() {
         <Stack.Screen name="sold" options={{ title: 'Gift cards you sold' }} />
         <Stack.Screen name="bank-deposit/all" options={{ title: 'Your deposits' }} />
         <Stack.Screen name="referrals" options={{ title: 'Invite friends' }} />
-        <Stack.Screen name="gifts/index" options={{ title: 'Bito-Gift' }} />
-        <Stack.Screen name="gifts/new" options={{ title: 'Send a Bito-Gift' }} />
+        <Stack.Screen name="gifts/index" options={{ title: 'Bitocard Gift' }} />
+        <Stack.Screen name="gifts/new" options={{ title: 'Send a Bitocard Gift' }} />
         <Stack.Screen name="gifts/[id]" options={{ title: 'Your gift' }} />
         <Stack.Screen name="g/[token]" options={{ title: 'A gift for you' }} />
         <Stack.Screen name="r/[code]" options={{ headerShown: false }} />

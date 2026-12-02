@@ -35,7 +35,7 @@ beforeEach(() => {
   });
 });
 
-test('Bito-Gift where gifts are open: a wide tile first in I want to, and Gift beside the greeting', async () => {
+test('Bitocard Gift where gifts are open: the first tile of I want to (four across), and Gift beside the greeting', async () => {
   answers({
     'GET /v1/store/wallet': wallet,
     'GET /v1/store/spins': spins,
@@ -45,17 +45,21 @@ test('Bito-Gift where gifts are open: a wide tile first in I want to, and Gift b
     'GET /v1/store/gifts/options': { object: 'gift_options', available: true, kinds: ['airtime'], visibilities: ['public'], terms_version: 'x', default_expiry_days: 7, max_expiry_days: 30 },
   });
   await renderScreen(<Home />);
-  await fireEvent.press(await screen.findByRole('button', { name: 'Bito-Gift: send airtime, data or a gift card as a link' }));
+  await screen.findByRole('button', { name: 'Bitocard Gift' });
+  const tiles = screen.getAllByRole('button', { name: /^(Bitocard Gift|Buy airtime|Buy data|Sell airtime)$/ });
+  expect(tiles.map(tile => tile.props.accessibilityLabel)).toEqual(['Bitocard Gift', 'Buy airtime', 'Buy data', 'Sell airtime']);
+  await fireEvent.press(screen.getByRole('button', { name: 'Bitocard Gift' }));
   expect(router.push).toHaveBeenCalledWith('/gifts/new');
   (router.push as jest.Mock).mockClear();
-  await fireEvent.press(screen.getByRole('button', { name: 'Send a Bito-Gift' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Send a Bitocard Gift' }));
   expect(router.push).toHaveBeenCalledWith('/gifts/new');
 });
 
 test('no gift tile or button where gifts are closed', async () => {
   await renderScreen(<Home />);
   expect(await screen.findByRole('button', { name: 'Buy airtime' })).toBeTruthy();
-  expect(screen.queryByRole('button', { name: 'Send a Bito-Gift' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Send a Bitocard Gift' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Bitocard Gift' })).toBeNull();
 });
 
 test('every wallet, home currency first, then spin rewards, slid one card at a time with the next peeking', async () => {

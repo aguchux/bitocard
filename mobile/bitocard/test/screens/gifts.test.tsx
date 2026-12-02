@@ -148,11 +148,11 @@ test('Change it sends nothing: the number can be fixed first', async () => {
   expect(mockedApi.mock.calls.some(([path, options]) => path === `/v1/store/gifts/claim/${token}` && options?.body)).toBe(false);
 });
 
-test('a bitocard.com gift is a Bito-Gift; its sender’s banner fills the card', async () => {
+test('a bitocard.com gift is a Bitocard Gift; its sender’s banner fills the card', async () => {
   (useLocalSearchParams as jest.Mock).mockReturnValue({ token });
   answers({ [`GET /v1/store/gifts/claim/${token}`]: { ...view, background_url: 'https://media.bitocard.test/b.jpg' } });
   await renderScreen(<ClaimGift />);
-  expect(await screen.findByText('Bito-Gift')).toBeTruthy();
+  expect(await screen.findByText('Bitocard Gift')).toBeTruthy();
 });
 
 test('a link that is not a gift’s never reaches the API', async () => {

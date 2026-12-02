@@ -3,7 +3,7 @@ import { customerFetch } from "@/lib/customer";
 const json = (data: unknown, status = 200) => Response.json(data, { status, headers: { "cache-control": "no-store" } });
 
 /**
- * A Bito-Gift banner (multipart `file`, already cut to the card's shape in the browser), passed on to the API with the
+ * A Bitocard Gift banner (multipart `file`, already cut to the card's shape in the browser), passed on to the API with the
  * customer's session, which checks it from its bytes, removes its metadata and stores it. Only this site's own pages may
  * call it (`Sec-Fetch-Site`); nothing is kept on this server.
  */

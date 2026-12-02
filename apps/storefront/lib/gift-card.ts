@@ -51,11 +51,11 @@ export async function giftCardLogo(url: string | null | undefined) {
   }
 }
 
-/** bitocard.com's own gifts are Bito-Gifts, with BitoCard's mark; a reseller's store never shows BitoCard's name. */
+/** bitocard.com's own gifts are Bitocard Gifts, with BitoCard's mark; a reseller's store never shows BitoCard's name. */
 export const isBitoGift = (store: { subdomain: string }) => store.subdomain === "bitocard";
 
-/** What the card's pill says: Bito-Gift on bitocard.com, else the store's plain words. */
-export const giftCardTag = (store: { subdomain: string }) => (isBitoGift(store) ? "Bito-Gift" : "A gift for you");
+/** What the card's pill says: Bitocard Gift on bitocard.com, else the store's plain words. */
+export const giftCardTag = (store: { subdomain: string }) => (isBitoGift(store) ? "Bitocard Gift" : "A gift for you");
 
 /**
  * The sender's banner for the card, as a data address: only an https PNG or JPEG under 4 MB, fetched within 4 seconds;

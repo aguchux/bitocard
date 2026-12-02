@@ -37,7 +37,7 @@ async function icon(gift: { kind: string; network: string | null; product: { bra
  * A gift's card (1200 x 630 PNG), its link's preview on WhatsApp, X and Facebook and the picture on its page: the
  * amount, the network, who sent it and their message, the store, and a Claim button (or what became of it). As private
  * as the link itself; kept 10 minutes, as its state changes once claimed. The store's logo leads it (BitoCard's mark on
- * bitocard.com's Bito-Gifts), and a sender's banner, when they added one, fills it behind a navy veil.
+ * bitocard.com's Bitocard Gifts), and a sender's banner, when they added one, fills it behind a navy veil.
  */
 export async function GET(_request: Request, { params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;

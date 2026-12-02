@@ -1,5 +1,5 @@
 /**
- * Bito-Gift banners: the sender's own picture behind their gift's card, which is 1200 × 630 (the size link previews
+ * Bitocard Gift banners: the sender's own picture behind their gift's card, which is 1200 × 630 (the size link previews
  * use). The browser cuts the picture to that shape around its middle and sends a JPEG without its metadata; the API
  * checks it again and refuses anything under 600 × 315.
  */

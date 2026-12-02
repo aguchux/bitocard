@@ -18,7 +18,7 @@ export const giftBackgroundsPerDay = 20;
 const invalid = (message: string, code = 'parameter_invalid') => new ApiError(HttpStatus.BAD_REQUEST, 'invalid_request_error', code, message, 'file');
 
 /**
- * Bito-Gift banners: a sender's own picture behind their gift's card (an event, an idea, a promotion). Uploaded through
+ * Bitocard Gift banners: a sender's own picture behind their gift's card (an event, an idea, a promotion). Uploaded through
  * the API (checked from its bytes, its metadata removed, so no location leaves the phone), stored public, as anyone with
  * the gift's link sees it, then named by the gift (`background_id`) when it is sent: only by the customer who uploaded it.
  */

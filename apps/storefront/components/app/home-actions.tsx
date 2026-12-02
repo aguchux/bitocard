@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowDownToLine, ArrowUpFromLine, ChevronRight, Gift, HandCoins, KeyRound, LayoutGrid, type LucideIcon, Server, ShieldCheck, Smartphone, Tv, Wifi, Zap } from "lucide-react";
+import { ArrowDownToLine, ArrowUpFromLine, CreditCard, Gift, HandCoins, KeyRound, LayoutGrid, type LucideIcon, Server, ShieldCheck, Smartphone, Tv, Wifi, Zap } from "lucide-react";
 import type { StoreNavigationGroup } from "@bitocard/api-client/storefront";
 import { giftCardCount, giftCardGroup, sellCatalogHref } from "./gift-card-actions";
 
@@ -17,11 +17,10 @@ const tints: Record<Tint, string> = {
 };
 
 /**
- * Home's "I want to", as the app's Home has it: Bito-Gift first (a wide tile: send airtime, data or a gift card as a
- * link to claim; "Send a gift" on a reseller's store, which never shows BitoCard's name), then a tile for every product:
- * buying airtime and data, selling and buying unused airtime, buying and selling gift cards, bills, TV, software, VPN,
- * RDP and all products. Three across on phones, four on tablets, six on desktops. An action not offered on the store is
- * left out; buying gift cards and All products always show.
+ * Home's "I want to", as the app's Home has it: equal tiles, four across at every width, Bitocard Gift first (where
+ * gifts are open; "Send a gift" on a reseller's store, which never shows BitoCard's name), then every product: buying
+ * airtime and data, selling and buying unused airtime, buying and selling gift cards, bills, TV, software, VPN, RDP and
+ * all products. An action not offered on the store is left out; buying gift cards and All products always show.
  */
 export function HomeActions({
   giftCards,
@@ -43,10 +42,11 @@ export function HomeActions({
   const count = giftCardCount(giftCards);
   const onSale = (key: string) => Boolean(groups.find(group => group.key === key)?.on_sale);
   const tiles: Tile[] = [
+    { key: "gift", label: bitoGift ? "Bitocard Gift" : "Send a gift", hint: "As a link to claim", href: "/account/gifts/new", icon: Gift, tint: "pink", open: giftsOpen },
     { key: "airtime", label: "Buy airtime", hint: "Any number", href: "/account/topup", icon: Smartphone, tint: "pink", open: topUpOpen },
     { key: "data", label: "Buy data", hint: "Bundles for any number", href: "/account/topup?kind=data", icon: Wifi, tint: "blue", open: topUpOpen },
     { key: "sell-airtime", label: "Sell airtime", hint: "For wallet money", href: "/account/airtime/sell", icon: ArrowUpFromLine, tint: "amber", open: exchangeOpen },
-    { key: "buy-gift-cards", label: "Buy gift cards", hint: count > 0 ? `${count.toLocaleString("en-GB")} cards` : "Local and international", href: `/account/catalog?group=${giftCardGroup}`, icon: Gift, tint: "violet", open: true },
+    { key: "buy-gift-cards", label: "Buy gift cards", hint: count > 0 ? `${count.toLocaleString("en-GB")} cards` : "Local and international", href: `/account/catalog?group=${giftCardGroup}`, icon: CreditCard, tint: "violet", open: true },
     { key: "sell-gift-cards", label: "Sell gift cards", hint: "Paid once accepted", href: sellCatalogHref, icon: HandCoins, tint: "green", open: sellOpen },
     { key: "buy-unused-airtime", label: "Buy unused airtime", hint: "For less than its value", href: "/account/airtime/buy", icon: ArrowDownToLine, tint: "sky", open: exchangeOpen },
     { key: "bills", label: "Pay bills", hint: "Electricity and more", href: "/account/catalog?group=bills", icon: Zap, tint: "amber", open: onSale("bills") },
@@ -56,35 +56,22 @@ export function HomeActions({
     { key: "rdp", label: "RDP", hint: "Remote desktops", href: "/account/catalog?group=rdp", icon: Server, tint: "green", open: onSale("rdp") },
     { key: "all", label: "All products", hint: "The whole catalogue", href: "/account/catalog", icon: LayoutGrid, tint: "sky", open: true },
   ];
-  const giftName = bitoGift ? "Bito-Gift" : "Send a gift";
 
   return (
     <section aria-labelledby="home-actions">
       <h2 id="home-actions" className="mb-3 text-xl font-extrabold tracking-tight text-navy-900">
         I want to
       </h2>
-      {giftsOpen ? (
-        <Link href="/account/gifts/new" className="mb-3 flex items-center gap-4 rounded-3xl bg-gradient-to-r from-navy-900 to-brand-600 p-4 text-white transition hover:-translate-y-0.5 hover:shadow-md sm:p-5">
-          <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-white/15">
-            <Gift className="size-6" aria-hidden="true" />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block text-lg font-extrabold">{giftName}</span>
-            <span className="block text-sm text-white/80">Send airtime, data or a gift card as a link. They claim it in seconds.</span>
-          </span>
-          <ChevronRight className="size-5 shrink-0 text-white/70" aria-hidden="true" />
-        </Link>
-      ) : null}
-      <ul aria-label="What you can do" className="grid grid-cols-3 gap-2.5 sm:grid-cols-4 sm:gap-3 lg:grid-cols-6">
+      <ul aria-label="What you can do" className="grid grid-cols-4 gap-2 sm:gap-3">
         {tiles
           .filter(tile => tile.open)
           .map(tile => (
             <li key={tile.key}>
-              <Link href={tile.href} className="flex h-full min-h-28 flex-col items-center justify-center gap-2 rounded-2xl bg-white p-3 text-center ring-1 ring-slate-200/70 transition hover:-translate-y-0.5 hover:shadow-md">
-                <span className={`grid size-11 place-items-center rounded-xl ${tints[tile.tint]}`}>
+              <Link href={tile.href} className="flex h-full min-h-24 flex-col items-center justify-center gap-2 rounded-2xl bg-white p-2 text-center sm:min-h-28 sm:p-3 ring-1 ring-slate-200/70 transition hover:-translate-y-0.5 hover:shadow-md">
+                <span className={`grid size-10 place-items-center rounded-xl sm:size-11 ${tints[tile.tint]}`}>
                   <tile.icon className="size-5" aria-hidden="true" />
                 </span>
-                <span className="text-sm font-semibold leading-tight text-navy-900">{tile.label}</span>
+                <span className="text-xs font-semibold leading-tight text-navy-900 sm:text-sm">{tile.label}</span>
                 <span className="hidden text-xs text-slate-500 sm:block">{tile.hint}</span>
               </Link>
             </li>
