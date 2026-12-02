@@ -60,6 +60,7 @@ export function SendGiftForm({
   const claims = Math.max(1, Math.floor(Number(claimsText) || 1));
   const [email, setEmail] = useState("");
   const [message, setMessage] = useState("");
+  const [from, setFrom] = useState("");
   const [days, setDays] = useState(String(defaultDays));
   const [edited, setEdited] = useState(0);
   // A preview is for what was asked: any change asks for the price again.
@@ -198,6 +199,17 @@ export function SendGiftForm({
         hint="1 for one person. More makes it a giveaway: one link, and each number or account claims once."
       />
       {visibility === "private" && claims === 1 ? <TextField label="Only for this email (optional)" name="recipient_email" type="email" state={state} value={email} onChange={event => { setEmail(event.target.value); changed(); }} /> : null}
+      <TextField
+        label="From (optional)"
+        name="from_name"
+        state={state}
+        maxLength={40}
+        value={from}
+        onChange={event => { setFrom(event.target.value); changed(); }}
+        autoComplete="organization"
+        placeholder="Your name or your brand"
+        hint="Shown large on the gift's card in place of your name. Leave it empty to use your own first name and initial."
+      />
       <TextField label="Message (optional)" name="message" state={state} maxLength={140} value={message} onChange={event => { setMessage(event.target.value); changed(); }} hint="Up to 140 characters. No links or phone numbers." />
       <BannerField />
       <label className="grid gap-1 text-sm font-semibold">

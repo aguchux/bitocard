@@ -76,6 +76,8 @@ export type CreateGiftInput = {
   /** Face value, minor units (the gift card's value in its own currency). A data plan with one value may leave it out. */
   amount?: number;
   message?: string;
+  /** The name or brand the gift is from, shown in place of the sender's own name (first name and initial) when given. */
+  from_name?: string;
   expires_in_days?: number;
   recipient_email?: string;
   preview?: boolean;
@@ -98,6 +100,15 @@ export function giftMessageProblem(message: string) {
   if (/\d[\d\s-]{6,}\d/.test(message)) return 'A gift message cannot hold phone numbers or codes.';
   if (/[A-Z0-9]{4,}-[A-Z0-9]{4,}/.test(message)) return 'A gift message cannot hold codes.';
   return null;
+}
+
+/** A gift's own "From" (a name or a brand, 2 to 40 characters): what is wrong with it, or null. Never links, numbers or codes. */
+export function giftFromProblem(name: string) {
+  const from = name.trim();
+  if (from.length < 2 || from.length > 40) return 'The name it is from must be 2 to 40 characters.';
+  if (!/^[\p{L}\p{N}][\p{L}\p{N}\p{M} .,&'’!-]*$/u.test(from)) return "The name it is from can hold letters, numbers, spaces and . , & ' ! - only.";
+  const problem = giftMessageProblem(from);
+  return problem ? problem.replace('A gift message', 'The name it is from') : null;
 }
 
 /** "Chidi Okafor" as "Chidi O." */
@@ -242,6 +253,8 @@ export class GiftsService implements OnModuleInit {
     }
 
     if (input.message && giftMessageProblem(input.message)) throw invalid(giftMessageProblem(input.message)!, 'message');
+    const fromName = input.from_name?.trim().replace(/\s+/g, ' ') || null;
+    if (fromName && giftFromProblem(fromName)) throw invalid(giftFromProblem(fromName)!, 'from_name');
     const backgroundUrl = await this.backgrounds.urlFor(customer, input.background_id);
     const limits = await this.limits(seller.country!);
     const days = input.expires_in_days ?? limits.defaultExpiryDays;
@@ -322,7 +335,7 @@ export class GiftsService implements OnModuleInit {
             currency: lock.currency,
             message: input.message?.trim() || null,
             backgroundUrl,
-            senderName: senderNameOf(customer.name),
+            senderName: fromName ?? senderNameOf(customer.name),
             recipientEmail: input.recipient_email?.trim().toLowerCase() || null,
             tokenHash: sha256(token),
             tokenSealed: this.encryption().encrypt(token),

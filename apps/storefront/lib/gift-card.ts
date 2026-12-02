@@ -22,6 +22,8 @@ export function giftCardLines(gift: Pick<GiftClaimView, "face_value" | "face_cur
             : "Airtime, any network",
     badge: (gift.kind === "gift_card" ? (gift.product?.brand ?? "GC") : (gift.network ?? "GO")).slice(0, 2).toUpperCase(),
     from: `From ${gift.sender_name}`,
+    /** Who it is from alone, drawn large in the brand's pink under a small "From". */
+    sender: gift.sender_name,
     message,
     ended,
     button: gift.status === "claimed" ? "Claimed" : gift.status === "claiming" ? "Being sent" : ended ? "Ended" : "Claim",

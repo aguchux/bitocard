@@ -238,17 +238,20 @@ describe("the gift's card and its pages", () => {
       if (address === "https://media.test/banner.png") return new Response(new Uint8Array(photo), { headers: { "content-type": "image/png" } });
       return real(input, init);
     }));
-    const { GET } = await import("@/app/g/[token]/card.jpg/route");
-    const res = await GET(new Request(`https://bitocard.com/g/${token}/card.jpg`), { params: Promise.resolve({ token }) });
+    // The preview's address, card.png: too heavy as a PNG with this photo, so a baseline JPEG (never progressive:
+    // WhatsApp draws those as a small square, not the full card).
+    const { GET } = await import("@/app/g/[token]/card.png/route");
+    const res = await GET(new Request(`https://bitocard.com/g/${token}/card.png`), { params: Promise.resolve({ token }) });
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("image/jpeg");
     expect(res.headers.get("x-robots-tag")).toBe("noindex");
     const bytes = Buffer.from(await res.arrayBuffer());
     expect(bytes.length).toBeLessThanOrEqual(290_000);
-    expect(await sharp(bytes).metadata()).toMatchObject({ format: "jpeg", width: 1200, height: 630 });
+    expect(await sharp(bytes).metadata()).toMatchObject({ format: "jpeg", width: 1200, height: 630, isProgressive: false });
     // Resized on request, whole: 600 wide keeps the card's shape; an odd width rounds up to an offered one.
-    const small = await GET(new Request(`https://bitocard.com/g/${token}/card.jpg?w=600`), { params: Promise.resolve({ token }) });
-    expect(await sharp(Buffer.from(await small.arrayBuffer())).metadata()).toMatchObject({ format: "jpeg", width: 600, height: 315 });
+    const jpg = (await import("@/app/g/[token]/card.jpg/route")).GET;
+    const small = await jpg(new Request(`https://bitocard.com/g/${token}/card.jpg?w=600`), { params: Promise.resolve({ token }) });
+    expect(await sharp(Buffer.from(await small.arrayBuffer())).metadata()).toMatchObject({ format: "jpeg", width: 600, height: 315, isProgressive: false });
     const { previewWidth } = await import("@/lib/gift-card");
     expect([previewWidth(null), previewWidth("250"), previewWidth("700"), previewWidth("5000"), previewWidth("abc")]).toEqual([1200, 300, 800, 1200, 1200]);
   }, 30_000);
@@ -261,7 +264,7 @@ describe("the gift's card and its pages", () => {
     const og = meta.openGraph as { url: string; siteName: string; images: Array<{ url: string; type: string; width: number }> };
     expect(og.url).toMatch(new RegExp(`^https?://[^/]+/g/${token}$`));
     expect(og.siteName).toBe("Bitocard Gift");
-    expect(og.images[0]).toMatchObject({ url: `${og.url}/card.jpg`, type: "image/jpeg", width: 1200 });
+    expect(og.images[0]).toMatchObject({ url: `${og.url}/card.png`, width: 1200 });
     expect(og.images).toHaveLength(1);
     expect(meta.description).toContain("Happy birthday!");
     expect((meta.twitter as { card: string }).card).toBe("summary_large_image");
@@ -358,6 +361,19 @@ describe("giveaways", () => {
     expect(bodyOf(calls[1])).not.toHaveProperty("claims");
     expect(await sendGift({}, form({ visibility: "private", product_id: "", country: "NG", amount: "1000", claims: "3", recipient_email: "a@example.com" }))).toEqual({ error: "A giveaway is for many people: leave the email empty.", field: "recipient_email" });
     expect(await sendGift({}, form({ visibility: "public", product_id: "", country: "NG", amount: "1000", claims: "0" }))).toEqual({ error: "Choose how many people can claim it.", field: "claims" });
+  });
+
+  test("a From of the sender's own is sent (spaces tidied), drawn large on the card; empty sends none", async () => {
+    const fetch = vi.fn(async () => reply({ object: "gift_preview", amount: 100_000, currency: "NGN", terms_version: "2026-12-01" }, 201));
+    vi.stubGlobal("fetch", fetch);
+    await sendGift({}, form({ visibility: "public", product_id: "", country: "NG", amount: "1000", from_name: "  Okpogho   Kingdom " }));
+    await sendGift({}, form({ visibility: "public", product_id: "", country: "NG", amount: "1000", from_name: "   " }));
+    const calls = fetch.mock.calls as unknown as Call[];
+    expect(bodyOf(calls[0]).from_name).toBe("Okpogho Kingdom");
+    expect(bodyOf(calls[1])).not.toHaveProperty("from_name");
+    expect(giftCardLines({ ...view, sender_name: "Okpogho Kingdom" }).sender).toBe("Okpogho Kingdom");
+    const html = renderToStaticMarkup(createElement(SendGiftForm, { country: "NG", currency: "NGN", balance: null, maxDays: 30, defaultDays: 7 }));
+    expect(html).toContain('name="from_name"');
   });
 
   test("the claim form shows places left, this claim's outcome, and when every place is taken", () => {

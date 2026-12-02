@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ImageResponse } from "next/og";
+import sharp from "sharp";
 import { loadFonts, ogImageSize } from "@bitocard/ui/og-image";
 import { networkIcon } from "@/lib/airtime-rules";
 import { bannerPlacement, giftCardBackground, giftCardColor, giftCardLines, giftCardLogo, giftCardTag, isBitoGift } from "@/lib/gift-card";
@@ -81,7 +82,8 @@ export async function drawGiftCard(gift: GiftClaimView) {
         </div>
         <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 32 }}>
           <div style={{ display: "flex", flexDirection: "column", maxWidth: 700 }}>
-            <div style={{ display: "flex", fontSize: 30, fontWeight: 800 }}>{lines.from}</div>
+            <div style={{ display: "flex", fontSize: 20, fontWeight: 800, letterSpacing: 3, textTransform: "uppercase", color: "#ffd1e8" }}>From</div>
+            <div style={{ display: "flex", marginTop: 2, fontSize: 44, fontWeight: 800, letterSpacing: -1, lineHeight: 1.1, color: "#ff2382" }}>{lines.sender}</div>
             {lines.message ? <div style={{ display: "flex", marginTop: 8, fontSize: 26, fontWeight: 600, color: "#dbe1ff" }}>{lines.message}</div> : null}
           </div>
           <div style={{ display: "flex", padding: "20px 40px", borderRadius: 20, background: lines.ended ? "rgba(255,255,255,0.2)" : "#ff2382", fontSize: 34, fontWeight: 800 }}>{lines.button}</div>
@@ -92,4 +94,38 @@ export async function drawGiftCard(gift: GiftClaimView) {
     { ...ogImageSize, fonts },
   );
   return response;
+}
+
+/** WhatsApp shows no preview, or only a small square, for an image over about 300 KB. */
+export const previewMaxBytes = 290_000;
+
+/**
+ * The card for a link preview, whole (never cropped) at `width` × its 1200:630 height: a PNG when one fits under
+ * `previewMaxBytes` (unless a JPEG is asked for), else a baseline JPEG stepped down in quality until it fits. Never a
+ * progressive JPEG: WhatsApp draws those as a small square beside the text instead of the full card.
+ */
+export async function previewImage(gift: GiftClaimView, width: number, prefer: "png" | "jpeg") {
+  const png = Buffer.from(await (await drawGiftCard(gift)).arrayBuffer());
+  const height = Math.round((width * 630) / 1200);
+  const scaled = width === 1200 ? png : await sharp(png).resize(width, height, { fit: "contain", background: "#070f4c" }).png({ compressionLevel: 9 }).toBuffer();
+  if (prefer === "png" && scaled.length <= previewMaxBytes) return { bytes: scaled, type: "image/png" };
+  let jpeg = scaled;
+  for (const quality of [86, 76, 64, 52, 40]) {
+    jpeg = await sharp(scaled).flatten({ background: "#070f4c" }).jpeg({ quality, progressive: false, mozjpeg: false, chromaSubsampling: "4:2:0" }).toBuffer();
+    if (jpeg.length <= previewMaxBytes) break;
+  }
+  return { bytes: jpeg, type: "image/jpeg" };
+}
+
+/** The preview as a response: kept 10 minutes, never indexed, no Referer. */
+export function previewResponse(image: { bytes: Buffer; type: string }) {
+  return new Response(new Uint8Array(image.bytes), {
+    headers: {
+      "content-type": image.type,
+      "content-length": String(image.bytes.length),
+      "cache-control": "public, max-age=600",
+      "referrer-policy": "no-referrer",
+      "x-robots-tag": "noindex",
+    },
+  });
 }

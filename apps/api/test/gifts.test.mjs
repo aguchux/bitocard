@@ -178,6 +178,14 @@ describe('gifts', () => {
     assert.equal(await balance(sender.id), 500_000 - gift.locked);
     assert.equal(await balance(sender.id, 'customer_wallet_locked'), gift.locked);
     assert.equal((await sender.get(`/v1/store/gifts/${gift.id}`)).json.url, gift.url, 'the sender sees the link again');
+
+    // A "From" of their own (a name or a brand) stands in for the sender's name; never a link or a number.
+    const branded = await send(sender, { ...base, from_name: '  Okpogho   Kingdom ' });
+    assert.equal(branded.sender_name, 'Okpogho Kingdom');
+    for (const from_name of ['shop.example.com', 'Call 0803 123 4567', 'x', '<b>Hi</b>']) {
+      const refused = await sender.post('/v1/store/gifts', { ...base, from_name, terms_version: preview.json.terms_version });
+      assert.deepEqual([refused.status, refused.json.error.param], [400, 'from_name'], from_name);
+    }
     await ledgerOk();
   });
 

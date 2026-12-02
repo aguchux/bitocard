@@ -49,6 +49,8 @@ class CreateGiftDto {
   /** Face value, minor units (a gift card's in its own currency). A data plan with one value may leave it out. */
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(maxMinor) amount?: number;
   @IsOptional() @Transform(trim) @IsString() @Length(1, 140) message?: string;
+  /** Who the gift is from, in place of the sender's own name: a name or a brand (2 to 40 characters). */
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(40) from_name?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(365) expires_in_days?: number;
   @IsOptional() @Transform(trim) @IsEmail() @Length(3, 254) recipient_email?: string;
   @IsOptional() preview?: boolean;

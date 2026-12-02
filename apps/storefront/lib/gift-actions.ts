@@ -38,6 +38,8 @@ export async function sendGift(_state: GiftSendState, form: FormData): Promise<G
   if (kind !== "airtime" && !network) return { error: kind === "data" ? "Choose the data plan." : "Choose the gift card.", field: "product_id" };
   if (!network && !/^[A-Z]{2}$/.test(country)) return { error: "Choose the network.", field: "product_id" };
   const message = text(form, "message");
+  // Who it is from, in the sender's own words (a name or a brand): the API checks it.
+  const from = text(form, "from_name").replace(/\s+/g, " ").trim();
   const email = text(form, "recipient_email");
   const days = Number(text(form, "expires_in_days")) || undefined;
   // A giveaway: how many people may claim it (each number and account once).
@@ -50,6 +52,7 @@ export async function sendGift(_state: GiftSendState, form: FormData): Promise<G
     ...(network ? { product_id: network } : { country }),
     ...(amount ? { amount } : {}),
     ...(message ? { message } : {}),
+    ...(from ? { from_name: from } : {}),
     ...(visibility === "private" && email ? { recipient_email: email } : {}),
     ...(days ? { expires_in_days: days } : {}),
     ...(claims > 1 ? { claims } : {}),

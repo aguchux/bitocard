@@ -12,8 +12,8 @@ import { money } from "@/lib/money";
 type Props = { params: Promise<{ token: string }> };
 
 /**
- * A gift's link preview: its own drawn card (amount, network, who sent it, the sender's banner), as a JPEG small enough
- * for WhatsApp (`card.jpg`, under 300 KB, resized on request with `?w=`) and nothing else, at absolute addresses on this store's own host (a
+ * A gift's link preview: its own drawn card (amount, network, who sent it, the sender's banner), small enough for
+ * WhatsApp (`card.png`: the PNG, or a baseline JPEG past 290 KB; resized on request with `?w=`) and nothing else, at absolute addresses on this store's own host (a
  * reseller's gift is read on its store), with the full Open Graph and X tags previews read. Never indexed, and no
  * Referer to other sites (the link is the gift's value for a public gift).
  */
@@ -30,8 +30,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const lead = gift.status === "open" ? `Claim it in seconds: ${action}.` : gift.status === "claimed" ? "This gift has been claimed." : "This gift has ended.";
   const description = `${gift.message ? `“${gift.message}” ` : ""}${lead}`.slice(0, 200);
   const alt = `${amount} ${what} gift from ${gift.sender_name}`;
-  // One image only: some apps take the last `og:image` listed, and the PNG can be too heavy for WhatsApp.
-  const images = [{ url: `${url}/card.jpg`, secureUrl: `${url}/card.jpg`, type: "image/jpeg", width: 1200, height: 630, alt }];
+  // One image only (some apps take the last `og:image` listed): `card.png`, a PNG or, when a photo makes it too heavy for
+  // WhatsApp, a baseline JPEG, so no type is named. WhatsApp drew progressive JPEGs as a small square, not the full card.
+  const images = [{ url: `${url}/card.png`, secureUrl: `${url}/card.png`, width: 1200, height: 630, alt }];
   const siteName = gift.store.subdomain === "bitocard" ? "Bitocard Gift" : gift.store.name;
   return {
     title: { absolute: `${title} · ${siteName}` },
@@ -83,7 +84,9 @@ export default async function GiftPage({ params }: Props) {
       <img src={`/g/${token}/card.png`} alt={`${amount} ${giftTitle(gift)} gift card`} width={1200} height={630} className="w-full rounded-3xl shadow-sm ring-1 ring-slate-200" />
       <section className="rounded-3xl border border-slate-100 bg-white p-5 shadow-sm sm:p-6">
         <h1 className="flex items-center gap-2 text-2xl font-extrabold tracking-tight">
-          <Gift className="size-6 text-brand-500" aria-hidden="true" /> {gift.giveaway ? `${gift.sender_name} is giving away ${amount} ${giftTitle(gift)}` : `${gift.sender_name} sent you ${amount} ${giftTitle(gift)}`}
+          <Gift className="size-6 text-brand-500" aria-hidden="true" /> <span>
+            <span className="text-brand-500">{gift.sender_name}</span> {gift.giveaway ? "is giving away" : "sent you"} {amount} {giftTitle(gift)}
+          </span>
         </h1>
         {gift.message ? <blockquote className="mt-3 rounded-2xl bg-slate-50 p-4 text-slate-700">“{gift.message}”</blockquote> : null}
         <div className="mt-5">
