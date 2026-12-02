@@ -20,7 +20,7 @@ export default function SoldScreen() {
       {sales.data && sales.data.data.length === 0 ? (
         <>
           <T muted>You have not sold a gift card yet.</T>
-          <Button label="Sell a gift card" onPress={() => router.push({ pathname: '/gift-cards', params: { mode: 'sell' } })} />
+          <Button label="Sell a gift card" onPress={() => router.push('/sell')} />
         </>
       ) : null}
       {sales.data?.data.map(sale => {

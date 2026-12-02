@@ -9,6 +9,7 @@ import { usePreventScreenCapture } from 'expo-screen-capture';
 import GiftCardScreen from '@/app/gift-card/[key]';
 import OrderScreen from '@/app/order/[id]';
 import SellCard from '@/app/sell/[key]';
+import SellGiftCard from '@/app/sell/index';
 import { apiUpload } from '@/lib/api';
 
 import { answers, refused, renderScreen } from './helpers';
@@ -77,6 +78,24 @@ test('selling an e-code: the exact payout first, then the code sent with it', as
   const body = form as FormData & { _parts?: [string, unknown][] };
   const parts = Object.fromEntries(body._parts ?? Array.from(body.entries()));
   expect(parts).toEqual({ offer_id: 'off-1', amount: '100', expected_payout: '12480000', code: 'AQ7K-93HDX2-PL4M' });
+});
+
+test('the Sell screen lists only the cards BitoCard buys: a category, then its card, then the sell form', async () => {
+  const card = (id: string, name: string, category: string, form: string, country: string | null) => ({ id, name, category, country, country_label: country ?? 'Any', form, minimum: 10, maximum: 500, currency: 'NGN', rate: 124800, terms: null });
+  answers({
+    'GET /v1/store/gift-card-sales/offers': {
+      ...offers,
+      offers: [card('a1', 'Amazon USA physical', 'Amazon', 'physical', 'US'), card('a2', 'Amazon UK e-code', 'Amazon', 'ecode', 'GB'), card('s1', 'Steam Canada', 'Steam', 'both', 'CA')],
+    },
+  });
+  await renderScreen(<SellGiftCard />);
+  await fireEvent.press(await screen.findByRole('radio', { name: 'Amazon' }));
+  expect(screen.queryByRole('radio', { name: 'Steam' })).toBeNull();
+  await fireEvent.press(screen.getByRole('tab', { name: 'E-code' }));
+  expect(screen.queryByRole('radio', { name: 'Amazon USA physical · ₦1,248.00 per 1' })).toBeNull();
+  await fireEvent.press(screen.getByRole('radio', { name: 'Amazon UK e-code · ₦1,248.00 per 1' }));
+  expect(await screen.findByLabelText('Card code')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'See what you get' })).toBeTruthy();
 });
 
 test('a value outside the card’s limits is refused here; an unchecked identity leads to the check', async () => {

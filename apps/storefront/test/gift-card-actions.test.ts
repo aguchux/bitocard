@@ -22,9 +22,10 @@ describe("gift card actions", () => {
     expect(html).not.toContain("Soon");
   });
 
-  test("where selling is open, Sell opens the gift cards to choose one (each on its Sell tab)", () => {
+  test("where selling is open, Sell opens the Sell screen (the cards the store buys), never the cards on sale", () => {
     const html = render(group(true, 3631), true);
-    expect(html).toContain('href="/account/catalog?group=gift-cards&amp;sell=1"');
+    expect(html).toContain('href="/account/sell"');
+    expect(html).not.toContain("sell=1");
     expect(html).toContain("Sell gift cards");
   });
 

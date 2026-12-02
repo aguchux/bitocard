@@ -181,7 +181,8 @@ export class GiftCardSalesService {
 
   /**
    * What a customer in `country` can sell of a product (`gift_cards:US:amazon`): the cards Prestmit buys of that
-   * brand and country, each at its rate after BitoCard's margin. Public (it says nothing about anyone).
+   * brand and country, each at its rate after BitoCard's margin. Without a product, every card Prestmit buys (matched
+   * to a brand or not), by category then name, for the Sell screen. Public (it says nothing about anyone).
    */
   async offersFor(productKey: string | undefined, country: string | undefined, store?: string) {
     const code = country?.toUpperCase();
@@ -193,7 +194,7 @@ export class GiftCardSalesService {
     const currency = buyer?.currency ?? (code && payoutCountries[code]) ?? null;
     const empty = { object: 'gift_card_sell_options' as const, available: false, reason, currency, offers: [] as ReturnType<GiftCardSalesService['presentOffer']>[] };
     if (!buyer) return empty;
-    const where: Record<string, unknown> = { mode: buyer.mode, provider: 'prestmit', enabled: true, available: true, brand: { not: null } };
+    const where: Record<string, unknown> = { mode: buyer.mode, provider: 'prestmit', enabled: true, available: true };
     if (productKey) {
       const [category, keyCountry, keyBrand] = productKey.split(':');
       if (category !== 'gift_cards' || !keyCountry || !keyBrand) return { ...empty, reason: 'not_sellable' };
@@ -206,9 +207,12 @@ export class GiftCardSalesService {
       where.brand = { in: [...new Set([brand, ...(entry ? [entry] : [])])] };
       where.country = productCountry === 'WW' ? null : productCountry;
     }
-    const offers = await this.prisma.giftCardSellOffer.findMany({ where, orderBy: [{ rate: 'desc' }, { name: 'asc' }], take: productKey ? 20 : 500 });
+    const order = productKey ? [{ rate: 'desc' as const }, { name: 'asc' as const }] : [{ categoryName: 'asc' as const }, { name: 'asc' as const }];
+    const offers = await this.prisma.giftCardSellOffer.findMany({ where, orderBy: order, take: productKey ? 20 : 2000 });
     const shown = offers.filter(offer => this.marginFor(offer) !== null).map(offer => this.presentOffer(offer, buyer.currency, buyer.spreadBps));
-    return { ...empty, available: shown.length > 0, reason: shown.length ? null : 'not_sellable', offers: productKey ? shown : shown.slice(0, 0), count: shown.length };
+    // The Sell screen's categories in reading order, whatever the database's collation (iTunes beside Google Play, not after Z).
+    if (!productKey) shown.sort((a, b) => a.category.localeCompare(b.category, 'en', { sensitivity: 'base' }) || a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }));
+    return { ...empty, available: shown.length > 0, reason: shown.length ? null : 'not_sellable', offers: shown, count: shown.length };
   }
 
   private presentOffer(offer: GiftCardSellOffer, currency: string, spreadBps = 0) {
@@ -216,6 +220,11 @@ export class GiftCardSalesService {
     return {
       id: offer.id,
       name: offer.name,
+      /** Prestmit's category (Amazon, iTunes, Steam…): what the Sell screen picks first. */
+      category: offer.categoryName || offer.name,
+      /** The card's own country, null when it takes any. */
+      country: offer.country,
+      country_label: offer.countryLabel,
       form: offer.form,
       minimum: offer.minimum,
       maximum: maxAmount,

@@ -838,6 +838,11 @@ export type StorePublicSpinClaim = {
 export type GiftCardSellOffer = {
   id: string;
   name: string;
+  /** The buyer's category for the card (Amazon, iTunes, Steam…): the Sell screen picks it first. */
+  category?: string;
+  /** The card's own country, null when it takes any. */
+  country?: string | null;
+  country_label?: string;
   /** How the card is taken: photos of a physical card, its code, or either. */
   form: "physical" | "ecode" | "both";
   /** The smallest and largest card value taken, in the card's own units. */

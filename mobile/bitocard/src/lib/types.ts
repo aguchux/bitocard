@@ -190,7 +190,7 @@ export type CheckoutWithCodes = Checkout & {
   order: (NonNullable<Checkout['order']> & { deliveries?: Delivery[]; redeem_instructions?: string | null }) | null;
 };
 
-export type SellOffer = { id: string; name: string; form: 'physical' | 'ecode' | 'both' | string; minimum: number; maximum: number; currency: string; rate: number; terms: string | null };
+export type SellOffer = { id: string; name: string; /** The buyer's category (Amazon, iTunes, Steam…). */ category?: string; country?: string | null; country_label?: string; form: 'physical' | 'ecode' | 'both' | string; minimum: number; maximum: number; currency: string; rate: number; terms: string | null };
 
 export type SellOptions = { object: 'gift_card_sell_options'; available: boolean; reason: string | null; currency: string | null; offers: SellOffer[] };
 

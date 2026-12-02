@@ -27,6 +27,7 @@ const routes: [RegExp, (match: RegExpExecArray, query: URLSearchParams) => Route
   [/^\/account\/disputes\/([\w-]+)$/, m => (m[1] === 'new' ? '/disputes' : { pathname: '/disputes/[id]', params: { id: m[1]! } })],
   [/^\/account\/disputes$/, () => '/disputes'],
   [/^\/account\/sold$/, () => '/sold'],
+  [/^\/account\/sell$/, () => '/sell'],
   // A gift card's page on bitocard.com (its key as written or encoded, `gift_cards:US:amazon:usd`).
   [/^\/p\/(gift_cards(?::|%3A)[^/]+)$/i, m => ({ pathname: '/gift-card/[key]', params: { key: decodeURIComponent(m[1]!) } })],
   // Any other product's page: bills, pay-TV, software, VPN (airtime and data open the Mobile tab).

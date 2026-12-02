@@ -47,9 +47,9 @@ export default async function SoldPage() {
         </ul>
       ) : (
         <p className="rounded-3xl bg-white p-5 text-slate-600 ring-1 ring-slate-200/70">
-          You have not sold a gift card yet. Open a gift card’s page and choose <span className="font-semibold">Sell</span>.{" "}
-          <Link href="/account/catalog?group=gift-cards" className="font-semibold text-azure-500 hover:underline">
-            Gift cards
+          You have not sold a gift card yet.{" "}
+          <Link href="/account/sell" className="font-semibold text-azure-500 hover:underline">
+            Sell a gift card
           </Link>
         </p>
       )}

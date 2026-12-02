@@ -10,6 +10,13 @@ export async function sellOptionsFor(productKey: string, country: string | null)
   return result.ok ? result.data : null;
 }
 
+/** Every card the store buys from customers in `country`, by category: the Sell screen's choices (null when the store says nothing). */
+export async function allSellOptions(country: string | null | undefined) {
+  if (!country) return null;
+  const result = await storeApi<GiftCardSellOptions>(`/v1/store/gift-card-sales/offers?country=${encodeURIComponent(country)}`, { fresh: true });
+  return result.ok ? result.data : null;
+}
+
 /** Whether customers in `country` can sell any gift card (Home's Sell card). */
 export async function sellingOpenIn(country: string | null | undefined) {
   if (!country) return false;

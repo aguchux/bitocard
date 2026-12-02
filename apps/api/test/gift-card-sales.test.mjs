@@ -196,6 +196,15 @@ describe('selling gift cards in the sandbox', () => {
     // A synced key with a variant where the brand would be still finds the card by the product's own brand.
     await prisma.product.create({ data: { key: 'gift_cards:US:amazon-us', category: 'gift_cards', country: 'US', brand: 'amazon', name: 'Amazon US', faceCurrency: 'USD', denominationType: 'range', minValueMinor: 500n, maxValueMinor: 50_000n } });
     assert.equal((await fetch(`${server.base}/v1/store/gift-card-sales/offers?product=gift_cards:US:amazon-us&country=NG`).then(res => res.json())).offers[0]?.name, 'Amazon (USA) E-code');
+    // Without a product: every card Prestmit buys, by category, for the Sell screen (none of BitoCard's products needed).
+    const all = await fetch(`${server.base}/v1/store/gift-card-sales/offers?country=NG`).then(res => res.json());
+    assert.equal(all.available, true);
+    assert.equal(all.offers.length, all.count);
+    assert.ok(all.offers.length >= 3, JSON.stringify(all.offers));
+    const categories = all.offers.map(item => item.category);
+    assert.deepEqual(categories, [...categories].sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' })));
+    const amazonCard = all.offers.find(item => item.name === 'Amazon (USA) E-code');
+    assert.deepEqual([amazonCard.country, typeof amazonCard.country_label, typeof amazonCard.rate], ['US', 'string', 'number']);
     // The retired country stores never buy cards, nor a store that does not exist (resellers' stores: below).
     assert.equal((await fetch(`${server.base}/v1/store/gift-card-sales/offers?product=gift_cards:US:amazon&country=NG&store=ng`).then(res => res.json())).reason, 'store_unavailable');
     const reseller = await fetch(`${server.base}/v1/store/gift-card-sales/offers?product=gift_cards:US:amazon&country=NG&store=ada-digital`).then(res => res.json());

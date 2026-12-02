@@ -17,8 +17,8 @@ import type { GiftCardSale } from '@/lib/types';
 import { useCatalogue } from '@/lib/use-catalogue';
 
 /**
- * Gift cards: Buy (the cards on sale, by brand) or Sell (the same cards; each opens what BitoCard pays for it, where it
- * buys that card), with the customer's own sales above in Sell.
+ * Gift cards: Buy (the cards on sale, by brand) or Sell (never the cards on sale: a way into the Sell screen, which lists
+ * only the cards BitoCard buys, and the customer's own sales).
  */
 export default function GiftCardsTab() {
   const theme = useTheme();
@@ -38,7 +38,7 @@ export default function GiftCardsTab() {
   const chips = filterLabels(filters, facets, countries);
   const count = filterCount(filters);
   // 60 at a time with Show more, and searched and filtered by the API across every card (a market has about 1,700).
-  const catalogue = useCatalogue('gift_cards', country, currency, words, true, filters);
+  const catalogue = useCatalogue('gift_cards', country, currency, words, mode === 'buy', filters);
   const sales = useQuery({ queryKey: ['gift-card-sales'], enabled: mode === 'sell', queryFn: () => api<{ data: GiftCardSale[] }>('/v1/store/gift-card-sales') });
   const shown = catalogue.products;
 
@@ -56,6 +56,15 @@ export default function GiftCardsTab() {
           { key: 'sell', label: 'Sell' },
         ]}
       />
+      {mode === 'sell' ? (
+        <Card>
+          <T kind="heading">Sell a gift card</T>
+          <T muted>Choose from the cards we buy, add its value and its photos or code, and see exactly what you get. Paid into your wallet once the card is checked and accepted.</T>
+          <Button kind="accent" label="Sell a gift card" onPress={() => router.push('/sell')} />
+        </Card>
+      ) : null}
+      {mode === 'buy' ? (
+      <>
       <Field
         label="Find a gift card"
         value={words}
@@ -92,8 +101,10 @@ export default function GiftCardsTab() {
         }}
       />
       <T kind="small" muted>
-        {mode === 'buy' ? 'Codes are delivered in the app and by email, usually in seconds.' : 'Sell an unused card for money in your wallet. Paid once the card is checked and accepted.'}
+        Codes are delivered in the app and by email, usually in seconds.
       </T>
+      </>
+      ) : null}
 
       {mode === 'sell' && sales.data?.data.length ? (
         <View style={{ gap: 8 }}>
@@ -126,28 +137,32 @@ export default function GiftCardsTab() {
         </View>
       ) : null}
 
-      {catalogue.pending ? <SkeletonTiles count={6} label="Loading gift cards" /> : null}
-      {catalogue.error && !catalogue.loaded ? <Notice tone="bad">The gift cards could not be loaded. Check your connection.</Notice> : null}
-      {catalogue.loaded && shown.length === 0 ? <T muted>{count || words.trim() ? 'No gift card matches. Try fewer filters.' : 'No gift card matches.'}</T> : null}
-      <View style={styles.grid}>
-        {shown.map(product => (
-          <Pressable
-            key={product.id}
-            accessibilityRole="button"
-            accessibilityLabel={`${product.name}${mode === 'sell' ? ', sell' : ''}`}
-            onPress={() => router.push(mode === 'buy' ? { pathname: '/gift-card/[key]', params: { key: product.key } } : { pathname: '/sell/[key]', params: { key: product.key } })}
-            style={[styles.card, { backgroundColor: theme.card, borderColor: theme.line }]}>
-            <CardArt brand={product.brand} logo={product.logo_url} />
-            <T style={{ fontFamily: inter.semibold }} numberOfLines={2}>
-              {product.name}
-            </T>
-            <T kind="small" muted>
-              {mode === 'buy' ? `From ${formatMoney(product.from, product.face_currency, { cents: false })}` : 'See what we pay'}
-            </T>
-          </Pressable>
-        ))}
-      </View>
-      {catalogue.hasMore ? <Button kind="secondary" label="Show more gift cards" busy={catalogue.loadingMore} onPress={catalogue.more} icon={null} /> : null}
+      {mode === 'buy' ? (
+        <>
+          {catalogue.pending ? <SkeletonTiles count={6} label="Loading gift cards" /> : null}
+          {catalogue.error && !catalogue.loaded ? <Notice tone="bad">The gift cards could not be loaded. Check your connection.</Notice> : null}
+          {catalogue.loaded && shown.length === 0 ? <T muted>{count || words.trim() ? 'No gift card matches. Try fewer filters.' : 'No gift card matches.'}</T> : null}
+          <View style={styles.grid}>
+            {shown.map(product => (
+              <Pressable
+                key={product.id}
+                accessibilityRole="button"
+                accessibilityLabel={product.name}
+                onPress={() => router.push({ pathname: '/gift-card/[key]', params: { key: product.key } })}
+                style={[styles.card, { backgroundColor: theme.card, borderColor: theme.line }]}>
+                <CardArt brand={product.brand} logo={product.logo_url} />
+                <T style={{ fontFamily: inter.semibold }} numberOfLines={2}>
+                  {product.name}
+                </T>
+                <T kind="small" muted>
+                  From {formatMoney(product.from, product.face_currency, { cents: false })}
+                </T>
+              </Pressable>
+            ))}
+          </View>
+          {catalogue.hasMore ? <Button kind="secondary" label="Show more gift cards" busy={catalogue.loadingMore} onPress={catalogue.more} icon={null} /> : null}
+        </>
+      ) : null}
     </Page>
   );
 }

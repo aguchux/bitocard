@@ -35,7 +35,7 @@ const actions: { label: string; href: Href; Icon: typeof Gift; tint: 'pink' | 'b
   { label: 'Buy data', href: { pathname: '/mobile', params: { kind: 'data' } }, Icon: Wifi, tint: 'blue' },
   { label: 'Sell airtime', href: '/airtime/sell', Icon: ArrowUpRight, tint: 'amber' },
   { label: 'Buy gift cards', href: { pathname: '/gift-cards', params: { mode: 'buy' } }, Icon: CreditCard, tint: 'violet' },
-  { label: 'Sell gift cards', href: { pathname: '/gift-cards', params: { mode: 'sell' } }, Icon: WalletIcon, tint: 'green' },
+  { label: 'Sell gift cards', href: '/sell', Icon: WalletIcon, tint: 'green' },
   { label: 'Buy unused airtime', href: '/airtime/buy', Icon: RefreshCw, tint: 'sky' },
   { label: 'Pay bills', href: { pathname: '/browse', params: { category: 'bills' } }, Icon: Zap, tint: 'amber' },
   { label: 'Pay TV', href: { pathname: '/browse', params: { category: 'pay_tv' } }, Icon: Tv, tint: 'pink' },
