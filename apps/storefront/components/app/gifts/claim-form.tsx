@@ -143,7 +143,17 @@ export function ClaimForm({ token, gift, signedIn = false }: { token: string; gi
       {state.claimed?.your_claim === "failed" ? <p className="rounded-xl bg-amber-50 px-3.5 py-3 text-sm text-amber-900">That could not be sent to this number. Try another one.</p> : null}
       {gift.giveaway ? <GiveawayLeft left={gift.giveaway.left} claims={gift.giveaway.claims} /> : null}
       <div className={confirming ? "hidden" : "grid gap-4"}>
-      <PhoneInput country={gift.country} name="phone_typed" label={gift.network ? `Your ${gift.network.toUpperCase()} number` : "Your mobile number"} onChange={setPhone} required />
+      <PhoneInput
+        country={gift.country}
+        name="phone_typed"
+        label={gift.network ? `Your ${gift.network.toUpperCase()} number` : "Your mobile number"}
+        onChange={setPhone}
+        required
+        className="[&>label]:text-base [&>label]:text-navy-900"
+        prefixClassName="min-h-14 border-2 border-r-0 border-slate-200 bg-slate-50 px-3.5 text-base text-navy-900"
+        inputClassName="min-h-14 border-2 border-slate-200 bg-white px-4 text-lg font-semibold tracking-wide text-navy-900 placeholder:font-normal placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-brand-500/15 aria-[invalid=true]:border-red-400"
+        errorClassName="font-medium text-red-600"
+      />
       {!gift.network && state.field === "network" ? (
         <label className="grid gap-1 text-sm font-semibold">
           Network

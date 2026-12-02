@@ -57,9 +57,37 @@ export const isBitoGift = (store: { subdomain: string }) => store.subdomain === 
 /** What the card's pill says: Bitocard Gift on bitocard.com, else the store's plain words. */
 export const giftCardTag = (store: { subdomain: string }) => (isBitoGift(store) ? "Bitocard Gift" : "A gift for you");
 
+/** A PNG's or JPEG's width and height from its bytes, or null. */
+export function imageSize(bytes: Buffer): { width: number; height: number } | null {
+  if (bytes.length > 24 && bytes.readUInt32BE(0) === 0x89504e47) return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
+  if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return null;
+  let at = 2;
+  while (at + 9 < bytes.length) {
+    if (bytes[at] !== 0xff) return null;
+    const marker = bytes[at + 1];
+    if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+      at += 2;
+      continue;
+    }
+    const length = bytes.readUInt16BE(at + 2);
+    // A start-of-frame segment (not DHT, JPG or DAC) holds the size.
+    if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) return { width: bytes.readUInt16BE(at + 7), height: bytes.readUInt16BE(at + 5) };
+    at += 2 + length;
+  }
+  return null;
+}
+
+/** Where the whole banner sits on the 1200 × 630 card: as big as fits, against the right edge, never cropped. */
+export function bannerPlacement(width: number, height: number, card = { width: 1200, height: 630 }) {
+  const scale = Math.min(card.width / width, card.height / height);
+  const w = Math.round(width * scale);
+  const h = Math.round(height * scale);
+  return { left: card.width - w, top: Math.round((card.height - h) / 2), width: w, height: h };
+}
+
 /**
- * The sender's banner for the card, as a data address: only an https PNG or JPEG under 4 MB, fetched within 4 seconds;
- * otherwise null (the card falls back to the store's colours).
+ * The sender's banner for the card, as a data address with its size: only an https PNG or JPEG under 4 MB, fetched
+ * within 4 seconds; otherwise null (the card falls back to the store's colours). The card shows it whole.
  */
 export async function giftCardBackground(url: string | null | undefined) {
   if (!url || !/^https:\/\//.test(url)) return null;
@@ -69,7 +97,9 @@ export async function giftCardBackground(url: string | null | undefined) {
     if (!response.ok || !["image/png", "image/jpeg"].includes(type)) return null;
     const bytes = Buffer.from(await response.arrayBuffer());
     if (bytes.length > 4_200_000) return null;
-    return `data:${type};base64,${bytes.toString("base64")}`;
+    const size = imageSize(bytes);
+    if (!size || !size.width || !size.height) return null;
+    return { src: `data:${type};base64,${bytes.toString("base64")}`, ...size };
   } catch {
     return null;
   }

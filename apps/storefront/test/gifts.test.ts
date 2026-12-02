@@ -252,11 +252,17 @@ describe("the store's brand on the card", () => {
 });
 
 describe("Bitocard Gift banners and branding", () => {
-  test("a banner is cut to the card's shape around its middle; too small is refused before it is sent", async () => {
-    const { bannerCrop, bannerProblem } = await import("@/lib/gift-banner");
-    expect(bannerCrop(2400, 1260)).toEqual({ x: 0, y: 0, width: 2400, height: 1260 });
-    expect(bannerCrop(1200, 1200)).toEqual({ x: 0, y: 285, width: 1200, height: 630 });
-    expect(bannerCrop(3000, 630)).toEqual({ x: 900, y: 0, width: 1200, height: 630 });
+  test("a banner is never cut: scaled to fit, shown whole on the card; too small is refused before it is sent", async () => {
+    const { bannerScale, bannerProblem } = await import("@/lib/gift-banner");
+    const { bannerPlacement } = await import("@/lib/gift-card");
+    expect(bannerScale(2400, 1260)).toEqual({ width: 1200, height: 630 });
+    expect(bannerScale(1080, 1350)).toEqual({ width: 960, height: 1200 });
+    expect(bannerScale(800, 600)).toEqual({ width: 800, height: 600 });
+    expect(bannerPlacement(1200, 630)).toEqual({ left: 0, top: 0, width: 1200, height: 630 });
+    expect(bannerPlacement(960, 1200)).toEqual({ left: 696, top: 0, width: 504, height: 630 });
+    expect(bannerPlacement(3000, 630)).toEqual({ left: 0, top: 189, width: 1200, height: 252 });
+    expect(bannerProblem(600, 900)).toBeNull();
+    expect(bannerProblem(400, 800)).toMatch(/too small/);
     expect(bannerProblem(1600, 900)).toBeNull();
     expect(bannerProblem(500, 500)).toMatch(/too small/);
   });
@@ -281,8 +287,10 @@ describe("Bitocard Gift banners and branding", () => {
     expect(await giftCardBackground("http://media.example/b.jpg")).toBeNull();
     const original = globalThis.fetch;
     try {
-      globalThis.fetch = vi.fn(async () => new Response(new Uint8Array([255, 216, 255]), { headers: { "content-type": "image/jpeg" } })) as typeof fetch;
-      expect(await giftCardBackground("https://media.example/b.jpg")).toBe("data:image/jpeg;base64,/9j/");
+      // A JPEG's start and its start-of-frame segment (SOF0): 960 wide, 1200 high.
+      const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x04, 0xb0, 0x03, 0xc0, 0x03, 0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01]);
+      globalThis.fetch = vi.fn(async () => new Response(jpeg, { headers: { "content-type": "image/jpeg" } })) as typeof fetch;
+      expect(await giftCardBackground("https://media.example/b.jpg")).toMatchObject({ src: expect.stringMatching(/^data:image\/jpeg;base64,\/9j\//), width: 960, height: 1200 });
     } finally {
       globalThis.fetch = original;
     }

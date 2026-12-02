@@ -5,8 +5,8 @@ import { ImagePlus, LoaderCircle, X } from "lucide-react";
 import { bannerImage, bannerSize } from "@/lib/gift-banner";
 
 /**
- * Send a gift's optional banner: a picture (an event, an idea, a promotion) shown behind the gift's card. Cut to the
- * card's shape in the browser, uploaded at once through this site, then sent with the gift as `background_id`.
+ * Send a gift's optional banner: a picture (an event, an idea, a promotion) shown behind the gift's card. Scaled down (never cut)
+ * in the browser, uploaded at once through this site, then sent with the gift as `background_id`.
  */
 export function BannerField({ onChange }: { onChange?: () => void }) {
   const input = useRef<HTMLInputElement>(null);
@@ -41,7 +41,7 @@ export function BannerField({ onChange }: { onChange?: () => void }) {
       {banner ? (
         <div className="relative overflow-hidden rounded-2xl ring-1 ring-slate-200">
           {/* eslint-disable-next-line @next/next/no-img-element -- the sender's own upload, shown as stored */}
-          <img src={banner.url} alt="Your banner" className="aspect-[1200/630] w-full object-cover" />
+          <img src={banner.url} alt="Your banner" className="aspect-[1200/630] w-full bg-slate-100 object-contain" />
           <button
             type="button"
             onClick={() => {
@@ -61,7 +61,7 @@ export function BannerField({ onChange }: { onChange?: () => void }) {
       )}
       <input ref={input} type="file" accept="image/jpeg,image/png" className="sr-only" tabIndex={-1} aria-label="Choose a banner picture" onChange={event => void choose(event.target.files?.[0])} />
       <span className="text-xs text-slate-500">
-        Promote an event or an idea. Best {bannerSize.width} × {bannerSize.height} pixels (JPEG or PNG); we cut it to the card&apos;s shape. Anyone with the gift&apos;s link sees it.
+        Promote an event or an idea. Best {bannerSize.width} × {bannerSize.height} pixels (JPEG or PNG); the whole picture is shown. Anyone with the gift&apos;s link sees it.
       </span>
       {error ? (
         <span role="alert" className="text-sm text-red-700">

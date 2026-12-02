@@ -369,7 +369,7 @@ export default function SendGift() {
         <T kind="label">Banner (optional)</T>
         {banner ? (
           <View>
-            <Image source={{ uri: banner.url }} style={[styles.banner, { borderColor: theme.line }]} contentFit="cover" accessibilityLabel="Your banner" />
+            <Image source={{ uri: banner.url }} style={[styles.banner, { borderColor: theme.line }]} contentFit="contain" accessibilityLabel="Your banner" />
             <Pressable accessibilityRole="button" accessibilityLabel="Remove the banner" onPress={() => setBanner(null)} hitSlop={8} style={[styles.bannerRemove, { backgroundColor: theme.card }]}>
               <X size={18} color={theme.text} />
             </Pressable>

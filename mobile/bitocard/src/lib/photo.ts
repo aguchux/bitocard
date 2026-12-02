@@ -32,36 +32,33 @@ export async function preparePhoto(photo: PickedPhoto) {
   return saved.uri;
 }
 
-/** A Bitocard Gift banner fills the gift's card, which is 1200 × 630; the API refuses anything under 600 × 315. */
+/** A Bitocard Gift banner is shown whole on the gift's card (1200 × 630); the API refuses anything under 600 × 315. */
 export const bannerSize = { width: 1200, height: 630 } as const;
 export const bannerMin = { width: 600, height: 315 } as const;
+/** The longest side a banner is sent at: it is never cut, only scaled down. */
+export const bannerEdge = 1200;
 
-/** The middle of a picture with the card's shape (1.91:1). */
-export function bannerCrop(width: number, height: number) {
-  const ratio = bannerSize.width / bannerSize.height;
-  if (width / height > ratio) {
-    const w = Math.round(height * ratio);
-    return { originX: Math.round((width - w) / 2), originY: 0, width: w, height };
-  }
-  const h = Math.round(width / ratio);
-  return { originX: 0, originY: Math.round((height - h) / 2), width, height: h };
+/** Why a picture cannot be a banner, or null. */
+export function bannerProblem(width: number, height: number) {
+  return width < bannerMin.width || height < bannerMin.height ? `This picture is too small. Use one at least ${bannerMin.width} × ${bannerMin.height} pixels.` : null;
 }
 
-/** A picture from the library for a gift's banner, or none (cancelled or refused). */
+/** A picture from the library for a gift's banner, or none (cancelled or refused). Never cropped. */
 export async function pickBanner(): Promise<{ photo: PickedPhoto | null; refused: boolean }> {
   const permission = await ImagePicker.requestMediaLibraryPermissionsAsync?.();
   if (permission && !permission.granted) return { photo: null, refused: true };
-  const picked = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 1, allowsEditing: true, aspect: [40, 21] });
+  const picked = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 1 });
   const asset = picked.canceled ? null : picked.assets[0];
   return { photo: asset ? { uri: asset.uri, width: asset.width, height: asset.height } : null, refused: false };
 }
 
-/** The banner cut to the card's shape around its middle, at most 1200 wide, saved again as a JPEG (no metadata). */
+/** The whole banner, scaled down to `bannerEdge` on its longest side (never up), saved again as a JPEG (no metadata). */
 export async function prepareBanner(photo: PickedPhoto) {
-  const crop = bannerCrop(photo.width, photo.height);
-  if (crop.width < bannerMin.width || crop.height < bannerMin.height) throw new Error(`This picture is too small. Use one at least ${bannerMin.width} × ${bannerMin.height} pixels.`);
-  const context = ImageManipulator.manipulate(photo.uri).crop(crop);
-  if (crop.width > bannerSize.width) context.resize({ width: bannerSize.width });
+  const problem = bannerProblem(photo.width, photo.height);
+  if (problem) throw new Error(problem);
+  const context = ImageManipulator.manipulate(photo.uri);
+  const longest = Math.max(photo.width, photo.height);
+  if (longest > bannerEdge) context.resize(photo.width >= photo.height ? { width: bannerEdge } : { height: bannerEdge });
   const image = await context.renderAsync();
   const saved = await image.saveAsync({ compress: 0.85, format: SaveFormat.JPEG });
   return saved.uri;

@@ -100,8 +100,9 @@ export default function ClaimGift() {
       <View style={[styles.card, { backgroundColor: gift.store.color && /^#[0-9a-f]{6}$/i.test(gift.store.color) ? gift.store.color : theme.navy }]}>
         {gift.background_url ? (
           <>
-            <Image source={{ uri: gift.background_url }} style={StyleSheet.absoluteFill} contentFit="cover" accessibilityIgnoresInvertColors />
-            <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(7,15,76,0.62)' }]} />
+            {/* The whole picture, never cropped, against the card's right edge; the store's colour fills the rest. */}
+            <Image source={{ uri: gift.background_url }} style={StyleSheet.absoluteFill} contentFit="contain" contentPosition="right" accessibilityIgnoresInvertColors />
+            <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(7,15,76,0.5)' }]} />
           </>
         ) : null}
         <View style={styles.row}>

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { ImageResponse } from "next/og";
 import { loadFonts, ogImageSize } from "@bitocard/ui/og-image";
 import { networkIcon } from "@/lib/airtime-rules";
-import { giftCardBackground, giftCardColor, giftCardLines, giftCardLogo, giftCardTag, isBitoGift } from "@/lib/gift-card";
+import { bannerPlacement, giftCardBackground, giftCardColor, giftCardLines, giftCardLogo, giftCardTag, isBitoGift } from "@/lib/gift-card";
 import { giftView } from "@/lib/gifts";
 
 /** A bundled SVG as a data address, or null. */
@@ -48,15 +48,17 @@ export async function GET(_request: Request, { params }: { params: Promise<{ tok
   const logo = storeLogo ?? (own ? await png("bitocard-mark.png") : null);
   // The store's brand: its colour leads the card, and its logo sits beside its name (a reseller's, never BitoCard's on their store).
   const color = giftCardColor(gift.store.color);
+  const placed = background ? bannerPlacement(background.width, background.height) : null;
   const lines = giftCardLines(gift);
   const response = new ImageResponse(
     (
       <div style={{ width: "100%", height: "100%", display: "flex", position: "relative", background: `linear-gradient(135deg, ${color} 0%, ${color} 35%, #ff2382 140%)`, color: "#ffffff", fontFamily: "Inter, Noto Sans, sans-serif" }}>
         {background ? (
+          // The whole picture, as big as fits against the right edge, never cropped; the store's colours fill the rest.
           // eslint-disable-next-line @next/next/no-img-element -- ImageResponse renders plain img elements
-          <img src={background} alt="" width={1200} height={630} style={{ position: "absolute", top: 0, left: 0, width: 1200, height: 630, objectFit: "cover" }} />
+          <img src={background.src} alt="" width={placed!.width} height={placed!.height} style={{ position: "absolute", ...placed! }} />
         ) : null}
-        {background ? <div style={{ display: "flex", position: "absolute", top: 0, left: 0, width: 1200, height: 630, background: "linear-gradient(90deg, rgba(7,15,76,0.88) 0%, rgba(7,15,76,0.62) 55%, rgba(7,15,76,0.35) 100%)" }} /> : null}
+        {background ? <div style={{ display: "flex", position: "absolute", top: 0, left: 0, width: 1200, height: 630, background: placed!.width >= 1100 ? "linear-gradient(90deg, rgba(7,15,76,0.88) 0%, rgba(7,15,76,0.62) 55%, rgba(7,15,76,0.35) 100%)" : `linear-gradient(90deg, ${color} 0%, ${color} ${Math.round((placed!.left / 1200) * 100)}%, rgba(7,15,76,0.55) ${Math.min(100, Math.round((placed!.left / 1200) * 100) + 18)}%, rgba(7,15,76,0.15) 100%)` }} /> : null}
         <div style={{ display: "flex", position: "relative", flexDirection: "column", justifyContent: "space-between", width: "100%", height: "100%", padding: "56px 64px" }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 16, fontSize: 30, fontWeight: 800 }}>
