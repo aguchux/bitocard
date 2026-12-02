@@ -40,6 +40,12 @@ export function loggerParams(config: AppConfig): Params {
           'req.headers["x-api-key"]',
           'req.headers["bitocard-customer-session"]',
           'req.headers["bitocard-access-pass"]',
+          // Other credentials a header carries: the customer's transaction PIN, Verify's session, and visitors' tokens.
+          'req.headers["bitocard-transaction-pin"]',
+          'req.headers["bitocard-kyc-session"]',
+          'req.headers["bitocard-chat-visitor"]',
+          'req.headers["bitocard-assistant-visitor"]',
+          'req.headers["bitocard-spin-claim"]',
           'res.headers["set-cookie"]',
         ],
         censor: '[redacted]',

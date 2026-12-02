@@ -221,7 +221,8 @@ export class OrdersService {
     if (fromCustomer && quote.source === 'own') throw new Error('Own-supplier products are paid through the reseller gateway');
     if (mode === 'live') {
       const reseller = await this.prisma.reseller.findUniqueOrThrow({ where: { id: resellerId } });
-      if (reseller.status !== 'active') throw resellerNotVerified();
+      // A house account is BitoCard itself (bitocard.com's seller in a market): never refused as an unverified reseller.
+      if (reseller.status !== 'active' && !reseller.house) throw resellerNotVerified();
     }
 
     const id = randomUUID();

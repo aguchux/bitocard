@@ -81,6 +81,8 @@ export class AdminResellersService {
   async updateReseller(actorId: string | null, id: string, input: { status?: ResellerStatus }) {
     const before = await this.prisma.reseller.findUnique({ where: { id } });
     if (!before || before.platform !== 'bitocard') throw missingReseller();
+    // BitoCard's own house accounts sell on bitocard.com: suspending or un-activating one would refuse every sale there.
+    if (before.house && input.status && input.status !== 'active') throw new ApiError(HttpStatus.FORBIDDEN, 'permission_error', 'not_permitted', 'BitoCard’s own accounts cannot be suspended or set back to pending.', 'status');
     // Going live always needs the owner's identity check first; only a test account is activated without it.
     if (input.status === 'active' && before.status !== 'active' && !before.verifiedAt && !before.testAccountAt) {
       throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'verification_required', "The owner's identity has not been verified yet: they pass the identity check before going live.", 'status');

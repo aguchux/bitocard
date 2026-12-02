@@ -496,7 +496,8 @@ function store() {
       method,
       headers: {
         ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
-        ...(token ? { 'bitocard-customer-session': token } : {}),
+        // Paying needs the customer's transaction PIN (set up by `customer()`); other routes ignore it.
+        ...(token ? { 'bitocard-customer-session': token, 'bitocard-transaction-pin': '246802' } : {}),
         ...(method === 'POST' ? { 'idempotency-key': `store-${Date.now()}-${Math.random()}` } : {}),
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -527,6 +528,8 @@ async function customer({ verified = true } = {}) {
   if (verified) {
     const code = await lastEmailCode(server.app, email);
     assert.equal((await shopper.post('/v1/store/account/email/verify', { code })).status, 200);
+    assert.equal((await shopper.post('/v1/store/account/transaction-pin/code')).status, 200);
+    assert.equal((await shopper.post('/v1/store/account/transaction-pin', { code: await lastEmailCode(server.app, email), pin: '246802' })).status, 200);
   }
   shopper.email = email;
   shopper.id = signup.json.customer.id;
@@ -783,6 +786,24 @@ describe('checkout on bitocard.com (live)', () => {
     const seller = await prisma.reseller.findFirstOrThrow({ where: { house: true, country: 'NG' } });
     assert.equal(await balance(seller.id, 'live', 'customer_payments'), 0n);
     assert.ok(!(await prisma.event.findMany({ where: { resellerId: seller.id } })).some(event => event.type.startsWith('top_up.')), 'checkout payments are not top-ups');
+  });
+
+  test('BitoCard’s own house account always sells: one left pending still delivers, and admins cannot suspend it', async () => {
+    const seller = await prisma.reseller.findFirstOrThrow({ where: { house: true, country: 'NG' } });
+    await prisma.reseller.update({ where: { id: seller.id }, data: { status: 'pending' } });
+    try {
+      const own = await giftCard('Amazon House Card', ['HOUSE-CODE-0001']);
+      const shopper = await customer();
+      const started = (await shopper.post('/v1/store/checkouts', { product_id: own.id, face_value: 2500, country: 'NG', return_url: returnUrl })).json;
+      await pay(started);
+      const done = (await shopper.get(`/v1/store/checkouts/${started.id}`)).json;
+      assert.deepEqual([done.status, done.order?.status], ['completed', 'completed'], 'never refused as an unverified reseller and refunded');
+    } finally {
+      await prisma.reseller.update({ where: { id: seller.id }, data: { status: 'active' } });
+    }
+    const refused = await admin.patch(`/v1/admin/resellers/${seller.id}`, { status: 'suspended' });
+    assert.deepEqual([refused.status, refused.json.error.code], [403, 'not_permitted']);
+    assert.equal((await prisma.reseller.findUniqueOrThrow({ where: { id: seller.id } })).status, 'active');
   });
 
   test('if the order cannot be supplied after payment, the customer is refunded through Stripe', async () => {
