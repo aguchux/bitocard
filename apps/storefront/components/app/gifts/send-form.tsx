@@ -54,7 +54,13 @@ export function SendGiftForm({
   const [network, setNetwork] = useState(plans.find(plan => plan.product_id === product)?.brand ?? planNetworks[0]?.[0] ?? "");
   const [amount, setAmount] = useState(kind === "gift_card" && card?.values?.length ? String(card.values[0]! / 100) : "");
   const [visibility, setVisibility] = useState<"public" | "private">("public");
-  const [claims, setClaims] = useState(1);
+  // Every field the price depends on is held here: React resets a form's own fields after its action, and a claims
+  // count reset to 1 under a giveaway's preview sent a price for many with a claim for one (`price_changed`).
+  const [claimsText, setClaimsText] = useState("1");
+  const claims = Math.max(1, Math.floor(Number(claimsText) || 1));
+  const [email, setEmail] = useState("");
+  const [message, setMessage] = useState("");
+  const [days, setDays] = useState(String(defaultDays));
   const [edited, setEdited] = useState(0);
   // A preview is for what was asked: any change asks for the price again.
   const preview = state.estimate && edited === 0 ? state.estimate : null;
@@ -186,17 +192,17 @@ export function SendGiftForm({
         inputMode="numeric"
         min={1}
         max={10000}
-        defaultValue="1"
+        value={claimsText}
         state={state}
-        onChange={event => { setClaims(Math.max(1, Math.floor(Number(event.target.value) || 1))); changed(); }}
+        onChange={event => { setClaimsText(event.target.value); changed(); }}
         hint="1 for one person. More makes it a giveaway: one link, and each number or account claims once."
       />
-      {visibility === "private" && claims === 1 ? <TextField label="Only for this email (optional)" name="recipient_email" type="email" state={state} onChange={changed} /> : null}
-      <TextField label="Message (optional)" name="message" state={state} maxLength={140} onChange={changed} hint="Up to 140 characters. No links or phone numbers." />
+      {visibility === "private" && claims === 1 ? <TextField label="Only for this email (optional)" name="recipient_email" type="email" state={state} value={email} onChange={event => { setEmail(event.target.value); changed(); }} /> : null}
+      <TextField label="Message (optional)" name="message" state={state} maxLength={140} value={message} onChange={event => { setMessage(event.target.value); changed(); }} hint="Up to 140 characters. No links or phone numbers." />
       <BannerField />
       <label className="grid gap-1 text-sm font-semibold">
         Unclaimed gifts end after
-        <select name="expires_in_days" defaultValue={String(defaultDays)} onChange={changed} className="min-h-12 rounded-xl border border-slate-200 bg-white px-3 font-normal">
+        <select name="expires_in_days" value={days} onChange={event => { setDays(event.target.value); changed(); }} className="min-h-12 rounded-xl border border-slate-200 bg-white px-3 font-normal">
           {[1, 3, 7, 14, 30, 60, 90].filter(days => days <= maxDays).map(days => (
             <option key={days} value={days}>
               {days === 1 ? "1 day" : `${days} days`}
