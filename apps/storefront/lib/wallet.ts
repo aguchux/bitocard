@@ -53,6 +53,7 @@ export async function openBankAccount(_state: FormState, form: FormData): Promis
   const result = await customerApi<{ data: StoreReservedAccount[] }>("POST", "/v1/store/wallet/reserved-accounts", {
     bvn: text(form, "bvn") || undefined,
     phone: text(form, "phone").trim() || undefined,
+    date_of_birth: text(form, "date_of_birth") || undefined,
   });
   if (!result.ok) return { error: result.message, field: result.param };
   revalidatePath("/account/wallet");

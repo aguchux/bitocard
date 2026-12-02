@@ -14,6 +14,7 @@ import {
   useResellerSettingsQuery,
   useSimulateDepositMutation,
   useStartBvnCheckMutation,
+  useWalletQuery,
 } from "@bitocard/api-client/reseller";
 import { parseMoney } from "@bitocard/api-client/money";
 import { MoneyField } from "@/components/money-field";
@@ -158,19 +159,30 @@ function BvnStep({ check, owner, onRefresh, refreshing }: { check: BvnCheck | un
   );
 }
 
-function CreateAccounts({ nigeria, sandbox }: { nigeria: boolean; sandbox: boolean }) {
+/** The latest date of birth allowed: 18 years ago today (YYYY-MM-DD). */
+const adultBirthDateMax = () => {
+  const now = new Date();
+  return new Date(Date.UTC(now.getUTCFullYear() - 18, now.getUTCMonth(), now.getUTCDate())).toISOString().slice(0, 10);
+};
+
+function CreateAccounts({ nigeria, sandbox, staticOnly }: { nigeria: boolean; sandbox: boolean; staticOnly: boolean }) {
   const { membership } = useReseller();
   const phoneId = useId();
+  const birthId = useId();
   const [phone, setPhone] = useState("");
-  // Live accounts are switched on by BitoCard per reseller; the sandbox always offers them.
-  const settings = useResellerSettingsQuery(undefined, { skip: sandbox });
-  const switchedOn = sandbox || Boolean(settings.data?.features.reserved_accounts);
+  const [birthDate, setBirthDate] = useState("");
+  // Live accounts are switched on by BitoCard per reseller, except where the wallet is funded only through its account
+  // number (Nigeria and Ghana), which every reseller may open; the sandbox always offers them.
+  const settings = useResellerSettingsQuery(undefined, { skip: sandbox || staticOnly });
+  const switchedOn = sandbox || staticOnly || Boolean(settings.data?.features.reserved_accounts);
+  const needsBirthDate = !sandbox && staticOnly;
+  const ghana = membership.reseller.country === "GH";
   const needsBvn = !sandbox && nigeria && switchedOn;
   const bvn = useBvnCheckQuery(undefined, { skip: !needsBvn });
   const [create, state] = useCreateReservedAccountsMutation();
 
   const body = (() => {
-    if (!sandbox && settings.isLoading) return <Skeleton className="mx-auto h-24 w-full max-w-md" />;
+    if (!sandbox && !staticOnly && settings.isLoading) return <Skeleton className="mx-auto h-24 w-full max-w-md" />;
     if (!switchedOn) {
       return <Notice tone="grey" title="Not switched on for your account yet">BitoCard needs to enable virtual accounts for your business. Contact support or use a payment gateway to top up.</Notice>;
     }
@@ -182,12 +194,25 @@ function CreateAccounts({ nigeria, sandbox }: { nigeria: boolean; sandbox: boole
       <div className="mx-auto max-w-md space-y-4">
         {needsBvn ? <Notice tone="green">Your BVN is verified.</Notice> : null}
         {state.error ? <Notice tone="red">{errorMessage(state.error)}</Notice> : null}
+        {needsBirthDate ? (
+          <Field label="Owner's date of birth" htmlFor={birthId} hint="The business owner's, as on their ID. They must be 18 or older.">
+            <Input id={birthId} type="date" max={adultBirthDateMax()} value={birthDate} onChange={event => setBirthDate(event.target.value)} />
+          </Field>
+        ) : null}
         {sandbox ? null : (
-          <Field label="Phone number" htmlFor={phoneId} hint="Leave blank to use the owner's number on file.">
+          <Field label={ghana ? "Ghanaian phone number" : "Phone number"} htmlFor={phoneId} hint={ghana ? "The bank opens the account with it. Leave blank to use the owner's verified number." : "Leave blank to use the owner's number on file."}>
             <Input id={phoneId} type="tel" autoComplete="tel" maxLength={16} value={phone} onChange={event => setPhone(event.target.value)} />
           </Field>
         )}
-        <Button className="w-full" loading={state.isLoading} onClick={() => create(phone.trim() ? { phone: phone.trim() } : undefined)}>
+        <Button
+          className="w-full"
+          loading={state.isLoading}
+          disabled={needsBirthDate && !birthDate}
+          onClick={() => {
+            const body = { ...(phone.trim() ? { phone: phone.trim() } : {}), ...(needsBirthDate && birthDate ? { date_of_birth: birthDate } : {}) };
+            void create(Object.keys(body).length ? body : undefined);
+          }}
+        >
           Get my account number
         </Button>
       </div>
@@ -265,8 +290,11 @@ export default function ReservedAccountsPage() {
   const sandbox = mode === "test";
   const accounts = useReservedAccountsQuery(undefined, { skip: !allowed });
   const country = usePublicCountryQuery(membership.reseller.country ?? "", { skip: !membership.reseller.country });
+  // Nigeria and Ghana: the country wallet is funded only through its account number.
+  const wallet = useWalletQuery(undefined, { skip: !allowed });
+  const staticOnly = Boolean(wallet.data?.static_account_only);
   // Offered country by country; a country that does not offer them yet shows a notice instead of the create form.
-  const offered = country.data?.reserved_accounts !== false;
+  const offered = country.data?.reserved_accounts !== false || staticOnly;
   const [simulating, setSimulating] = useState<ReservedAccount | null>(null);
 
   return (
@@ -293,7 +321,7 @@ export default function ReservedAccountsPage() {
                 {`Virtual accounts are not available in ${country.data?.name ?? "your country"} yet. You can use a payment gateway on the Top-ups page.`}
               </Notice>
             ) : list.length === 0 ? (
-              <CreateAccounts nigeria={membership.reseller.country === "NG"} sandbox={sandbox} />
+              <CreateAccounts nigeria={membership.reseller.country === "NG"} sandbox={sandbox} staticOnly={staticOnly} />
             ) : (
               <>
                 <Notice tone="blue" title="How it works">
@@ -305,13 +333,13 @@ export default function ReservedAccountsPage() {
                     <AccountCard key={account.id} account={account} onSimulate={sandbox ? () => setSimulating(account) : undefined} />
                   ))}
                 </div>
-                <p className="text-sm text-muted">
+                {staticOnly ? null : <p className="text-sm text-muted">
                   Prefer to pay by card?{" "}
                   <Link href="/wallet/top-ups" className="font-semibold text-brand-600 underline-offset-2 hover:underline">
                     Top up through the payment page
                   </Link>
                   .
-                </p>
+                </p>}
               </>
             )
           }

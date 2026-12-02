@@ -323,6 +323,11 @@ export type StoreWallet = {
   reserved_accounts: StoreReservedAccount[];
   reserved_accounts_available: boolean;
   reserved_account_needs_bvn: boolean;
+  /** Funded only by bank transfer to the customer's own account number (Nigeria and Ghana): no card or gateway top-up. */
+  static_account_only?: boolean;
+  /** Opening the account number asks for the date of birth (`date_of_birth`, YYYY-MM-DD), and in Ghana a Ghanaian phone. */
+  reserved_account_needs_birth_date?: boolean;
+  reserved_account_needs_phone?: boolean;
   /** Every wallet: the customer's country's currency first (`primary`), then US dollars, then the ones they added. */
   wallets: StoreWalletSummary[];
 };

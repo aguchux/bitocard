@@ -136,7 +136,7 @@ export default async function WalletPage({ searchParams }: { searchParams: Promi
             </p>
           </section>
           {wallet.enabled && wallet.reserved_accounts_available && !wallet.reserved_accounts.length ? (
-            <BankAccountDialog needsBvn={wallet.reserved_account_needs_bvn} />
+            <BankAccountDialog needsBvn={wallet.reserved_account_needs_bvn} needsBirthDate={wallet.reserved_account_needs_birth_date} needsPhone={wallet.reserved_account_needs_phone} />
           ) : null}
           {depositList.length ? (
             <section aria-labelledby="open-deposits" className={card}>

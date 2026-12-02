@@ -138,6 +138,24 @@ export default function TopUpsPage() {
   );
 }
 
+/**
+ * The country wallet in Nigeria and Ghana: funded only by bank transfer to the reseller's own account number, so no
+ * payment page is offered. Links to the account (or to getting one).
+ */
+function BankTransferOnly({ currency }: { currency: string }) {
+  return (
+    <Card className="p-5 sm:p-6">
+      <div className="space-y-3">
+        <h2 className="text-lg font-bold text-ink">{`Add money to your ${walletName(currency)}`}</h2>
+        <p className="text-sm text-muted">
+          Your {walletName(currency)} is funded only by bank transfer to your own account number. Transfer any amount from your bank app and it is added as soon as it arrives.
+        </p>
+        <VirtualAccountLink />
+      </div>
+    </Card>
+  );
+}
+
 function TopUps() {
   const { membership, mode } = useReseller();
   const search = useSearchParams();
@@ -188,7 +206,11 @@ function TopUps() {
         <>
           {wallet.error ? <Notice tone="red">{errorMessage(wallet.error, "Could not load your wallet.")}</Notice> : null}
           <WalletSwitch wallets={wallets} value={chosen?.currency ?? ""} onChange={code => router.replace(wallets.find(item => item.currency === code)?.primary ? "/wallet/top-ups" : `/wallet/top-ups?currency=${code}`, { scroll: false })} />
-          <NewTopUp key={chosen?.currency ?? ""} currency={chosen?.currency ?? ""} primary={chosen?.primary ?? true} sandbox={sandbox} />
+          {(chosen?.primary ?? true) && wallet.data?.static_account_only ? (
+            <BankTransferOnly currency={chosen?.currency ?? wallet.data.currency} />
+          ) : (
+            <NewTopUp key={chosen?.currency ?? ""} currency={chosen?.currency ?? ""} primary={chosen?.primary ?? true} sandbox={sandbox} />
+          )}
           {simulateState.error ? <Notice tone="red">{errorMessage(simulateState.error)}</Notice> : null}
           {cancelState.error ? <Notice tone="red">{errorMessage(cancelState.error)}</Notice> : null}
           <Card>

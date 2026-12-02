@@ -5,6 +5,7 @@ import { ArrowLeftRight, Banknote, FlaskConical, Landmark, Plus, Trash2, X } fro
 import { formatFace, walletName, type StoreBankDepositOptions, type StorePaymentMethod, type StoreWallet, type StoreWalletCurrencyOption } from "@bitocard/api-client/storefront";
 import { MoneyInput } from "@bitocard/ui/money-input";
 import { FormMessage, Submit, TextField } from "@/components/store/account-forms";
+import { CopyValue } from "@/components/store/vpn-access";
 import { PaymentMethodHeading } from "@/components/store/payment-method-heading";
 import type { FormState } from "@/lib/account-actions";
 import { startBankDeposit } from "@/lib/bank-deposits";
@@ -98,16 +99,37 @@ export function FundsForm({ currency, primary = true, methods, amount, sandbox, 
   );
 }
 
-/** Opening the customer's own bank account number (Nigeria asks for the BVN, which goes to the bank only). */
-export function BankAccountForm({ needsBvn }: { needsBvn: boolean }) {
+/** The latest date of birth allowed: 18 years ago today (YYYY-MM-DD). */
+export function adultBirthDateMax(now = new Date()) {
+  return new Date(Date.UTC(now.getUTCFullYear() - 18, now.getUTCMonth(), now.getUTCDate())).toISOString().slice(0, 10);
+}
+
+/** What opening an account number asks for here: the BVN (Nigeria), the date of birth and a Ghanaian phone (Ghana). */
+export type BankAccountNeeds = { needsBvn: boolean; needsBirthDate?: boolean; needsPhone?: boolean };
+
+/**
+ * Opening the customer's own bank account number, in their name: Nigeria asks for the BVN (passed to the bank, kept
+ * only as a fingerprint so one BVN opens one account), and where the wallet is funded only this way the date of birth
+ * too (and in Ghana a Ghanaian phone).
+ */
+export function BankAccountForm({ needsBvn, needsBirthDate = false, needsPhone = false }: BankAccountNeeds) {
   const [state, action, pending] = useActionState<FormState, FormData>(openBankAccount, {});
   return (
     <form action={action} className="space-y-4" aria-label="Get a bank account number">
       <FormMessage state={state} />
       {needsBvn ? (
-        <TextField label="BVN" name="bvn" inputMode="numeric" pattern="\d{11}" maxLength={11} required state={state} hint="The bank needs your BVN to open the account. We pass it on and do not keep it." />
+        <TextField label="BVN" name="bvn" inputMode="numeric" pattern="\d{11}" maxLength={11} required state={state} hint="The bank needs your BVN to open the account in your name. We pass it on and never keep it." />
       ) : null}
-      <TextField label="Phone number" name="phone" type="tel" autoComplete="tel" state={state} hint="The account provider may need this. Leave blank to use the number on your profile." />
+      {needsBirthDate ? <TextField label="Date of birth" name="date_of_birth" type="date" max={adultBirthDateMax()} required state={state} hint="You must be 18 or older." /> : null}
+      <TextField
+        label={needsPhone ? "Ghanaian phone number" : "Phone number"}
+        name="phone"
+        type="tel"
+        autoComplete="tel"
+        required={needsPhone}
+        state={state}
+        hint={needsPhone ? "The bank opens the account with it, for example 024 123 4567." : "The account provider may need this. Leave blank to use the number on your profile."}
+      />
       <Submit pending={pending} className="w-full sm:w-auto">
         <Landmark className="size-4" aria-hidden="true" /> Get my account number
       </Submit>
@@ -141,7 +163,7 @@ export function BankAccountLink({ tone = "dark", from }: { tone?: "dark" | "ligh
  * The customer's own bank account number: a popup with the BVN form where needed (Nigeria; passed to the bank, never
  * kept). Rendered once on the wallet page; `BankAccountLink` opens it.
  */
-export function BankAccountDialog({ needsBvn }: { needsBvn: boolean }) {
+export function BankAccountDialog(needs: BankAccountNeeds) {
   const dialog = useRef<HTMLDialogElement>(null);
   return (
     <dialog
@@ -161,7 +183,7 @@ export function BankAccountDialog({ needsBvn }: { needsBvn: boolean }) {
       </div>
       <div className="space-y-4 p-5">
         <p className="text-sm text-slate-600">A bank account number in your name, free. Transfer to it from any bank app and the money is added to your wallet once it arrives.</p>
-        <BankAccountForm needsBvn={needsBvn} />
+        <BankAccountForm {...needs} />
       </div>
     </dialog>
   );
@@ -207,8 +229,12 @@ export function AddFunds({ wallet, amount, open = false, bankDeposits = null, bo
         </div>
         <div className="space-y-6 p-5">
           {bonus ? <p className="rounded-2xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800 ring-1 ring-emerald-100">{bonus}</p> : null}
-          <FundsForm currency={wallet.currency} primary={wallet.wallets.find(item => item.currency === wallet.currency)?.primary ?? true} methods={wallet.top_up_methods} amount={amount} sandbox={sandbox} deposits={deposits} />
-          {wallet.reserved_accounts_available ? (
+          {wallet.static_account_only ? (
+            <StaticAccountFunding wallet={wallet} />
+          ) : (
+            <FundsForm currency={wallet.currency} primary={wallet.wallets.find(item => item.currency === wallet.currency)?.primary ?? true} methods={wallet.top_up_methods} amount={amount} sandbox={sandbox} deposits={deposits} />
+          )}
+          {wallet.reserved_accounts_available && !wallet.static_account_only ? (
             <section aria-labelledby="add-bank" className="border-t border-slate-100 pt-5">
               <h3 id="add-bank" className="mb-1 flex items-center gap-2 font-semibold">
                 <Landmark className="size-5" aria-hidden="true" /> Bank transfer
@@ -248,6 +274,57 @@ export function AddFunds({ wallet, amount, open = false, bankDeposits = null, bo
         </div>
       </dialog>
     </>
+  );
+}
+
+/**
+ * Where the wallet is funded only by bank transfer to the customer's own account number (Nigeria and Ghana): the bank
+ * card to transfer to, or, until they have one, the form that opens it in their name.
+ */
+export function StaticAccountFunding({ wallet }: { wallet: StoreWallet }) {
+  const sandbox = wallet.mode === "test";
+  if (!wallet.reserved_accounts.length) {
+    return (
+      <section aria-labelledby="static-account" className="space-y-3">
+        <h3 id="static-account" className="flex items-center gap-2 font-semibold">
+          <Landmark className="size-5" aria-hidden="true" /> Get your own account number
+        </h3>
+        <p className="text-sm text-slate-600">
+          Money is added to your {walletName(wallet.currency)} only by bank transfer to an account number in your name. Get yours free, then transfer to it from any bank app.
+        </p>
+        <BankAccountForm needsBvn={wallet.reserved_account_needs_bvn} needsBirthDate={wallet.reserved_account_needs_birth_date} needsPhone={wallet.reserved_account_needs_phone} />
+      </section>
+    );
+  }
+  return (
+    <section aria-labelledby="static-account" className="space-y-3">
+      <h3 id="static-account" className="flex items-center gap-2 font-semibold">
+        <Landmark className="size-5" aria-hidden="true" /> Transfer to your account
+      </h3>
+      <p className="text-sm text-slate-600">Send any amount from your bank app. It is added to your wallet as soon as it arrives.</p>
+      {wallet.reserved_accounts.map(account => (
+        <div key={account.id} className="space-y-3 rounded-2xl bg-gradient-to-br from-navy-900 to-navy-700 p-5 text-white" aria-label={`${account.bank_name} account`}>
+          <p className="text-sm font-semibold text-white/80">{account.bank_name}</p>
+          <div className="rounded-xl bg-white p-3 text-navy-900">
+            <CopyValue label="Account number" value={account.account_number} />
+          </div>
+          <p className="text-sm text-white/80">
+            Account name: <span className="font-semibold text-white">{account.account_name}</span>
+          </p>
+          {sandbox ? (
+            <form action={simulateDeposit} className="flex flex-wrap items-center gap-2">
+              <input type="hidden" name="id" value={account.id} />
+              <input type="hidden" name="amount_currency" value={wallet.currency} />
+              <MoneyInput name="amount" currency={wallet.currency} defaultValue="5000" aria-label="Test transfer amount" className="min-h-10 w-32 rounded-xl border border-slate-200 bg-white px-3 text-navy-900" />
+              <button type="submit" className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-white px-3 font-semibold text-navy-900">
+                <FlaskConical className="size-4 shrink-0" aria-hidden="true" />
+                Simulate a transfer
+              </button>
+            </form>
+          ) : null}
+        </div>
+      ))}
+    </section>
   );
 }
 

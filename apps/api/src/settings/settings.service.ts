@@ -77,6 +77,11 @@ export const switchDefinitions = {
     description:
       "Bank deposits: customers top up their wallet by paying cash into, or transferring to, Golojan's own bank accounts for the market (set on Settings > Markets), then say they paid; finance checks the bank and credits what arrived. An alternative for markets whose payment gateways are off or not working.",
   },
+  static_account_funding: {
+    scopes: ['global', 'country'],
+    description:
+      "Funding in the market's own currency only by bank transfer to each customer's and reseller's own account number: card, Paystack and other gateway top-ups are not offered for it (US dollar wallets keep theirs). Opening the account asks for the BVN and date of birth in Nigeria, a Ghanaian phone and date of birth in Ghana. On for Nigeria and Ghana.",
+  },
   spin_rewards: {
     scopes: ['global', 'country', 'reseller'],
     description: "Spin and win: each store customer (one per person across every store) wins $1 in all, a random amount each spin and a few spins a day (admins may reset those who reached it), paid by BitoCard into their spin rewards and moved into their store wallet in US dollars or their own currency. Off until the promotion's terms are cleared.",

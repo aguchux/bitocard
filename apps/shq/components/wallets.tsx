@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ArrowLeftRight, Landmark, Plus } from "lucide-react";
 import { Button, cn, Dialog, errorMessage, Field, formatMoney, Notice, useDebouncedValue } from "@bitocard/admin-ui";
 import { parseMoney, withSymbol } from "@bitocard/api-client/money";
-import { type WalletConversion, type WalletSummary, useConvertWalletMutation, usePublicCountryQuery, useReservedAccountsQuery, useResellerSettingsQuery } from "@bitocard/api-client/reseller";
+import { type WalletConversion, type WalletSummary, useConvertWalletMutation, usePublicCountryQuery, useReservedAccountsQuery, useResellerSettingsQuery, useWalletQuery } from "@bitocard/api-client/reseller";
 import { MoneyField } from "@/components/money-field";
 import { useReseller } from "@/components/reseller";
 
@@ -19,9 +19,12 @@ export function VirtualAccountLink({ className }: { className?: string }) {
   const country = usePublicCountryQuery(code ?? "", { skip: !code });
   const settings = useResellerSettingsQuery(undefined, { skip: sandbox });
   const accounts = useReservedAccountsQuery();
+  const wallet = useWalletQuery();
+  const staticOnly = Boolean(wallet.data?.static_account_only);
   const hasAccount = Boolean(accounts.data?.data.length);
-  const canOpen = accounts.isSuccess && country.data?.reserved_accounts
-    && (sandbox || (membership.reseller.status === "active" && settings.data?.features.reserved_accounts));
+  // Where the wallet is funded only through its account number, every reseller may open one (no switch per reseller).
+  const canOpen = accounts.isSuccess && (country.data?.reserved_accounts || staticOnly)
+    && (sandbox || (membership.reseller.status === "active" && (staticOnly || settings.data?.features.reserved_accounts)));
   if (!hasAccount && !canOpen) return null;
 
   const Icon = hasAccount ? Landmark : Plus;

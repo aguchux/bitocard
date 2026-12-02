@@ -26,6 +26,8 @@ export type Wallet = {
   payouts_in_progress: number;
   /** US dollar top-ups held before they can be spent (card and PayPal), and when the next joins `available`. */
   funding_on_hold?: number;
+  /** Funded only by bank transfer to the reseller's own account number (the country wallet in Nigeria and Ghana): no payment page. */
+  static_account_only?: boolean;
   funding_release_at?: string | null;
   /** The country's smallest withdrawal; null on the US dollar wallet (withdrawals are from the country wallet). */
   minimum_withdrawal: number | null;
@@ -205,7 +207,8 @@ export const resellerWalletApi = bitocardApi.injectEndpoints({
     reservedAccounts: build.query<List<ReservedAccount>, void>({ query: () => '/v1/wallet/reserved-accounts', providesTags: ['ReservedAccount'] }),
     /** Where the country offers them. Nigeria needs the owner's BVN, passed to the bank and never stored. Asking again returns the existing accounts. */
     /** Live accounts need BitoCard's switch, and in Nigeria a passed BVN check (see `useStartBvnCheckMutation`). */
-    createReservedAccounts: build.mutation<List<ReservedAccount>, { phone: string } | void>({
+    /** Where the wallet is funded only through its account number (Nigeria and Ghana), live needs the owner's `date_of_birth` (YYYY-MM-DD). */
+    createReservedAccounts: build.mutation<List<ReservedAccount>, { phone?: string; date_of_birth?: string } | void>({
       query: body => ({ url: '/v1/wallet/reserved-accounts', method: 'POST', body: body || undefined }),
       invalidatesTags: ['ReservedAccount'],
     }),

@@ -457,6 +457,8 @@ model Reseller {
   testAccountAt          DateTime?              @map("test_account_at")
   testAccountBy          String?                @map("test_account_by") @db.Uuid
   testAccountReason      String?                @map("test_account_reason")
+  /// The owner's date of birth, asked when the wallet's bank account number is opened (static-account funding).
+  ownerBirthDate         DateTime?              @map("owner_birth_date") @db.Date
   /// The owner's BVN was checked with Flutterwave and its name matched the verified owner (Nigeria; reserved accounts).
   bvnVerifiedAt          DateTime?              @map("bvn_verified_at")
   /// KYB (BitoCard Verify): unregistered (a person trading) or a registered business; null until the owner chooses.
@@ -2587,6 +2589,10 @@ model Customer {
   country                      String?                       @db.Char(2)
   /// The customer deleted their account: their personal details are gone and it is closed for good.
   deletedAt                    DateTime?                     @map("deleted_at")
+  /// Date of birth, asked when their bank account number is opened (static-account funding).
+  birthDate                    DateTime?                     @map("birth_date") @db.Date
+  /// HMAC of the BVN that opened their Nigerian account number (never the BVN): one BVN opens one account per store.
+  bvnFingerprint               String?                       @map("bvn_fingerprint")
   /// Where a bitocard.com customer signed up: `web` (bitocard.com) or `app` (BitoCard's mobile app); null before it was kept.
   signupChannel                String?                       @map("signup_channel")
   /// The customer's own referral code (bitocard.com only), made the first time they open their referrals.

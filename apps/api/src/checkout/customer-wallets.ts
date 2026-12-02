@@ -19,6 +19,7 @@ import { FxService } from '../fx/fx.service.js';
 import { LedgerService } from '../ledger/ledger.service.js';
 import { currencyNotHeld, usd } from '../ledger/wallet.service.js';
 import { PaymentMethodsService } from '../payments/payment-methods.service.js';
+import { bankAccountRequired, birthDateOf } from '../payments/payments.service.js';
 import { isPaymentGateway, paymentGateways } from '../payments/payment-providers.js';
 import { PaymentsService, testModeOnly } from '../payments/payments.service.js';
 import { SettingsService } from '../settings/settings.service.js';
@@ -170,6 +171,8 @@ export class CustomerWalletsService {
   private async topUpMethods(context: WalletContext, currency: string) {
     const market = await this.walletMarket(context, currency);
     const payer = { code: market.code, currency };
+    // Funded only through the customer's own account number here: no gateway is offered for this wallet.
+    if (await this.payments.staticAccountOnly(market, currency)) return [];
     const offered = await this.methods.offered('checkout', payer, context.mode);
     return Promise.all(offered.map(gateway => this.methods.describe(gateway, payer)));
   }
@@ -188,6 +191,7 @@ export class CustomerWalletsService {
     const local = currency === market.currency;
     const held = await this.heldCurrencies(customer.id, market.currency);
     const accounts = local ? await this.payments.customerReservedAccounts(customer.id, mode, market.currency) : [];
+    const staticOnly = local && (await this.payments.staticAccountOnly(market, currency));
     return {
       object: 'customer_wallet' as const,
       mode,
@@ -200,9 +204,14 @@ export class CustomerWalletsService {
       top_up_methods: await this.topUpMethods(context, currency),
       /** Transfers into these top the country wallet up (Flutterwave; where the market offers bank account numbers). */
       reserved_accounts: accounts.map(presentAccount),
-      reserved_accounts_available: local && market.reservedAccounts,
+      reserved_accounts_available: local && (market.reservedAccounts || staticOnly),
       /** Nigeria: the bank needs the customer's BVN to open an account number (passed on, never kept). */
       reserved_account_needs_bvn: mode === 'live' && market.code === 'NG',
+      /** This wallet is funded only by bank transfer to the customer's own account number (Nigeria and Ghana): no card or gateway. */
+      static_account_only: staticOnly,
+      /** Opening the account number asks for the date of birth (and in Ghana a Ghanaian phone). */
+      reserved_account_needs_birth_date: staticOnly && mode === 'live',
+      reserved_account_needs_phone: staticOnly && mode === 'live' && market.code === 'GH',
       /** Every wallet: the country's currency first (`primary`), then US dollars, then the ones added. */
       wallets: await Promise.all(
         held.map(async code => {
@@ -241,6 +250,7 @@ export class CustomerWalletsService {
     await this.requireEnabled(context);
     const currency = await this.walletCurrency(customer, context, input.currency);
     const market = await this.walletMarket(context, currency);
+    if (await this.payments.staticAccountOnly(market, currency)) throw bankAccountRequired();
     const offered = await this.methods.offered('checkout', { code: market.code, currency }, context.mode);
     let gateway: string;
     if (input.method) {
@@ -334,7 +344,7 @@ export class CustomerWalletsService {
   }
 
   /** Opens a dedicated bank account number for the wallet, where the market offers one. */
-  async createReservedAccounts(customer: CustomerWithStore, input: { bvn?: string; phone?: string }) {
+  async createReservedAccounts(customer: CustomerWithStore, input: { bvn?: string; phone?: string; date_of_birth?: string }) {
     this.requireConfirmed(customer);
     const context = await this.context(customer);
     await this.requireEnabled(context);
@@ -343,8 +353,11 @@ export class CustomerWalletsService {
       context.country.code === 'GH'
         ? await this.prisma.identityVerification.findFirst({ where: { resellerId: context.seller.id, mode: context.mode, subject: 'customer', customerReference: customer.id, status: 'approved' }, orderBy: { createdAt: 'desc' }, select: { verifiedName: true } })
         : null;
+    const staticOnly = await this.payments.staticAccountOnly(context.country, context.country.currency);
+    const birthDate = birthDateOf(input.date_of_birth, context.mode === 'live' && staticOnly);
     const accounts = await this.payments.createCustomerReservedAccounts({
       customer,
+      birthDate,
       sellerId: context.seller.id,
       mode: context.mode,
       country: context.country,
@@ -554,6 +567,10 @@ class WalletQueryDto {
 class ReservedAccountDto {
   @IsOptional() @Matches(/^\d{11}$/, { message: 'bvn must be 11 digits' })
   bvn?: string;
+
+  /** Date of birth (YYYY-MM-DD, at least 18): required live where the wallet is funded only through its account number. */
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'date_of_birth must be YYYY-MM-DD' })
+  date_of_birth?: string;
 
   /** The number used by the account provider. Defaults to the customer's profile number. */
   @IsOptional() @Matches(/^[+\d][\d ]{8,15}$/, { message: 'phone must be a phone number' })

@@ -35,6 +35,10 @@ class ReservedAccountsDto {
   @ApiPropertyOptional({ description: "Ghana: the phone number the bank opens the account with (+233…). Defaults to the owner's verified phone.", example: '+233241234567' })
   @IsOptional() @Matches(/^[+\d][\d ]{8,15}$/, { message: 'phone must be a phone number' })
   phone?: string;
+
+  @ApiPropertyOptional({ description: "The owner's date of birth (YYYY-MM-DD, at least 18): required live where the wallet is funded only through its account number (Nigeria and Ghana).", example: '1990-04-21' })
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'date_of_birth must be YYYY-MM-DD' })
+  date_of_birth?: string;
 }
 
 class SimulateTopUpDto {
@@ -74,7 +78,7 @@ export class PaymentsController {
   @ApiOperation({
     summary: 'List top-up payment methods',
     description:
-      'The ways to top up a wallet in your country, best first: card, bank or mobile money, as BitoCard offers them in your market. Pass `currency=USD` for the US dollar wallet (methods that take dollars, usually card). Empty when none is available yet (reserved bank accounts may still be, for the country wallet).',
+      'The ways to top up a wallet in your country, best first: card, bank or mobile money, as BitoCard offers them in your market. Pass `currency=USD` for the US dollar wallet (methods that take dollars, usually card). Empty when none is available yet (reserved bank accounts may still be, for the country wallet), and always empty for the country wallet in Nigeria and Ghana, which is funded only by bank transfer to your reserved account (`POST /v1/wallet/top-ups` answers `bank_account_required`).',
   })
   @Scopes('wallet:read')
   @Get('payment-methods')
@@ -139,7 +143,7 @@ export class PaymentsController {
   @ApiOperation({
     summary: 'Create reserved bank accounts',
     description:
-      'Where your country offers them. Asking again returns the existing accounts. Live accounts need a verified business and BitoCard to switch them on for you; in Nigeria the owner must pass the BVN check first (`POST /v1/account/bvn`), whose BVN the bank uses; in Ghana the owner must pass the identity check, and the bank needs a phone number (`phone`, else the owner\'s verified one).',
+      'Where your country offers them. Asking again returns the existing accounts. Live accounts need a verified business and BitoCard to switch them on for you (not needed where the country wallet is funded only through its account number: Nigeria and Ghana, which then also need the owner\'s `date_of_birth`); in Nigeria the owner must pass the BVN check first (`POST /v1/account/bvn`), whose BVN the bank uses; in Ghana the owner must pass the identity check, and the bank needs a phone number (`phone`, else the owner\'s verified one).',
   })
   @Scopes('wallet:write')
   @Post('reserved-accounts')

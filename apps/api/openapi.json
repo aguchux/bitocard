@@ -13845,6 +13845,7 @@
                   "payouts_in_progress": 0,
                   "funding_on_hold": 0,
                   "funding_release_at": null,
+                  "static_account_only": false,
                   "minimum_withdrawal": 1500000,
                   "wallets": [
                     {
@@ -14629,7 +14630,7 @@
     },
     "/v1/wallet/payment-methods": {
       "get": {
-        "description": "The ways to top up a wallet in your country, best first: card, bank or mobile money, as BitoCard offers them in your market. Pass `currency=USD` for the US dollar wallet (methods that take dollars, usually card). Empty when none is available yet (reserved bank accounts may still be, for the country wallet).",
+        "description": "The ways to top up a wallet in your country, best first: card, bank or mobile money, as BitoCard offers them in your market. Pass `currency=USD` for the US dollar wallet (methods that take dollars, usually card). Empty when none is available yet (reserved bank accounts may still be, for the country wallet), and always empty for the country wallet in Nigeria and Ghana, which is funded only by bank transfer to your reserved account (`POST /v1/wallet/top-ups` answers `bank_account_required`).",
         "operationId": "PaymentsController_topUpMethods",
         "parameters": [
           {
@@ -15764,7 +15765,7 @@
         "x-bitocard-auth": "api_key"
       },
       "post": {
-        "description": "Where your country offers them. Asking again returns the existing accounts. Live accounts need a verified business and BitoCard to switch them on for you; in Nigeria the owner must pass the BVN check first (`POST /v1/account/bvn`), whose BVN the bank uses; in Ghana the owner must pass the identity check, and the bank needs a phone number (`phone`, else the owner's verified one).",
+        "description": "Where your country offers them. Asking again returns the existing accounts. Live accounts need a verified business and BitoCard to switch them on for you (not needed where the country wallet is funded only through its account number: Nigeria and Ghana, which then also need the owner's `date_of_birth`); in Nigeria the owner must pass the BVN check first (`POST /v1/account/bvn`), whose BVN the bank uses; in Ghana the owner must pass the identity check, and the bank needs a phone number (`phone`, else the owner's verified one).",
         "operationId": "PaymentsController_createReservedAccounts",
         "parameters": [
           {
@@ -34361,6 +34362,11 @@
             "type": "string",
             "description": "Ghana: the phone number the bank opens the account with (+233…). Defaults to the owner's verified phone.",
             "example": "+233241234567"
+          },
+          "date_of_birth": {
+            "type": "string",
+            "description": "The owner's date of birth (YYYY-MM-DD, at least 18): required live where the wallet is funded only through its account number (Nigeria and Ghana).",
+            "example": "1990-04-21"
           }
         }
       },
@@ -39060,6 +39066,7 @@
               "airtime_exchange",
               "gifts",
               "bank_deposits",
+              "static_account_funding",
               "spin_rewards",
               "store_template_all_in_one",
               "store_template_topups",
@@ -39125,6 +39132,10 @@
               "bank_deposits": {
                 "type": "boolean",
                 "description": "Bank deposits: customers top up their wallet by paying cash into, or transferring to, Golojan's own bank accounts for the market (set on Settings > Markets), then say they paid; finance checks the bank and credits what arrived. An alternative for markets whose payment gateways are off or not working."
+              },
+              "static_account_funding": {
+                "type": "boolean",
+                "description": "Funding in the market's own currency only by bank transfer to each customer's and reseller's own account number: card, Paystack and other gateway top-ups are not offered for it (US dollar wallets keep theirs). Opening the account asks for the BVN and date of birth in Nigeria, a Ghanaian phone and date of birth in Ghana. On for Nigeria and Ghana."
               },
               "spin_rewards": {
                 "type": "boolean",
@@ -40664,6 +40675,7 @@
           "payouts_in_progress",
           "funding_on_hold",
           "funding_release_at",
+          "static_account_only",
           "minimum_withdrawal",
           "wallets"
         ],
@@ -40737,6 +40749,10 @@
             ],
             "description": "When the next top-up on hold joins `available`; null when nothing is on hold.",
             "format": "date-time"
+          },
+          "static_account_only": {
+            "type": "boolean",
+            "description": "This wallet is funded only by bank transfer to your reserved account (the country wallet in Nigeria and Ghana): no payment page top-ups."
           },
           "minimum_withdrawal": {
             "type": [

@@ -1,7 +1,7 @@
 import { InvoicesService } from '../billing/invoices.service.js';
 import { Encryption } from '../common/encryption.js';
 import { SettingsService } from '../settings/settings.service.js';
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { ApiError } from '../common/errors/api-error.js';
 import { IntegrationsService } from '../integrations/integrations.service.js';
@@ -129,6 +129,35 @@ export function ghanaPhone(phone: string | null | undefined) {
   return normalised;
 }
 
+/** Refused: the wallet's own currency is funded only by transfer to the person's own account number here. */
+export const bankAccountRequired = () =>
+  new ApiError(
+    HttpStatus.CONFLICT,
+    'conflict_error',
+    'bank_account_required',
+    'Add money to this wallet by bank transfer to your own account number. Get one on the wallet page.',
+    'method',
+  );
+
+/**
+ * A date of birth (`YYYY-MM-DD`) for opening a bank account number: a real date, at least 18 years ago and at most
+ * 120. Refused with `date_of_birth_invalid`.
+ */
+export function birthDateOf(value: string | undefined | null, required: boolean) {
+  if (!value) {
+    if (!required) return null;
+    throw new ApiError(HttpStatus.BAD_REQUEST, 'invalid_request_error', 'parameter_missing', 'Enter your date of birth: it is needed to open your account number.', 'date_of_birth');
+  }
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  const date = match ? new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]))) : null;
+  const invalid = () => new ApiError(HttpStatus.BAD_REQUEST, 'invalid_request_error', 'date_of_birth_invalid', 'Enter a real date of birth: you must be at least 18.', 'date_of_birth');
+  if (!date || date.toISOString().slice(0, 10) !== value) throw invalid();
+  const now = new Date();
+  const years = (from: number) => new Date(Date.UTC(now.getUTCFullYear() - from, now.getUTCMonth(), now.getUTCDate()));
+  if (date > years(18) || date < years(120)) throw invalid();
+  return date;
+}
+
 @Injectable()
 export class PaymentsService {
   private readonly logger = new Logger('Payments');
@@ -202,6 +231,21 @@ export class PaymentsService {
     });
   }
 
+  /**
+   * Whether a wallet in `currency` is funded only by bank transfer to its owner's own account number: the market's own
+   * currency where `static_account_funding` is on (Nigeria and Ghana). US dollars and other currencies never are.
+   */
+  async staticAccountOnly(country: { code: string; currency: string }, currency: string) {
+    return currency === country.currency && (await this.settings.isOnForCountry('static_account_funding', country.code));
+  }
+
+  /** An HMAC of a BVN (keyed with `ENCRYPTION_KEY`): lets BitoCard tell one BVN opened an account without keeping it. */
+  bvnFingerprint(bvn: string) {
+    const key = this.integrations.env.ENCRYPTION_KEY;
+    if (!key) throw new Error('ENCRYPTION_KEY is not configured');
+    return createHmac('sha256', key).update(`bvn:${bvn}`).digest('hex');
+  }
+
   /** Who the provider should treat as the payer: the signed-in person, or the business owner for API keys. */
   async contactFor(resellerId: string, userId: string | null) {
     const user = userId
@@ -219,6 +263,8 @@ export class PaymentsService {
   async topUpMethods(resellerId: string, mode: LedgerMode, asked?: string) {
     const { country, currency } = await this.wallets.walletCurrency(resellerId, asked);
     const payer = { code: country.code, currency };
+    // Funded only through the reseller's own account number here: no gateway is offered for this wallet.
+    if (await this.staticAccountOnly(country, currency)) return { object: 'list' as const, data: [] };
     const offered = await this.methods.offered('wallet_top_up', payer, mode);
     return { object: 'list' as const, data: await Promise.all(offered.map(gateway => this.methods.describe(gateway, payer))) };
   }
@@ -226,6 +272,7 @@ export class PaymentsService {
   async createTopUp(resellerId: string, mode: LedgerMode, payer: { email: string; name: string }, input: { amount: number; method?: string; return_url?: string; currency?: string }) {
     const { reseller, country, currency } = await this.wallets.walletCurrency(resellerId, input.currency);
     if (mode === 'live' && reseller.status !== 'active') throw resellerNotVerified();
+    if (await this.staticAccountOnly(country, currency)) throw bankAccountRequired();
     const gateway = await this.methods.choose('wallet_top_up', { code: country.code, currency }, mode, input.method);
     const payment = await this.openPayment({
       resellerId,
@@ -758,17 +805,21 @@ export class PaymentsService {
    * `reserved_accounts` switch on for the reseller, and an active reseller; in Nigeria the owner's BVN check must have
    * passed, and its BVN (held encrypted only for this) goes to the bank and is erased once the accounts exist.
    */
-  async createReservedAccounts(resellerId: string, mode: LedgerMode, owner: { email: string; phone?: string | null }, input: { phone?: string } = {}) {
+  async createReservedAccounts(resellerId: string, mode: LedgerMode, owner: { email: string; phone?: string | null }, input: { phone?: string; date_of_birth?: string } = {}) {
     const { reseller, country, currency } = await this.wallets.currencyOf(resellerId);
-    if (!country.reservedAccounts) {
+    // Where the wallet is funded only through its account number, every reseller may open one (no switch per reseller),
+    // and the owner's date of birth is asked.
+    const staticOnly = await this.staticAccountOnly(country, currency);
+    if (!country.reservedAccounts && !staticOnly) {
       throw new ApiError(HttpStatus.BAD_REQUEST, 'invalid_request_error', 'reserved_accounts_unavailable', 'Reserved bank accounts are not available in your country yet. Top up through checkout instead.');
     }
     const existing = await this.listReservedAccounts(resellerId, mode);
     if (existing.data.length) return existing;
+    const birthDate = birthDateOf(input.date_of_birth ?? (reseller.ownerBirthDate ? reseller.ownerBirthDate.toISOString().slice(0, 10) : undefined), mode === 'live' && staticOnly);
     let bvn: { recordId: string; value: string } | undefined;
     if (mode === 'live') {
       if (reseller.status !== 'active') throw resellerNotVerified();
-      if (!(await this.settings.isOn('reserved_accounts', resellerId))) {
+      if (!staticOnly && !(await this.settings.isOn('reserved_accounts', resellerId))) {
         throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'reserved_accounts_not_enabled', 'Bank transfer accounts are not switched on for your account yet. Contact BitoCard support, or top up through checkout.');
       }
       if (country.code === 'NG') bvn = await this.verifiedBvn(resellerId);
@@ -793,6 +844,7 @@ export class PaymentsService {
     if (outcome === 'opened') {
       // The bank has it now: BitoCard keeps no BVN.
       if (bvn) await this.prisma.identityVerification.update({ where: { id: bvn.recordId }, data: { secretEncrypted: null } });
+      if (birthDate) await this.prisma.reseller.update({ where: { id: resellerId }, data: { ownerBirthDate: birthDate } });
       return this.listReservedAccounts(resellerId, mode);
     }
     if (outcome === 'busy') throw reservedAccountBusy();
@@ -807,8 +859,10 @@ export class PaymentsService {
    * Transfers fund the customer's wallet. Nigeria still requires the BVN; it is only sent to Flutterwave if selected.
    */
   async createCustomerReservedAccounts(input: {
-    customer: { id: string; email: string; name: string; phone?: string | null };
+    customer: { id: string; email: string; name: string; phone?: string | null; storeId?: string };
     sellerId: string;
+    /** Where the wallet is funded only through its account number: the date of birth is required (live). */
+    birthDate?: Date | null;
     mode: LedgerMode;
     country: { code: string; currency: string; reservedAccounts: boolean; dvaGatewayPriority: string[] };
     bvn?: string;
@@ -816,13 +870,20 @@ export class PaymentsService {
     holder?: { name: string; phone?: string };
   }) {
     const { customer, mode, country } = input;
-    if (!country.reservedAccounts) {
+    const staticOnly = await this.staticAccountOnly(country, country.currency);
+    if (!country.reservedAccounts && !staticOnly) {
       throw new ApiError(HttpStatus.BAD_REQUEST, 'invalid_request_error', 'reserved_accounts_unavailable', 'Bank account numbers are not available in your country yet. Top up with a card or mobile money instead.');
     }
     const existing = await this.customerReservedAccounts(customer.id, mode, country.currency);
     if (existing.length) return existing;
     if (mode === 'live' && country.code === 'NG' && !input.bvn) {
       throw new ApiError(HttpStatus.BAD_REQUEST, 'invalid_request_error', 'parameter_missing', 'Enter your BVN: the bank needs it to open your account number. We do not keep it.', 'bvn');
+    }
+    // One BVN opens one account number per store: a fingerprint of it is kept, never the BVN.
+    const fingerprint = input.bvn ? this.bvnFingerprint(input.bvn) : null;
+    if (fingerprint && mode === 'live' && customer.storeId) {
+      const other = await this.prisma.customer.findFirst({ where: { storeId: customer.storeId, bvnFingerprint: fingerprint, id: { not: customer.id } }, select: { id: true } });
+      if (other) throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'bvn_in_use', 'This BVN already opened an account number for another account here. Sign in to that account instead.', 'bvn');
     }
     const phone = input.holder?.phone ?? customer.phone ?? undefined;
     const holder = { ...splitName(input.holder?.name ?? customer.name), phone: mode === 'live' && country.code === 'GH' ? ghanaPhone(phone) : phone };
@@ -836,7 +897,12 @@ export class PaymentsService {
       orderedFailover: country.dvaGatewayPriority.length > 0,
       ask: { email: customer.email, name: country.code === 'GH' ? `${holder.firstName} ${holder.lastName}` : customer.name, bvn: input.bvn, ...holder },
     });
-    if (outcome === 'opened') return this.customerReservedAccounts(customer.id, mode, country.currency);
+    if (outcome === 'opened') {
+      if (mode === 'live' && (input.birthDate || fingerprint)) {
+        await this.prisma.customer.update({ where: { id: customer.id }, data: { ...(input.birthDate ? { birthDate: input.birthDate } : {}), ...(fingerprint ? { bvnFingerprint: fingerprint } : {}) } });
+      }
+      return this.customerReservedAccounts(customer.id, mode, country.currency);
+    }
     if (outcome === 'busy') throw reservedAccountBusy();
     if (outcome === 'refused') {
       throw new ApiError(HttpStatus.BAD_REQUEST, 'invalid_request_error', 'reserved_account_refused', 'The bank could not open your account number. Check your BVN and name, then try again.', 'bvn');

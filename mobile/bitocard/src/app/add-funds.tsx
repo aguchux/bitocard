@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import * as Clipboard from 'expo-clipboard';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useState } from 'react';
@@ -96,6 +97,40 @@ export default function AddFunds() {
           </Card>
         ) : null}
         <Button label="Done" onPress={() => router.back()} />
+      </Page>
+    );
+  }
+
+  // Nigeria and Ghana: the local wallet is funded only by transfer to the customer's own account number.
+  if (wallet.data?.static_account_only) {
+    const account = wallet.data.reserved_accounts[0];
+    return (
+      <Page>
+        <T kind="title" accessibilityRole="header">
+          Add funds
+        </T>
+        {bonus ? <Notice tone="good">{bonus}</Notice> : null}
+        {account ? (
+          <Card>
+            <T kind="label">Transfer to your account</T>
+            <T kind="small" muted>
+              {account.bank_name}
+            </T>
+            <T kind="amount" selectable>
+              {account.account_number}
+            </T>
+            <T>Account name: {account.account_name}</T>
+            <Button kind="secondary" label="Copy account number" onPress={() => void Clipboard.setStringAsync(account.account_number)} />
+            <T kind="small" muted>
+              Send any amount from your bank app. It is added to your wallet as soon as it arrives.
+            </T>
+          </Card>
+        ) : (
+          <>
+            <Notice>Money is added to this wallet only by bank transfer to an account number in your name. Get yours free first.</Notice>
+            <Button kind="accent" label="Get my account number" onPress={() => router.replace('/account-number')} />
+          </>
+        )}
       </Page>
     );
   }

@@ -104,6 +104,10 @@ export class WalletService {
     const sum = (code: string, kinds: AccountKind[]) => all.filter(a => a.currency === code && kinds.includes(a.kind)).reduce((total, a) => total + a.balanceMinor, 0n);
     const nextLot = await this.prisma.earningsLot.findFirst({ where: { resellerId, mode, releasedAt: null }, orderBy: { releaseAt: 'asc' } });
     const nextFunding = await this.prisma.payment.findFirst({ where: { resellerId, mode, currency, customerId: null, heldUntil: { not: null }, releasedAt: null, status: 'succeeded' }, orderBy: { heldUntil: 'asc' }, select: { heldUntil: true } });
+    // Nigeria and Ghana: the country wallet is funded only by transfer to the reseller's own account number
+    // (`static_account_funding`, read as SettingsService.isOnForCountry does: the country's row, else the global one).
+    const switches = currency === local ? await this.prisma.featureSwitch.findMany({ where: { key: 'static_account_funding', resellerId: null } }) : [];
+    const staticOnly = (switches.find(row => row.countryCode === country.code) ?? switches.find(row => row.countryCode === null))?.enabled ?? false;
     return {
       object: 'wallet' as const,
       mode,
@@ -121,6 +125,8 @@ export class WalletService {
       /** US dollar top-ups inside the funding hold (not spendable yet), and when the next joins `available`. */
       funding_on_hold: minor(balance('reseller_funding_held')),
       funding_release_at: nextFunding?.heldUntil?.toISOString() ?? null,
+      /** Funded only by bank transfer to the reseller's own account number (the country wallet in Nigeria and Ghana). */
+      static_account_only: staticOnly,
       /** Withdrawals are from the country wallet only (null on the US dollar wallet). */
       minimum_withdrawal: currency === local ? minor(country.minWithdrawalMinor) : null,
       /** Every wallet the reseller holds: their country's currency first, then US dollars. */

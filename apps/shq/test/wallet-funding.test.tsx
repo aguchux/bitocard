@@ -8,6 +8,10 @@ import TopUpsPage from "@/app/(console)/wallet/top-ups/page";
 let currency: string | null;
 let hasAccount: boolean;
 let submitted: unknown;
+let staticOnly: boolean;
+let mode: "test" | "live";
+let country: string;
+let opened: unknown;
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: () => undefined }),
@@ -15,7 +19,7 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/components/shq-shell", () => ({ ShqShell: ({ children }: { children: ReactNode }) => <main>{children}</main> }));
 vi.mock("@/components/reseller", () => ({
-  useReseller: () => ({ membership: { role: "owner", reseller: { country: "NG", status: "active" } }, mode: "test" }),
+  useReseller: () => ({ membership: { role: "owner", reseller: { country, status: "active" } }, mode }),
   can: () => true,
 }));
 
@@ -23,15 +27,24 @@ beforeEach(() => {
   currency = null;
   hasAccount = false;
   submitted = undefined;
+  staticOnly = false;
+  mode = "test";
+  country = "NG";
+  opened = undefined;
   vi.stubEnv("NEXT_PUBLIC_API_URL", "http://api.test");
   vi.stubGlobal("fetch", vi.fn(async (request: Request) => {
     switch (new URL(request.url).pathname) {
       case "/v1/wallet":
-        return Response.json({ wallets: [{ currency: "NGN", primary: true, available: 0 }, { currency: "USD", primary: false, available: 0 }] });
+        return Response.json({ currency: country === "GH" ? "GHS" : "NGN", static_account_only: staticOnly, wallets: [{ currency: country === "GH" ? "GHS" : "NGN", primary: true, available: 0 }, { currency: "USD", primary: false, available: 0 }] });
       case "/v1/countries/NG":
         return Response.json({ reserved_accounts: true });
+      case "/v1/countries/GH":
+        return Response.json({ reserved_accounts: false });
       case "/v1/wallet/reserved-accounts":
-        if (request.method === "POST") hasAccount = true;
+        if (request.method === "POST") {
+          hasAccount = true;
+          opened = await request.json().catch(() => null);
+        }
         return Response.json({ data: hasAccount ? [{ id: "dva", bank_name: "Test Bank", account_number: "1000000000", account_name: "Demo Store", currency: "NGN" }] : [] });
       case "/v1/wallet/payment-methods":
         return Response.json({ data: [
@@ -91,4 +104,27 @@ it("requests a virtual account and displays the new bank account number", async 
   render(<AdminProviders><ReservedAccountsPage /></AdminProviders>);
   fireEvent.click(await screen.findByRole("button", { name: "Get my account number" }));
   expect(await screen.findByText("1000000000")).toBeTruthy();
+});
+
+it("Nigeria and Ghana: the country wallet offers no payment page, only the account number", async () => {
+  staticOnly = true;
+  page();
+  expect(await screen.findByText(/funded only by bank transfer to your own account number/)).toBeTruthy();
+  expect(screen.queryByRole("radio")).toBeNull();
+  expect((await screen.findByRole("link", { name: "Get a virtual account" })).getAttribute("href")).toBe("/wallet/reserved-accounts");
+});
+
+it("Ghana live: the owner's date of birth opens the account, with no switch per reseller", async () => {
+  staticOnly = true;
+  mode = "live";
+  country = "GH";
+  render(<AdminProviders><ReservedAccountsPage /></AdminProviders>);
+  const button = await screen.findByRole("button", { name: "Get my account number" });
+  expect((button as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.change(screen.getByLabelText("Owner's date of birth"), { target: { value: "1985-07-14" } });
+  fireEvent.change(screen.getByLabelText("Ghanaian phone number"), { target: { value: "+233241234567" } });
+  fireEvent.click(button);
+  expect(await screen.findByText("1000000000")).toBeTruthy();
+  expect(opened).toEqual({ phone: "+233241234567", date_of_birth: "1985-07-14" });
+  expect(screen.queryByText(/Prefer to pay by card/)).toBeNull();
 });
