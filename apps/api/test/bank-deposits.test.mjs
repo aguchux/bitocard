@@ -19,7 +19,7 @@ after(async () => {
   await server?.close();
 });
 
-function storeServer() {
+function storeServer({ pin = true } = {}) {
   let token = null;
   const request = async (method, path, body) => {
     const res = await fetch(`${server.base}${path}`, {
@@ -27,7 +27,7 @@ function storeServer() {
       headers: {
         ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
         ...(token ? { 'bitocard-customer-session': token } : {}),
-        ...(token ? { 'bitocard-transaction-pin': '246802' } : {}),
+        ...(token && pin ? { 'bitocard-transaction-pin': '246802' } : {}),
         ...(method === 'POST' ? { 'idempotency-key': `store-${Date.now()}-${Math.random()}` } : {}),
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -41,14 +41,16 @@ function storeServer() {
 }
 
 let counter = 0;
-async function customer() {
-  const shopper = storeServer();
+async function customer({ pin = true } = {}) {
+  const shopper = storeServer({ pin });
   const email = `deposit${(counter += 1)}-${Date.now()}@example.com`;
   const signup = await shopper.post('/v1/store/account/signup', { name: 'Ada Obi', email, password: 'correct horse battery', country: 'NG' });
   assert.equal(signup.status, 201, JSON.stringify(signup.json));
   assert.equal((await shopper.post('/v1/store/account/email/verify', { code: await lastEmailCode(server.app, email) })).status, 200);
-  assert.equal((await shopper.post('/v1/store/account/transaction-pin/code')).status, 200);
-  assert.equal((await shopper.post('/v1/store/account/transaction-pin', { code: await lastEmailCode(server.app, email), pin: '246802' })).status, 200);
+  if (pin) {
+    assert.equal((await shopper.post('/v1/store/account/transaction-pin/code')).status, 200);
+    assert.equal((await shopper.post('/v1/store/account/transaction-pin', { code: await lastEmailCode(server.app, email), pin: '246802' })).status, 200);
+  }
   shopper.id = signup.json.customer.id;
   return shopper;
 }
@@ -133,6 +135,17 @@ describe('bank deposits', () => {
     await ledgerOk();
     const inbox = await prisma.notification.findFirst({ where: { customerId: shopper.id, type: 'customer.wallet.credited' } });
     assert.match(inbox.body, /4,500/);
+  });
+
+  test('adding money needs no transaction PIN: a customer without one asks and says they sent it', async () => {
+    const shopper = await customer({ pin: false });
+    const made = await shopper.post('/v1/store/wallet/bank-deposits', { amount: 300_00, account_id: account.id });
+    assert.equal(made.status, 201, JSON.stringify(made.json));
+    const sent = await shopper.post(`/v1/store/wallet/bank-deposits/${made.json.id}/sent`, { method: 'transfer', sender_name: 'Ada Obi' });
+    assert.equal(sent.status, 200, JSON.stringify(sent.json));
+    // A purchase still needs it.
+    const bought = await shopper.post('/v1/store/checkouts', { product_id: '00000000-0000-4000-8000-000000000000', face_value: 1000, country: 'NG', return_url: 'https://bitocard.com/checkout/return' });
+    assert.equal(bought.json.error.code, 'transaction_pin_setup_required');
   });
 
   test('rejected with why; cancelled and expired requests; at most three open', async () => {

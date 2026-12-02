@@ -70,10 +70,59 @@ export async function lastSeen() {
 }
 export const markSeen = (at: number | null) => (at ? SecureStore.setItemAsync(lastSeenKey, String(at)) : SecureStore.deleteItemAsync(lastSeenKey)).catch(() => undefined);
 
-/** Asks for the PIN on screen (drawn by the app lock), verified with BitoCard; null when the customer cancels. */
-type PinPrompt = (reason: string) => Promise<string | null>;
+/**
+ * The PIN sheet pulled up from the bottom (drawn by the app lock): the phone's lock first where it keeps the PIN
+ * (`device`), else the PIN typed and checked with BitoCard. Resolves the PIN, or null when the customer cancels.
+ */
+export type PinAsk = { reason: string; device: boolean };
+type PinPrompt = (ask: PinAsk) => Promise<string | null>;
 let pinPrompt: PinPrompt | null = null;
 export const setPinPrompt = (prompt: PinPrompt | null) => {
   pinPrompt = prompt;
 };
-export const askForPin = (reason: string) => (pinPrompt ? pinPrompt(reason) : Promise.resolve(null));
+export const askForPin = (reason: string, device = false) => (pinPrompt ? pinPrompt({ reason, device }) : Promise.resolve(null));
+
+/** The setup steps in the same sheet (the emailed code, then the PIN twice); true once the PIN is set. */
+type SetupPrompt = (reason: string) => Promise<boolean>;
+let setupPrompt: SetupPrompt | null = null;
+export const setPinSetupPrompt = (prompt: SetupPrompt | null) => {
+  setupPrompt = prompt;
+};
+export const askToSetPin = (reason: string) => (setupPrompt ? setupPrompt(reason) : Promise.resolve(false));
+
+/**
+ * Authorising a purchase or anything taking money out, the way the phone allows. With a screen lock keeping the PIN,
+ * the phone's own lock (Face ID, the fingerprint, its passcode or pattern) and the PIN is never asked; cancelling that
+ * pulls up the PIN sheet, which offers the phone's lock again. Without one, the sheet asks for the PIN. It fails closed;
+ * the server checks the PIN either way.
+ */
+export async function authoriseTransaction(reason: string) {
+  const saved = (await phoneLocked()) ? await savedTransactionPin() : null;
+  if (saved && (await authenticateDevice(reason))) {
+    setActiveTransactionPin(saved);
+    return true;
+  }
+  const pin = await askForPin(reason, Boolean(saved));
+  if (!pin) return false;
+  setActiveTransactionPin(pin);
+  return true;
+}
+
+/** The API's refusals for the PIN, and what the app does about each. */
+export const pinRefusals = ['transaction_pin_required', 'transaction_pin_incorrect', 'transaction_pin_setup_required'] as const;
+
+/**
+ * After the API refused a request for the PIN: sets one up (none yet), asks for it again (the one sent was wrong: the
+ * kept one is forgotten, so it is typed), or authorises as for any money step. True when the request may be sent again.
+ */
+export async function recoverPin(code: string, reason = 'Confirm with your transaction PIN') {
+  if (code === 'transaction_pin_setup_required') return askToSetPin('Create your transaction PIN to continue');
+  if (code === 'transaction_pin_incorrect') {
+    await forgetTransactionPin();
+    const pin = await askForPin(reason, false);
+    if (!pin) return false;
+    setActiveTransactionPin(pin);
+    return true;
+  }
+  return authoriseTransaction(reason);
+}

@@ -1,7 +1,8 @@
 import { useMutation } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { AppState, Image, Modal, StyleSheet, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Fingerprint } from 'lucide-react-native';
+import { AppState, Image, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button, Card, Field, Notice, T, useTheme } from '@/components/ui';
 import { useAccount } from '@/lib/account';
@@ -17,6 +18,8 @@ import {
   savedTransactionPin,
   setActiveTransactionPin,
   setPinPrompt,
+  setPinSetupPrompt,
+  type PinAsk,
 } from '@/lib/transaction-pin';
 
 /**
@@ -35,7 +38,8 @@ export function AppLock({ children }: { children: ReactNode }) {
   );
 }
 
-type Asking = { reason: string; resolve: (pin: string | null) => void };
+type Asking = PinAsk & { resolve: (pin: string | null) => void };
+type SettingUp = { reason: string; resolve: (done: boolean) => void };
 const pinDigits = (value: string) => value.replace(/\D/g, '').slice(0, 6);
 
 function AppLockSession({ children, configured, enrolling, refresh }: { children: ReactNode; configured: boolean; enrolling: boolean; refresh: () => Promise<unknown> }) {
@@ -49,6 +53,8 @@ function AppLockSession({ children, configured, enrolling, refresh }: { children
   const [code, setCode] = useState('');
   const [asking, setAsking] = useState<Asking | null>(null);
   const [askedPin, setAskedPin] = useState('');
+  const [settingUp, setSettingUp] = useState<SettingUp | null>(null);
+  const insets = useSafeAreaInsets();
   const trying = useRef(false);
   const minutes = useRef(2);
   const lastTouch = useRef(0);
@@ -154,10 +160,14 @@ function AppLockSession({ children, configured, enrolling, refresh }: { children
     return () => clearInterval(timer);
   }, [configured, phase, lock, readMethod]);
 
-  // Money steps on a phone without a screen lock ask for the PIN here.
+  // Purchases and money going out ask here, in the sheet pulled up from the bottom; a missing PIN is set up in it too.
   useEffect(() => {
-    setPinPrompt(reason => new Promise(resolve => setAsking({ reason, resolve })));
-    return () => setPinPrompt(null);
+    setPinPrompt(ask => new Promise(resolve => setAsking({ ...ask, resolve })));
+    setPinSetupPrompt(reason => new Promise(resolve => setSettingUp({ reason, resolve })));
+    return () => {
+      setPinPrompt(null);
+      setPinSetupPrompt(null);
+    };
   }, []);
 
   const verify = useMutation({
@@ -178,6 +188,17 @@ function AppLockSession({ children, configured, enrolling, refresh }: { children
     verify.reset();
     waiting?.resolve(typed);
   };
+  /** The phone's own lock, from the sheet: it opens the PIN kept behind it, so no PIN is typed. */
+  const approveWithDevice = async () => {
+    if (!asking || trying.current) return;
+    trying.current = true;
+    try {
+      const saved = await savedTransactionPin();
+      if (saved && (await authenticateDevice(asking.reason))) answerPin(saved);
+    } finally {
+      trying.current = false;
+    }
+  };
   const confirmAsked = () =>
     verify.mutate(askedPin, {
       onSuccess: async () => {
@@ -186,15 +207,36 @@ function AppLockSession({ children, configured, enrolling, refresh }: { children
       },
     });
 
+  const sendCode = useMutation({ mutationFn: () => api<{ sent_to: string }>('/v1/store/account/transaction-pin/code', { body: {} }) });
   const enroll = useMutation({
     mutationFn: () => api('/v1/store/account/transaction-pin', { body: { code, pin } }),
     onSuccess: async () => {
       await rememberTransactionPin(pin);
       await markSeen(Date.now());
+      // Asked from the sheet: the request waiting on it is sent again with the new PIN.
+      const waiting = settingUp;
+      setSettingUp(null);
+      waiting?.resolve(true);
       await refresh();
     },
   });
-  const sendCode = useMutation({ mutationFn: () => api<{ sent_to: string }>('/v1/store/account/transaction-pin/code', { body: {} }) });
+  const cancelSetup = () => {
+    const waiting = settingUp;
+    setSettingUp(null);
+    enroll.reset();
+    waiting?.resolve(false);
+  };
+  const setupFields = (
+    <>
+      <Button kind="secondary" label={sendCode.isSuccess ? 'Send a new email code' : 'Email me a code'} busy={sendCode.isPending} onPress={() => sendCode.mutate()} />
+      {sendCode.isSuccess ? <Notice tone="good">Code sent to {sendCode.data.sent_to}. It expires in 30 minutes.</Notice> : null}
+      {sendCode.isError ? <Notice tone="bad">{sendCode.error instanceof ApiError ? sendCode.error.message : 'Could not send the code. Try again.'}</Notice> : null}
+      <Field label="Email code" value={code} onChangeText={value => setCode(pinDigits(value))} keyboardType="number-pad" autoComplete="one-time-code" textContentType="oneTimeCode" maxLength={6} />
+      <Field label="New transaction PIN" value={pin} onChangeText={value => setPin(pinDigits(value))} keyboardType="number-pad" secureTextEntry maxLength={6} />
+      <Field label="New transaction PIN again" value={pinAgain} onChangeText={value => setPinAgain(pinDigits(value))} keyboardType="number-pad" secureTextEntry maxLength={6} error={pinAgain.length > 0 && pinAgain !== pin ? 'The two PINs are not the same.' : null} />
+      {enroll.isError ? <Notice tone="bad">{enroll.error instanceof ApiError ? enroll.error.message : 'Could not set your PIN. Try again.'}</Notice> : null}
+    </>
+  );
 
   if (enrolling) {
     return (
@@ -203,13 +245,7 @@ function AppLockSession({ children, configured, enrolling, refresh }: { children
         <T kind="title" style={styles.centre} accessibilityRole="header">Secure your BitoCard app</T>
         <T muted style={styles.centre}>Set a six-digit transaction PIN before using BitoCard. We will email a one-time code to confirm it is you.</T>
         <Card style={styles.card}>
-          <Button kind="secondary" label={sendCode.isSuccess ? 'Send a new email code' : 'Email me a code'} busy={sendCode.isPending} onPress={() => sendCode.mutate()} />
-          {sendCode.isSuccess ? <Notice tone="good">Code sent to {sendCode.data.sent_to}. It expires in 30 minutes.</Notice> : null}
-          {sendCode.isError ? <Notice tone="bad">{sendCode.error instanceof ApiError ? sendCode.error.message : 'Could not send the code. Try again.'}</Notice> : null}
-          <Field label="Email code" value={code} onChangeText={value => setCode(pinDigits(value))} keyboardType="number-pad" autoComplete="one-time-code" textContentType="oneTimeCode" maxLength={6} />
-          <Field label="New transaction PIN" value={pin} onChangeText={value => setPin(pinDigits(value))} keyboardType="number-pad" secureTextEntry maxLength={6} />
-          <Field label="New transaction PIN again" value={pinAgain} onChangeText={value => setPinAgain(pinDigits(value))} keyboardType="number-pad" secureTextEntry maxLength={6} error={pinAgain.length > 0 && pinAgain !== pin ? 'The two PINs are not the same.' : null} />
-          {enroll.isError ? <Notice tone="bad">{enroll.error instanceof ApiError ? enroll.error.message : 'Could not secure BitoCard. Try again.'}</Notice> : null}
+          {setupFields}
           <Button label="Set PIN and continue" busy={enroll.isPending} disabled={code.length !== 6 || pin.length !== 6 || pin !== pinAgain} onPress={() => enroll.mutate()} />
         </Card>
       </SafeAreaView>
@@ -256,19 +292,42 @@ function AppLockSession({ children, configured, enrolling, refresh }: { children
           )}
         </SafeAreaView>
       ) : null}
-      <Modal visible={Boolean(asking)} transparent animationType="fade" onRequestClose={() => answerPin(null)}>
-        <View style={styles.scrim}>
-          <Card style={{ ...styles.card, backgroundColor: theme.background }}>
-            <T kind="heading" accessibilityRole="header">
-              {asking?.reason ?? 'Confirm'}
-            </T>
-            <T muted>Enter your transaction PIN to confirm.</T>
-            <Field label="Your transaction PIN" value={askedPin} onChangeText={value => setAskedPin(pinDigits(value))} keyboardType="number-pad" secureTextEntry maxLength={6} autoFocus />
-            {verifyError && asking ? <Notice tone="bad">{verifyError}</Notice> : null}
-            <Button label="Confirm" busy={verify.isPending} disabled={askedPin.length !== 6} onPress={confirmAsked} />
-            <Button kind="secondary" label="Cancel" onPress={() => answerPin(null)} />
-          </Card>
-        </View>
+      <Modal visible={Boolean(asking) || Boolean(settingUp)} transparent animationType="slide" onRequestClose={() => (settingUp ? cancelSetup() : answerPin(null))}>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.sheetHolder}>
+          <Pressable style={StyleSheet.absoluteFill} accessibilityLabel="Cancel" onPress={() => (settingUp ? cancelSetup() : answerPin(null))} />
+          <View style={[styles.sheet, { backgroundColor: theme.background, paddingBottom: insets.bottom + 20 }]} accessibilityViewIsModal>
+            <View style={[styles.handle, { backgroundColor: theme.line }]} />
+            {settingUp ? (
+              <>
+                <T kind="heading" accessibilityRole="header">
+                  {settingUp.reason}
+                </T>
+                <T muted>Purchases and money leaving your wallet are approved with a six-digit PIN, or your phone’s lock once it is set. We email a code first to check it is you.</T>
+                {setupFields}
+                <Button label="Set PIN and continue" busy={enroll.isPending} disabled={code.length !== 6 || pin.length !== 6 || pin !== pinAgain} onPress={() => enroll.mutate()} />
+                <Button kind="secondary" label="Cancel" onPress={cancelSetup} />
+              </>
+            ) : (
+              <>
+                <T kind="heading" accessibilityRole="header">
+                  {asking?.reason ?? 'Confirm'}
+                </T>
+                {asking?.device ? (
+                  <>
+                    <Button label="Use Face ID or phone lock" icon={Fingerprint} onPress={() => void approveWithDevice()} />
+                    <T muted>Or enter your transaction PIN.</T>
+                  </>
+                ) : (
+                  <T muted>Enter your transaction PIN to confirm.</T>
+                )}
+                <Field label="Your transaction PIN" value={askedPin} onChangeText={value => setAskedPin(pinDigits(value))} keyboardType="number-pad" secureTextEntry maxLength={6} autoFocus={!asking?.device} />
+                {verifyError && asking ? <Notice tone="bad">{verifyError}</Notice> : null}
+                <Button kind={asking?.device ? 'secondary' : 'primary'} label="Confirm with PIN" busy={verify.isPending} disabled={askedPin.length !== 6} onPress={confirmAsked} />
+                <Button kind="secondary" label="Cancel" onPress={() => answerPin(null)} />
+              </>
+            )}
+          </View>
+        </KeyboardAvoidingView>
       </Modal>
     </View>
   );
@@ -279,5 +338,7 @@ const styles = StyleSheet.create({
   mark: { width: 72, height: 72, resizeMode: 'contain' },
   centre: { textAlign: 'center' },
   card: { width: '100%', maxWidth: 440 },
-  scrim: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24, backgroundColor: 'rgba(0,0,0,0.5)' },
+  sheetHolder: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.5)' },
+  sheet: { gap: 12, paddingHorizontal: 20, paddingTop: 10, borderTopLeftRadius: 24, borderTopRightRadius: 24, width: '100%', maxWidth: 560, alignSelf: 'center' },
+  handle: { alignSelf: 'center', width: 44, height: 5, borderRadius: 3, marginBottom: 6 },
 });

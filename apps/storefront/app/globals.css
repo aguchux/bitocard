@@ -60,3 +60,17 @@
     animation: none;
   }
 }
+
+/* The transaction PIN's sheet (approving with the PIN, or setting one up): pulled up from the bottom at every width. */
+.pin-sheet[open] {
+  animation: chat-up 0.32s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.pin-sheet[open]::backdrop {
+  animation: chat-fade 0.2s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pin-sheet[open],
+  .pin-sheet[open]::backdrop {
+    animation: none;
+  }
+}

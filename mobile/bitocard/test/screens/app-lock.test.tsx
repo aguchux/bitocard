@@ -10,7 +10,7 @@ import { Pressable, Text } from 'react-native';
 import { AppLock } from '@/components/app-lock';
 import { api } from '@/lib/api';
 import { confirmOnPhone } from '@/lib/biometrics';
-import { activeTransactionPin } from '@/lib/transaction-pin';
+import { activeTransactionPin, recoverPin } from '@/lib/transaction-pin';
 import { renderScreen } from './helpers';
 
 const mockRefresh = jest.fn(async () => undefined);
@@ -104,10 +104,55 @@ test('a phone without a screen lock asks for the PIN to open BitoCard and before
 
   await fireEvent.press(screen.getByRole('button', { name: 'Pay' }));
   await fireEvent.changeText(await screen.findByLabelText('Your transaction PIN'), '135790');
-  await fireEvent.press(screen.getByRole('button', { name: 'Confirm' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Confirm with PIN' }));
   expect(await screen.findByText('confirmed')).toBeTruthy();
   expect(activeTransactionPin()).toBe('135790');
   expect(authenticate).not.toHaveBeenCalled();
+});
+
+test('Face ID cancelled pulls up the PIN sheet, whose phone-lock button still approves without a PIN', async () => {
+  mockCustomer.transaction_pin_set = true;
+  await SecureStore.setItemAsync('bitocard.last_seen', String(Date.now()));
+  await renderScreen(<AppLock><Paying /></AppLock>);
+  authenticate.mockResolvedValueOnce({ success: false });
+  await fireEvent.press(await screen.findByRole('button', { name: 'Pay' }));
+  expect(await screen.findByRole('header', { name: 'Pay ₦1,000.00' })).toBeTruthy();
+  expect(screen.getByLabelText('Your transaction PIN')).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: 'Use Face ID or phone lock' }));
+  expect(await screen.findByText('confirmed')).toBeTruthy();
+  expect(activeTransactionPin()).toBe('246802');
+  expect(mockedApi).not.toHaveBeenCalledWith('/v1/store/account/transaction-pin/verify', expect.anything());
+});
+
+test('a request refused for a missing PIN pulls up its setup in the sheet, then goes ahead', async () => {
+  mockCustomer.transaction_pin_set = true;
+  await SecureStore.setItemAsync('bitocard.last_seen', String(Date.now()));
+  mockedApi.mockImplementation(async (path: string) => {
+    if (path.endsWith('/code')) return { object: 'transaction_pin_code', sent: true, sent_to: 'a•••@example.com' };
+    if (path.endsWith('/transaction-pin')) return { object: 'transaction_pin', set: true };
+    throw new Error(`Unexpected API call ${path}`);
+  });
+  function Setting() {
+    const [result, setResult] = useState('');
+    return (
+      <>
+        <Pressable accessibilityRole="button" onPress={() => void recoverPin('transaction_pin_setup_required').then(ok => setResult(ok ? 'set' : 'not set'))}>
+          <Text>Buy</Text>
+        </Pressable>
+        <Text>{result}</Text>
+      </>
+    );
+  }
+  await renderScreen(<AppLock><Setting /></AppLock>);
+  await fireEvent.press(await screen.findByRole('button', { name: 'Buy' }));
+  expect(await screen.findByRole('header', { name: 'Create your transaction PIN to continue' })).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: 'Email me a code' }));
+  await fireEvent.changeText(screen.getByLabelText('Email code'), '123456');
+  await fireEvent.changeText(screen.getByLabelText('New transaction PIN'), '135790');
+  await fireEvent.changeText(screen.getByLabelText('New transaction PIN again'), '135790');
+  await fireEvent.press(screen.getByRole('button', { name: 'Set PIN and continue' }));
+  expect(await screen.findByText('set')).toBeTruthy();
+  expect(activeTransactionPin()).toBe('135790');
 });
 
 test('cancelling the PIN box refuses the payment', async () => {

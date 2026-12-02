@@ -626,7 +626,7 @@ export class CustomerWalletController {
   }
 
   @Post('top-ups')
-  @UseGuards(TransactionPinGuard)
+  // Adding money needs no PIN: only purchases and money leaving the wallet do.
   topUp(@CurrentCustomer() caller: CustomerCaller, @Body() body: TopUpDto) {
     return this.wallets.topUp(caller.customer, body);
   }
@@ -660,7 +660,7 @@ export class CustomerWalletController {
   }
 
   @Post('reserved-accounts')
-  @UseGuards(TransactionPinGuard)
+  // Adding money needs no PIN: only purchases and money leaving the wallet do.
   @HttpCode(HttpStatus.OK)
   reservedAccounts(@CurrentCustomer() caller: CustomerCaller, @Body() body: ReservedAccountDto) {
     return this.wallets.createReservedAccounts(caller.customer, body);
