@@ -49,7 +49,7 @@ export default function OrdersTab() {
               onChange={setShow}
               options={[
                 { key: 'all', label: 'All' },
-                { key: 'progress', label: 'On the way' },
+                { key: 'progress', label: 'Sending' },
                 { key: 'delivered', label: 'Delivered' },
                 { key: 'refunded', label: 'Refunded' },
               ]}

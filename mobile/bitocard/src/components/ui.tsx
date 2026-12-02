@@ -240,7 +240,9 @@ export function Segmented<K extends string>({ options, value, onChange, label }:
         const on = option.key === value;
         return (
           <Pressable key={option.key} accessibilityRole="tab" accessibilityState={{ selected: on }} onPress={() => onChange(option.key)} style={[styles.segment, on && { backgroundColor: theme.navy }]}>
-            <Text style={[styles.chipText, { color: on ? '#ffffff' : theme.textSecondary }]}>{option.label}</Text>
+            <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={[styles.chipText, { color: on ? '#ffffff' : theme.textSecondary }]}>
+              {option.label}
+            </Text>
           </Pressable>
         );
       })}
@@ -267,7 +269,7 @@ export const styles = StyleSheet.create({
   chip: { minHeight: 48, paddingHorizontal: 14, borderRadius: 14, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center' },
   chipText: { fontFamily: inter.bold, fontSize: 15 },
   segmented: { flexDirection: 'row', padding: 4, borderRadius: 14, gap: 4 },
-  segment: { flex: 1, minHeight: 40, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  segment: { flex: 1, minHeight: 40, borderRadius: 11, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center' },
   page: { padding: 20, gap: 18, paddingBottom: 40 },
   card: { borderRadius: 18, borderWidth: 1, padding: 16, gap: 10 },
   button: { minHeight: 54, borderRadius: 16, borderWidth: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 18 },
