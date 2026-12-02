@@ -6,7 +6,7 @@ import * as Clipboard from 'expo-clipboard';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Alert } from 'react-native';
 
-import { apiUpload } from '@/lib/api';
+import { uploadAsync } from 'expo-file-system/legacy';
 
 import ClaimGift from '@/app/g/[token]';
 import GiftScreen from '@/app/gifts/[id]';
@@ -198,9 +198,14 @@ test('sending a gift: the price set aside first, the terms ticked, then confirme
 test('a banner is chosen, cut to the card and uploaded, then sent with the gift by its id', async () => {
   (useLocalSearchParams as jest.Mock).mockReturnValue({});
   account.customer = { id: 'c1', name: 'Ada Obi', country: 'NG', currency: 'NGN', email_verified: true };
-  (apiUpload as jest.Mock).mockResolvedValue({ object: 'gift_background', id: 'b1', url: 'https://media.bitocard.test/b1.jpg', width: 1200, height: 630 });
   const sent: unknown[] = [];
+  const signed: unknown[] = [];
   answers({
+    'POST /v1/store/gifts/backgrounds/uploads': (body: unknown) => {
+      signed.push(body);
+      return { object: 'gift_background_upload', id: 'u1', upload: { method: 'PUT', url: 'https://spaces.test/staging?X-Amz-Signature=abc', headers: { 'Content-Type': 'image/jpeg', 'x-amz-acl': 'private' } } };
+    },
+    'POST /v1/store/gifts/backgrounds/uploads/u1/complete': { object: 'gift_background', id: 'b1', url: 'https://media.bitocard.test/b1.jpg', width: 1200, height: 630 },
     'GET /v1/store/gifts/options': { object: 'gift_options', available: true, kinds: ['airtime'], visibilities: ['public', 'private'], terms_version: '2026-12-01', default_expiry_days: 30, max_expiry_days: 90 },
     'GET /v1/store/products': { object: 'list', data: [mtn], has_more: false },
     'POST /v1/store/gifts': (body: unknown) => {
@@ -211,7 +216,9 @@ test('a banner is chosen, cut to the card and uploaded, then sent with the gift 
   await renderScreen(<SendGift />);
   await fireEvent.press(await screen.findByRole('button', { name: 'Add a picture behind the gift card' }));
   expect(await screen.findByLabelText('Your banner')).toBeTruthy();
-  expect((apiUpload as jest.Mock).mock.calls[0]![0]).toBe('/v1/store/gifts/backgrounds');
+  // Signed upload: the size asked for, then the phone's own uploader PUTs the prepared file to the signed link.
+  expect(signed).toEqual([{ content_type: 'image/jpeg', size: 123456 }]);
+  expect((uploadAsync as jest.Mock).mock.calls[0]).toEqual(['https://spaces.test/staging?X-Amz-Signature=abc', 'file:///prepared.jpg', { httpMethod: 'PUT', headers: { 'Content-Type': 'image/jpeg', 'x-amz-acl': 'private' }, uploadType: 0 }]);
   await fireEvent.press(screen.getByRole('radio', { name: 'MTN' }));
   await fireEvent.press(screen.getByRole('radio', { name: '₦2,000' }));
   await fireEvent.press(screen.getByRole('button', { name: 'See the price' }));

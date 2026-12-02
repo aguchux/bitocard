@@ -30,10 +30,54 @@ export class GiftBackgroundsService {
   ) {}
 
   async upload(customer: CustomerWithStore, file: BackgroundUpload | undefined) {
-    if (!this.storage.configured()) throw new ApiError(HttpStatus.SERVICE_UNAVAILABLE, 'api_error', 'storage_not_configured', 'Banners cannot be added yet. Send the gift without one, or try again later.');
+    this.requireStorage();
     if (!file) throw invalid('Choose a picture.', 'parameter_missing');
-    if (file.size > maxDocumentBytes) throw invalid('A banner can be at most 4 MB.', 'file_too_large');
-    const checked = checkDocument(file.buffer, file.mimetype, false);
+    return this.store(customer, file.buffer, file.mimetype, file.size);
+  }
+
+  private requireStorage() {
+    if (!this.storage.configured()) throw new ApiError(HttpStatus.SERVICE_UNAVAILABLE, 'api_error', 'storage_not_configured', 'Banners cannot be added yet. Send the gift without one, or try again later.');
+  }
+
+  /** Where a customer's signed upload waits: private, named after them and the upload, so only they can complete it. */
+  private stagingKey(customerId: string, uploadId: string) {
+    return this.storage.stagingKey(`gift-background-${customerId}-${uploadId}`);
+  }
+
+  /**
+   * A signed upload (the app's way: its native uploader PUTs the file straight to storage, never through a JavaScript
+   * form): a link to a private staging object for exactly this type and size, for 10 minutes. Nothing is public until
+   * `complete` has checked it.
+   */
+  async startUpload(customer: CustomerWithStore, input: { content_type: string; size: number }) {
+    this.requireStorage();
+    if (input.size > maxDocumentBytes) throw invalid('A banner can be at most 4 MB.', 'file_too_large');
+    const uploadId = randomUUID();
+    const link = this.storage.presignUpload(this.stagingKey(customer.id, uploadId), input.content_type, input.size);
+    return { object: 'gift_background_upload' as const, id: uploadId, upload: link };
+  }
+
+  /** The signed upload arrived: read it back, check it exactly as a sent file, store it public, remove the staging copy. */
+  async completeUpload(customer: CustomerWithStore, uploadId: string) {
+    this.requireStorage();
+    const key = this.stagingKey(customer.id, uploadId);
+    const head = await this.storage.head(key);
+    if (!head) throw new ApiError(HttpStatus.NOT_FOUND, 'not_found_error', 'resource_missing', 'The picture has not arrived. Choose it again.', 'id');
+    if (head.size > maxDocumentBytes) {
+      await this.storage.remove(key);
+      throw invalid('A banner can be at most 4 MB.', 'file_too_large');
+    }
+    const bytes = await this.storage.read(key, head.size);
+    try {
+      return await this.store(customer, bytes, head.contentType, head.size);
+    } finally {
+      await this.storage.remove(key).catch(() => undefined);
+    }
+  }
+
+  private async store(customer: CustomerWithStore, buffer: Buffer, mimetype: string, size: number) {
+    if (size > maxDocumentBytes) throw invalid('A banner can be at most 4 MB.', 'file_too_large');
+    const checked = checkDocument(buffer, mimetype, false);
     if ('problem' in checked) throw invalid(checked.problem, 'file_invalid');
     if (checked.width === null || checked.height === null || checked.width < giftBackgroundMin.width || checked.height < giftBackgroundMin.height) {
       throw invalid(`A banner needs to be at least ${giftBackgroundMin.width} × ${giftBackgroundMin.height} pixels (best ${giftBackgroundSize.width} × ${giftBackgroundSize.height}).`, 'banner_too_small');

@@ -9,10 +9,11 @@ import { BrandTile } from '@/components/brand-tile';
 import { SkeletonChips } from '@/components/skeleton';
 import { Button, Card, Chip, Field, Line, Notice, Page, Segmented, T, useTheme } from '@/components/ui';
 import { useAccount } from '@/lib/account';
-import { api, ApiError, apiUpload } from '@/lib/api';
+import { api, ApiError } from '@/lib/api';
 import { confirmOnPhone, useMoneyKey } from '@/lib/biometrics';
 import { claimsOf, expiryChoices, giftMessageProblem, type GiftKind, type GiftOptions, type GiftPreview, type StoreGift } from '@/lib/gifts';
 import { formatMoney, toMinor } from '@/lib/money';
+import { uploadBanner } from '@/lib/banner-upload';
 import { pickBanner, prepareBanner } from '@/lib/photo';
 import { allPages, cataloguePath } from '@/lib/products';
 import type { Page as List, StoreBrand, StoreProduct, StoreProductDetail } from '@/lib/types';
@@ -121,9 +122,7 @@ export default function SendGift() {
       const { photo, refused } = await pickBanner();
       if (refused) throw new Error('Allow BitoCard to see your photos to add a banner.');
       if (!photo) return null;
-      const form = new FormData();
-      form.append('file', { uri: await prepareBanner(photo), name: 'banner.jpg', type: 'image/jpeg' } as unknown as Blob);
-      return apiUpload<{ id: string; url: string }>('/v1/store/gifts/backgrounds', form);
+      return uploadBanner(await prepareBanner(photo));
     },
     onSuccess: added => added && setBanner({ id: added.id, url: added.url }),
   });

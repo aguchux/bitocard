@@ -22,9 +22,19 @@ const objects = new Map();
 before(async () => {
   reloadly = await fakeReloadly();
   bucket = await fakeService(call => {
-    if (call.method !== 'PUT') return { status: 405, body: '' };
-    objects.set(decodeURIComponent(new URL(call.url, 'http://x').pathname).replace(/^\/bitocard-media\//, ''), { body: call.raw, acl: call.headers['x-amz-acl'] });
-    return { status: 200, body: '' };
+    const key = decodeURIComponent(new URL(call.url, 'http://x').pathname).replace(/^\/bitocard-media\//, '');
+    const stored = objects.get(key);
+    if (call.method === 'PUT') {
+      objects.set(key, { body: call.raw, acl: call.headers['x-amz-acl'], type: call.headers['content-type'] });
+      return { status: 200, body: '' };
+    }
+    if (call.method === 'HEAD') return stored ? { status: 200, headers: { 'content-length': String(stored.body.length), 'content-type': stored.type }, body: '' } : { status: 404, body: '' };
+    if (call.method === 'GET') return stored ? { status: 200, headers: { 'content-type': stored.type }, body: stored.body } : { status: 404, body: '' };
+    if (call.method === 'DELETE') {
+      objects.delete(key);
+      return { status: 204, body: '' };
+    }
+    return { status: 405, body: '' };
   });
   const spaces = { SPACES_KEY: 'spaces-key', SPACES_SECRET: 'spaces-secret', SPACES_BUCKET: 'bitocard-media', SPACES_ENDPOINT: bucket.url, SPACES_PUBLIC_URL: 'https://media.bitocard.test', SPACES_ROOT: 'test' };
   server = await startApp({ env: { ...reloadly.env, ...spaces } });
@@ -169,6 +179,42 @@ describe('gifts', () => {
     assert.equal(await balance(sender.id, 'customer_wallet_locked'), gift.locked);
     assert.equal((await sender.get(`/v1/store/gifts/${gift.id}`)).json.url, gift.url, 'the sender sees the link again');
     await ledgerOk();
+  });
+
+  test("the app's signed banner upload: a link to a private staging object, PUT there by the phone, then checked and stored", async () => {
+    const sender = await customer();
+    const tooBig = await sender.post('/v1/store/gifts/backgrounds/uploads', { content_type: 'image/jpeg', size: 5 * 1024 * 1024 });
+    assert.equal(tooBig.status, 400);
+    const bytes = jpeg(1200, 630);
+    const started = await sender.post('/v1/store/gifts/backgrounds/uploads', { content_type: 'image/jpeg', size: bytes.length });
+    assert.equal(started.status, 201, JSON.stringify(started.json));
+    assert.equal(started.json.upload.method, 'PUT');
+    assert.match(started.json.upload.url, /X-Amz-Signature=/);
+    assert.equal(started.json.upload.headers['x-amz-acl'], 'private');
+    const early = await sender.post(`/v1/store/gifts/backgrounds/uploads/${started.json.id}/complete`);
+    assert.deepEqual([early.status, early.json.error.code], [404, 'resource_missing'], 'nothing arrived yet');
+
+    const put = await fetch(started.json.upload.url, { method: 'PUT', headers: started.json.upload.headers, body: bytes });
+    assert.equal(put.status, 200);
+    const staging = [...objects.keys()].find(key => key.includes(`gift-background-${sender.id}-${started.json.id}`));
+    assert.ok(staging && objects.get(staging).acl === 'private', 'staged privately');
+
+    const someoneElse = await customer('Ada Obi');
+    assert.equal((await someoneElse.post(`/v1/store/gifts/backgrounds/uploads/${started.json.id}/complete`)).status, 404, "another customer cannot complete someone's upload");
+
+    const done = await sender.post(`/v1/store/gifts/backgrounds/uploads/${started.json.id}/complete`);
+    assert.equal(done.status, 201, JSON.stringify(done.json));
+    assert.deepEqual([done.json.object, done.json.width, done.json.height], ['gift_background', 1200, 630]);
+    const stored = [...objects.entries()].find(([key]) => done.json.url.endsWith(key));
+    assert.ok(stored && stored[1].acl === 'public-read');
+    assert.ok(!stored[1].body.includes('GPSDATA'), 'its location is removed');
+    assert.equal(objects.has(staging), false, 'the staging copy is removed');
+
+    const small = jpeg(400, 200);
+    const again = await sender.post('/v1/store/gifts/backgrounds/uploads', { content_type: 'image/jpeg', size: small.length });
+    await fetch(again.json.upload.url, { method: 'PUT', headers: again.json.upload.headers, body: small });
+    const refused = await sender.post(`/v1/store/gifts/backgrounds/uploads/${again.json.id}/complete`);
+    assert.deepEqual([refused.status, refused.json.error.code], [400, 'banner_too_small'], 'checked as a sent file is');
   });
 
   test('a banner behind the card: uploaded first (checked, its location removed, public), then named by the sender only', async () => {

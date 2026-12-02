@@ -31,6 +31,14 @@ const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? val
 const upper = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim().toUpperCase() : value);
 const maxMinor = 100_000_000;
 
+class BackgroundUploadDto {
+  @IsIn(['image/jpeg', 'image/png'])
+  content_type: 'image/jpeg' | 'image/png';
+
+  @IsInt() @Min(1) @Max(4 * 1024 * 1024)
+  size: number;
+}
+
 class CreateGiftDto {
   @IsIn(['airtime', 'data', 'gift_card']) kind: 'airtime' | 'data' | 'gift_card';
   @IsIn(['public', 'private']) visibility: 'public' | 'private';
@@ -189,6 +197,22 @@ export class CustomerGiftsController {
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: maxDocumentBytes + 1, files: 1, fields: 1 } }))
   background(@CurrentCustomer() caller: CustomerCaller, @UploadedFile() file?: BackgroundUpload) {
     return this.backgrounds.upload(caller.customer, file);
+  }
+
+  /** A signed upload link for a banner (the app): PUT the file to `upload.url` with `upload.headers`, then complete it. */
+  @UseGuards(CustomerGuard)
+  @Post('backgrounds/uploads')
+  @SkipIdempotency()
+  startBackgroundUpload(@CurrentCustomer() caller: CustomerCaller, @Body() body: BackgroundUploadDto) {
+    return this.backgrounds.startUpload(caller.customer, body);
+  }
+
+  /** The signed upload arrived: checked as a sent file would be, stored, and returned as the banner. */
+  @UseGuards(CustomerGuard)
+  @Post('backgrounds/uploads/:id/complete')
+  @SkipIdempotency()
+  completeBackgroundUpload(@CurrentCustomer() caller: CustomerCaller, @Param('id', ParseUUIDPipe) id: string) {
+    return this.backgrounds.completeUpload(caller.customer, id);
   }
 
   @UseGuards(CustomerGuard)

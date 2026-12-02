@@ -46,6 +46,11 @@ jest.mock('expo-image-picker', () => ({
   launchCameraAsync: jest.fn(async () => ({ canceled: true, assets: [] })),
   launchImageLibraryAsync: jest.fn(async () => ({ canceled: false, assets: [{ uri: 'file:///front.jpg', width: 3000, height: 2000 }] })),
 }));
+jest.mock('expo-file-system/legacy', () => ({
+  FileSystemUploadType: { BINARY_CONTENT: 0, MULTIPART: 1 },
+  getInfoAsync: jest.fn(async () => ({ exists: true, size: 123456, isDirectory: false, uri: 'file:///prepared.jpg' })),
+  uploadAsync: jest.fn(async () => ({ status: 200, body: '', headers: {} })),
+}));
 jest.mock('expo-image-manipulator', () => ({
   SaveFormat: { JPEG: 'jpeg' },
   ImageManipulator: {
