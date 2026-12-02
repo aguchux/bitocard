@@ -10,6 +10,7 @@ import { BrandTile } from '@/components/brand-tile';
 import { Button, Chip, Field, Notice, Page, Segmented, T, useTheme } from '@/components/ui';
 import { useAccount } from '@/lib/account';
 import { api } from '@/lib/api';
+import type { GiftOptions } from '@/lib/gifts';
 import { formatMoney, toMinor } from '@/lib/money';
 import { allPages, cataloguePath } from '@/lib/products';
 import type { NetworkDetection, Page as List, StoreBrand, StoreProduct, StoreProductDetail } from '@/lib/types';
@@ -41,6 +42,7 @@ export default function MobileTab() {
   const [plan, setPlan] = useState<{ id: string; value: number; name: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const gifts = useQuery({ queryKey: ['gift-options'], queryFn: () => api<GiftOptions>('/v1/store/gifts/options') });
   const products = useQuery({
     queryKey: ['products', kind, country, currency],
     // Every page: the networks and each network's plans are picked from the whole list, not its first 60.
@@ -209,6 +211,17 @@ export default function MobileTab() {
 
       {error ? <Notice tone="bad">{error}</Notice> : null}
       <Button label="Continue" onPress={proceed} />
+      {gifts.data?.available ? (
+        <Button
+          kind="secondary"
+          label="Send as a gift"
+          onPress={() => {
+            // The network's airtime or the chosen plan, so Send a gift opens on it; else just the kind.
+            const product = kind === 'airtime' ? airtime?.id : plan?.id;
+            router.push({ pathname: '/gifts/new', params: { kind, ...(product ? { product } : {}) } });
+          }}
+        />
+      ) : null}
       <Button kind="secondary" label="Sell or buy unused airtime" onPress={() => router.push('/airtime')} />
     </Page>
   );

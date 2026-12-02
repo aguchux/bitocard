@@ -52,6 +52,29 @@ test('the number picks its network, the amount is checked, then Continue goes to
   expect(router.push).toHaveBeenCalledWith({ pathname: '/pay', params: { product: 'p-mtn', face: '100000', phone: '0806 857 3376', name: 'MTN airtime' } });
 });
 
+test('Send as a gift, where gifts are open, opens Send a gift on the network chosen', async () => {
+  answers({
+    'GET /v1/store/gifts/options': { object: 'gift_options', available: true, kinds: ['airtime', 'data', 'gift_card'], visibilities: ['public', 'private'], terms_version: '2026-12-01', default_expiry_days: 30, max_expiry_days: 90 },
+    'GET /v1/store/products': { object: 'list', data: [product('p-mtn', 'mtn', 'MTN airtime')], has_more: false },
+    'GET /v1/store/products/airtime%3ANG%3Amtn%3Atopup': { ...product('p-mtn', 'mtn', 'MTN airtime'), denominations: null, range: { min: 5000, max: 5000000 }, recipient_type: 'phone' },
+  });
+  await renderScreen(<MobileTab />);
+  await fireEvent.press(await screen.findByRole('radio', { name: 'MTN' }));
+  await fireEvent.press(await screen.findByRole('button', { name: 'Send as a gift' }));
+  expect(router.push).toHaveBeenCalledWith({ pathname: '/gifts/new', params: { kind: 'airtime', product: 'p-mtn' } });
+});
+
+test('Send as a gift is not offered where gifts are off', async () => {
+  answers({
+    'GET /v1/store/gifts/options': { object: 'gift_options', available: false, kinds: [], visibilities: [], terms_version: '2026-12-01', default_expiry_days: 30, max_expiry_days: 90 },
+    'GET /v1/store/products': { object: 'list', data: [product('p-mtn', 'mtn', 'MTN airtime')], has_more: false },
+  });
+  await renderScreen(<MobileTab />);
+  expect(await screen.findByRole('radio', { name: 'MTN' })).toBeTruthy();
+  await waitFor(() => expect(mockedApi.mock.calls.some(([path]) => path === '/v1/store/gifts/options')).toBe(true));
+  expect(screen.queryByRole('button', { name: 'Send as a gift' })).toBeNull();
+});
+
 test('a number is chosen from the contacts, those on BitoCard marked; only hashes are sent', async () => {
   answers({
     'GET /v1/store/products': { object: 'list', data: [product('p-mtn', 'mtn', 'MTN airtime')], has_more: false },

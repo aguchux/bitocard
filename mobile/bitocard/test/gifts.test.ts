@@ -10,7 +10,10 @@ const token = 'bcg_Xk3pQ9vL2mN7rT4wY8zA1b';
 
 test('gift links open the app’s gift screens', () => {
   assert.equal(appLink('/account/gifts'), '/gifts');
-  assert.equal(appLink('/account/gifts/new?card=gift_cards:US:amazon:usd'), '/gifts/new');
+  assert.equal(appLink('/account/gifts/new'), '/gifts/new');
+  // What bitocard.com's Send as a gift chose comes along; anything else in the address does not.
+  assert.deepEqual(appLink('/account/gifts/new?card=gift_cards:US:amazon:usd'), { pathname: '/gifts/new', params: { card: 'gift_cards:US:amazon:usd' } });
+  assert.deepEqual(appLink('/account/gifts/new?kind=data&product=p1&utm_source=x'), { pathname: '/gifts/new', params: { kind: 'data', product: 'p1' } });
   assert.deepEqual(appLink('/account/gifts/g-1'), { pathname: '/gifts/[id]', params: { id: 'g-1' } });
   assert.deepEqual(appLink(`/g/${token}`), { pathname: '/g/[token]', params: { token } });
   assert.equal(incomingRoute(`https://bitocard.com/g/${token}`), `/g/${token}`);

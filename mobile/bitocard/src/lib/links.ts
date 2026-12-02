@@ -6,7 +6,7 @@
 
 type Route = { pathname: string; params?: Record<string, string> };
 
-const routes: [RegExp, (match: RegExpExecArray) => Route | string][] = [
+const routes: [RegExp, (match: RegExpExecArray, query: URLSearchParams) => Route | string][] = [
   [/^\/account\/orders\/([\w-]+)$/, m => ({ pathname: '/order/[id]', params: { id: m[1]! } })],
   [/^\/account\/orders$/, () => '/orders'],
   [/^\/account\/wallet\/deposits$/, () => '/bank-deposit/all'],
@@ -34,7 +34,15 @@ const routes: [RegExp, (match: RegExpExecArray) => Route | string][] = [
   [/^\/p\/((?:bills|pay_tv|software|vpn|rdp|mobile_money)(?::|%3A)[^/]+)$/i, m => ({ pathname: '/product/[key]', params: { key: decodeURIComponent(m[1]!) } })],
   // Gifts: the sender's list, Send a gift, one gift; and a gift's own link (`/g/<token>`), claimed in the app.
   [/^\/account\/gifts$/, () => '/gifts'],
-  [/^\/account\/gifts\/new$/, () => '/gifts/new'],
+  // Send as a gift keeps what bitocard.com's link chose: a gift card (`card`), or a top-up's kind and product.
+  [/^\/account\/gifts\/new$/, (_m, query) => {
+    const params: Record<string, string> = {};
+    for (const name of ['card', 'kind', 'product']) {
+      const value = query.get(name);
+      if (value && value.length <= 200) params[name] = value;
+    }
+    return Object.keys(params).length ? { pathname: '/gifts/new', params } : '/gifts/new';
+  }],
   [/^\/account\/gifts\/([\w-]+)$/, m => ({ pathname: '/gifts/[id]', params: { id: m[1]! } })],
   [/^\/g\/(bcg_[A-Za-z0-9_-]{22})$/, m => ({ pathname: '/g/[token]', params: { token: m[1]! } })],
   // A referral link (`/r/<code>`): the app keeps the code for sign-up and counts the visit.
@@ -45,12 +53,13 @@ const routes: [RegExp, (match: RegExpExecArray) => Route | string][] = [
 /** The app screen for a bitocard.com path, or null. `?chat=1` anywhere opens the chat. */
 export function appLink(link: string | null | undefined): Route | string | null {
   if (!link || !link.startsWith('/') || link.startsWith('//')) return null;
-  const [path, query = ''] = link.split('?');
-  if (new URLSearchParams(query).get('chat') === '1') return '/help/chat';
+  const [path, search = ''] = link.split('?');
+  const query = new URLSearchParams(search);
+  if (query.get('chat') === '1') return '/help/chat';
   const clean = path!.replace(/\/+$/, '') || '/';
   for (const [pattern, to] of routes) {
     const match = pattern.exec(clean);
-    if (match) return to(match);
+    if (match) return to(match, query);
   }
   return null;
 }

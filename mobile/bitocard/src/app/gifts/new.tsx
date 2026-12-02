@@ -26,7 +26,7 @@ const presets = [100, 200, 500, 1000, 2000, 5000];
 export default function SendGift() {
   const theme = useTheme();
   const queries = useQueryClient();
-  const params = useLocalSearchParams<{ kind?: string; card?: string }>();
+  const params = useLocalSearchParams<{ kind?: string; card?: string; product?: string }>();
   const { customer } = useAccount();
   const country = customer?.country ?? 'NG';
   const currency = customer?.currency ?? 'NGN';
@@ -60,6 +60,16 @@ export default function SendGift() {
     for (const product of topups.data?.data ?? []) if (product.country === country && !seen.has(product.brand.slug)) seen.set(product.brand.slug, product.brand);
     return [...seen.values()];
   }, [topups.data, country]);
+  // Opened from a top-up's Send as a gift (`?product=`): its network (and plan, for data) chosen once the list is in.
+  const [seeded, setSeeded] = useState(!params.product);
+  if (!seeded && topups.data) {
+    const start = topups.data.data.find(product => product.id === params.product && product.country === country);
+    if (start) {
+      setBrand(start.brand.slug);
+      if (kind === 'data') setPlan(start);
+    }
+    setSeeded(true);
+  }
   const forBrand = (topups.data?.data ?? []).filter(product => product.brand.slug === brand && product.country === country);
   // Airtime on one network is its any-amount product; "any network" names only the country.
   const airtime = kind === 'airtime' && brand ? forBrand.find(product => product.denomination_type === 'range') ?? forBrand[0] : undefined;

@@ -162,6 +162,20 @@ test('sending a gift: the price set aside first, the terms ticked, then confirme
   expect(last[1]).toMatchObject({ idempotencyKey: 'key', transaction: true });
 });
 
+test('opened from a data plan’s Send as a gift, its network and plan are already chosen', async () => {
+  (useLocalSearchParams as jest.Mock).mockReturnValue({ kind: 'data', product: 'd2' });
+  account.customer = { id: 'c1', name: 'Ada Obi', country: 'NG', currency: 'NGN', email_verified: true };
+  const plan = (id: string, name: string, from: number) => ({ ...mtn, id, key: `data:NG:mtn:${id}`, name, category: 'data', denomination_type: 'fixed', from, to: from });
+  answers({
+    'GET /v1/store/gifts/options': { object: 'gift_options', available: true, kinds: ['airtime', 'data', 'gift_card'], visibilities: ['public', 'private'], terms_version: '2026-12-01', default_expiry_days: 30, max_expiry_days: 90 },
+    'GET /v1/store/products': { object: 'list', data: [plan('d1', '1GB, 1 day', 35000), plan('d2', '2GB, 30 days', 150000)], has_more: false },
+  });
+  await renderScreen(<SendGift />);
+  const chosen = await screen.findByRole('radio', { name: '2GB, 30 days · ₦1,500' });
+  expect(chosen.props.accessibilityState?.selected ?? chosen.props.accessibilityState?.checked).toBe(true);
+  expect(screen.getByRole('radio', { name: 'MTN' }).props.accessibilityState?.selected ?? screen.getByRole('radio', { name: 'MTN' }).props.accessibilityState?.checked).toBe(true);
+});
+
 test('the sender’s gift: copy its link, and cancel it after saying so', async () => {
   (useLocalSearchParams as jest.Mock).mockReturnValue({ id: 'g1' });
   answers({ 'GET /v1/store/gifts/g1': gift, 'POST /v1/store/gifts/g1/cancel': { ...gift, status: 'cancelled' } });
