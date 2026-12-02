@@ -1,7 +1,8 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useRef, useState } from "react";
 import { CheckCircle2, Hourglass, LoaderCircle, TriangleAlert } from "lucide-react";
+import { formatInternational } from "@bitocard/ui/phone";
 import { PhoneInput } from "@bitocard/ui/phone-input";
 import { FormMessage, Submit, TextField } from "@/components/store/account-forms";
 import { RefreshWhile } from "@/components/store/order-status";
@@ -18,11 +19,28 @@ const networks = [
 /**
  * Claiming a gift: airtime and data to a number (its network is found from it), a gift card to an email address (a
  * signed-in claimer's own by default). Claim, then the claim's progress, the page read again every few seconds while it
- * is on its way.
+ * is on its way. Before claiming, the number or email is shown back to be confirmed, or changed (a gift sent to the
+ * wrong one cannot be taken back).
  */
 export function ClaimForm({ token, gift, signedIn = false }: { token: string; gift: GiftClaimView; signedIn?: boolean }) {
   const [state, action, pending] = useActionState<GiftClaimState, FormData>(claimGift, {});
   const [phone, setPhone] = useState<string | null>(null);
+  // The number or email shown back before claiming; the form submits only once it is confirmed.
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const confirmed = useRef(false);
+  const [answered, setAnswered] = useState(state);
+  if (answered !== state) {
+    setAnswered(state);
+    setConfirming(null);
+  }
+  const ask = (target: string | null) => (event: React.FormEvent<HTMLFormElement>) => {
+    if (confirmed.current) {
+      confirmed.current = false;
+      return;
+    }
+    event.preventDefault();
+    if (target) setConfirming(target);
+  };
   // The page is read again after the claim (and every few seconds while it is sent): its status is the truth.
   const status = gift.status;
   const card = gift.kind === "gift_card";
@@ -83,12 +101,20 @@ export function ClaimForm({ token, gift, signedIn = false }: { token: string; gi
   }
   if (card) {
     return (
-      <form action={action} className="grid gap-4">
+      <form
+        action={action}
+        onSubmit={event => {
+          const typed = String(new FormData(event.currentTarget).get("email") ?? "").trim();
+          ask(typed || (signedIn ? "your account's email" : null))(event);
+        }}
+        className="grid gap-4"
+      >
         <input type="hidden" name="token" value={token} />
         <input type="hidden" name="signed_in" value={signedIn ? "1" : "0"} />
         {gift.failure_reason && !gift.giveaway ? <p className="rounded-xl bg-amber-50 px-3.5 py-3 text-sm text-amber-900">{gift.failure_reason}</p> : null}
         {state.claimed?.your_claim === "failed" ? <p className="rounded-xl bg-amber-50 px-3.5 py-3 text-sm text-amber-900">The gift card could not be sent. Try again.</p> : null}
         {gift.giveaway ? <GiveawayLeft left={gift.giveaway.left} claims={gift.giveaway.claims} /> : null}
+        <div className={confirming ? "hidden" : "grid gap-4"}>
         <TextField
           label={signedIn ? "Send it to (optional)" : "Your email address"}
           name="email"
@@ -99,18 +125,24 @@ export function ClaimForm({ token, gift, signedIn = false }: { token: string; gi
           required={!signedIn}
         />
         <p className="text-sm text-slate-600">A gift card sent to this address cannot be taken back. Check it before you claim.</p>
+        </div>
         <FormMessage state={state} />
-        <Submit pending={pending}>Claim gift card</Submit>
+        {confirming ? (
+          <Confirm target={confirming} what="gift card" pending={pending} onConfirm={() => (confirmed.current = true)} onChange={() => setConfirming(null)} />
+        ) : (
+          <Submit pending={pending}>Claim gift card</Submit>
+        )}
       </form>
     );
   }
   return (
-    <form action={action} className="grid gap-4">
+    <form action={action} onSubmit={ask(phone ? formatInternational(phone) : null)} className="grid gap-4">
       <input type="hidden" name="token" value={token} />
       <input type="hidden" name="phone" value={phone ?? ""} />
       {gift.failure_reason && !gift.giveaway ? <p className="rounded-xl bg-amber-50 px-3.5 py-3 text-sm text-amber-900">{gift.failure_reason}</p> : null}
       {state.claimed?.your_claim === "failed" ? <p className="rounded-xl bg-amber-50 px-3.5 py-3 text-sm text-amber-900">That could not be sent to this number. Try another one.</p> : null}
       {gift.giveaway ? <GiveawayLeft left={gift.giveaway.left} claims={gift.giveaway.claims} /> : null}
+      <div className={confirming ? "hidden" : "grid gap-4"}>
       <PhoneInput country={gift.country} name="phone_typed" label={gift.network ? `Your ${gift.network.toUpperCase()} number` : "Your mobile number"} onChange={setPhone} required />
       {!gift.network && state.field === "network" ? (
         <label className="grid gap-1 text-sm font-semibold">
@@ -125,11 +157,37 @@ export function ClaimForm({ token, gift, signedIn = false }: { token: string; gi
         </label>
       ) : null}
       <p className="text-sm text-slate-600">{gift.kind === "data" ? "Data" : "Airtime"} sent to this number cannot be taken back. Check it before you claim.</p>
+      </div>
       <FormMessage state={state} />
-      <Submit pending={pending} disabled={!phone}>
-        Claim gift
-      </Submit>
+      {confirming ? (
+        <Confirm target={confirming} what={gift.kind === "data" ? "data" : "airtime"} pending={pending} onConfirm={() => (confirmed.current = true)} onChange={() => setConfirming(null)} />
+      ) : (
+        <Submit pending={pending} disabled={!phone}>
+          Claim gift
+        </Submit>
+      )}
     </form>
+  );
+}
+
+/** The number or email shown back before claiming: Yes, send it, or Change. */
+function Confirm({ target, what, pending, onConfirm, onChange }: { target: string; what: string; pending: boolean; onConfirm: () => void; onChange: () => void }) {
+  return (
+    <div role="alertdialog" aria-labelledby="claim-confirm" className="grid gap-3 rounded-2xl bg-brand-50 p-4 ring-1 ring-brand-100">
+      <p id="claim-confirm" className="text-navy-900">
+        Send the {what} to <strong className="break-all text-lg">{target}</strong>?
+      </p>
+      <p className="text-sm text-slate-600">Check it carefully. Once sent it cannot be taken back.</p>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <button type="submit" onClick={onConfirm} disabled={pending} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-brand-500 px-5 font-semibold text-white hover:bg-brand-600 disabled:opacity-60">
+          {pending ? <LoaderCircle className="size-5 animate-spin" aria-hidden="true" /> : null}
+          Yes, claim it
+        </button>
+        <button type="button" onClick={onChange} disabled={pending} className="inline-flex min-h-12 items-center justify-center rounded-xl px-5 font-semibold text-navy-900 ring-1 ring-slate-300 hover:bg-white">
+          Change it
+        </button>
+      </div>
+    </div>
   );
 }
 

@@ -1,17 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { router, useLocalSearchParams } from 'expo-router';
-import { Check, Globe2 } from 'lucide-react-native';
+import { Check, Globe2, ImagePlus, X } from 'lucide-react-native';
+import { Image } from 'expo-image';
 import { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
 import { BrandTile } from '@/components/brand-tile';
 import { SkeletonChips } from '@/components/skeleton';
 import { Button, Card, Chip, Field, Line, Notice, Page, Segmented, T, useTheme } from '@/components/ui';
 import { useAccount } from '@/lib/account';
-import { api, ApiError } from '@/lib/api';
+import { api, ApiError, apiUpload } from '@/lib/api';
 import { confirmOnPhone, useMoneyKey } from '@/lib/biometrics';
 import { claimsOf, expiryChoices, giftMessageProblem, type GiftKind, type GiftOptions, type GiftPreview, type StoreGift } from '@/lib/gifts';
 import { formatMoney, toMinor } from '@/lib/money';
+import { pickBanner, prepareBanner } from '@/lib/photo';
 import { allPages, cataloguePath } from '@/lib/products';
 import type { Page as List, StoreBrand, StoreProduct, StoreProductDetail } from '@/lib/types';
 
@@ -38,6 +40,8 @@ export default function SendGift() {
   const [recipient, setRecipient] = useState('');
   const [people, setPeople] = useState('1');
   const [message, setMessage] = useState('');
+  // The optional banner behind the gift's card: uploaded as soon as it is chosen, then sent with the gift by its id.
+  const [banner, setBanner] = useState<{ id: string; url: string } | null>(null);
   const [days, setDays] = useState<number | null>(null);
   const [preview, setPreview] = useState<GiftPreview | null>(null);
   const [accepted, setAccepted] = useState(false);
@@ -92,6 +96,7 @@ export default function SendGift() {
       ...(days ? { expires_in_days: days } : {}),
       ...(visibility === 'private' && claims === 1 && recipient.trim() ? { recipient_email: recipient.trim() } : {}),
       ...(claims > 1 ? { claims } : {}),
+      ...(banner ? { background_id: banner.id } : {}),
     };
     if (message.trim() && giftMessageProblem(message.trim())) return giftMessageProblem(message.trim())!;
     if (kind === 'data') return plan ? { ...base, product_id: plan.id } : 'Choose a network and a data plan.';
@@ -110,6 +115,17 @@ export default function SendGift() {
     },
     onSuccess: setPreview,
     onError: error => setProblem(error instanceof Error ? error.message : 'Something went wrong.'),
+  });
+  const addBanner = useMutation({
+    mutationFn: async () => {
+      const { photo, refused } = await pickBanner();
+      if (refused) throw new Error('Allow BitoCard to see your photos to add a banner.');
+      if (!photo) return null;
+      const form = new FormData();
+      form.append('file', { uri: await prepareBanner(photo), name: 'banner.jpg', type: 'image/jpeg' } as unknown as Blob);
+      return apiUpload<{ id: string; url: string }>('/v1/store/gifts/backgrounds', form);
+    },
+    onSuccess: added => added && setBanner({ id: added.id, url: added.url }),
   });
   const send = useMutation({
     mutationFn: async () => {
@@ -145,7 +161,7 @@ export default function SendGift() {
   return (
     <Page>
       <T kind="title" accessibilityRole="header">
-        Send a gift
+        Send a Bito-Gift
       </T>
       <Segmented
         label="What to send"
@@ -350,6 +366,28 @@ export default function SendGift() {
         }}
         hint="Up to 140 characters. No links or phone numbers."
       />
+      <View style={{ gap: 8 }}>
+        <T kind="label">Banner (optional)</T>
+        {banner ? (
+          <View>
+            <Image source={{ uri: banner.url }} style={[styles.banner, { borderColor: theme.line }]} contentFit="cover" accessibilityLabel="Your banner" />
+            <Pressable accessibilityRole="button" accessibilityLabel="Remove the banner" onPress={() => setBanner(null)} hitSlop={8} style={[styles.bannerRemove, { backgroundColor: theme.card }]}>
+              <X size={18} color={theme.text} />
+            </Pressable>
+          </View>
+        ) : (
+          <Pressable accessibilityRole="button" accessibilityLabel="Add a picture behind the gift card" disabled={addBanner.isPending} onPress={() => addBanner.mutate()} style={[styles.banner, styles.bannerEmpty, { borderColor: theme.line, backgroundColor: theme.card }]}>
+            {addBanner.isPending ? <ActivityIndicator color={theme.pink} /> : <ImagePlus size={26} color={theme.textSecondary} />}
+            <T kind="small" muted>
+              {addBanner.isPending ? 'Adding your banner…' : 'Add a picture behind the gift card'}
+            </T>
+          </Pressable>
+        )}
+        <T kind="small" muted>
+          Promote an event or an idea. Best 1200 × 630 pixels; we cut it to the card’s shape. Anyone with the link sees it.
+        </T>
+        {addBanner.error ? <Notice tone="bad">{addBanner.error.message}</Notice> : null}
+      </View>
       {options.data ? (
         <View style={{ gap: 8 }} accessibilityRole="radiogroup" accessibilityLabel="Unclaimed gifts end after">
           <T kind="label">Unclaimed, it ends after</T>
@@ -403,6 +441,9 @@ export default function SendGift() {
 
 const styles = StyleSheet.create({
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  banner: { width: '100%', aspectRatio: 1200 / 630, borderRadius: 16, borderWidth: 1 },
+  bannerEmpty: { borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  bannerRemove: { position: 'absolute', top: 8, right: 8, width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
   terms: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, minHeight: 44 },
   box: { width: 24, height: 24, borderRadius: 6, borderWidth: 2, alignItems: 'center', justifyContent: 'center', marginTop: 2 },
 });

@@ -251,6 +251,50 @@ describe("the store's brand on the card", () => {
   });
 });
 
+describe("Bito-Gift banners and branding", () => {
+  test("a banner is cut to the card's shape around its middle; too small is refused before it is sent", async () => {
+    const { bannerCrop, bannerProblem } = await import("@/lib/gift-banner");
+    expect(bannerCrop(2400, 1260)).toEqual({ x: 0, y: 0, width: 2400, height: 1260 });
+    expect(bannerCrop(1200, 1200)).toEqual({ x: 0, y: 285, width: 1200, height: 630 });
+    expect(bannerCrop(3000, 630)).toEqual({ x: 900, y: 0, width: 1200, height: 630 });
+    expect(bannerProblem(1600, 900)).toBeNull();
+    expect(bannerProblem(500, 500)).toMatch(/too small/);
+  });
+
+  test("the banner is sent with the gift only as an upload's id", async () => {
+    const preview = { object: "gift_preview", amount: 194_000, currency: "NGN", face_value: 200_000, face_currency: "NGN", expires_at: "2026-12-31T00:00:00.000Z", terms_version: "2026-12-01" };
+    const fetch = vi.fn(async () => reply(preview, 201));
+    vi.stubGlobal("fetch", fetch);
+    const product = "11111111-2222-4333-8444-555566667777";
+    const banner = "9a6a1c2e-1111-4222-8333-444455556666";
+    await sendGift({}, form({ visibility: "public", product_id: product, country: "NG", amount: "2000", background_id: banner }));
+    expect(bodyOf((fetch.mock.calls as unknown as Call[])[0])).toMatchObject({ background_id: banner });
+    await sendGift({}, form({ visibility: "public", product_id: product, country: "NG", amount: "2000", background_id: "https://evil.example/x.png" }));
+    expect(bodyOf((fetch.mock.calls as unknown as Call[])[1])).not.toHaveProperty("background_id");
+  });
+
+  test("bitocard.com's card says Bito-Gift; a reseller's never does; banners only https images", async () => {
+    const { giftCardBackground, giftCardTag, isBitoGift } = await import("@/lib/gift-card");
+    expect(giftCardTag({ subdomain: "bitocard" })).toBe("Bito-Gift");
+    expect(isBitoGift({ subdomain: "acme" })).toBe(false);
+    expect(giftCardTag({ subdomain: "acme" })).toBe("A gift for you");
+    expect(await giftCardBackground("http://media.example/b.jpg")).toBeNull();
+    const original = globalThis.fetch;
+    try {
+      globalThis.fetch = vi.fn(async () => new Response(new Uint8Array([255, 216, 255]), { headers: { "content-type": "image/jpeg" } })) as typeof fetch;
+      expect(await giftCardBackground("https://media.example/b.jpg")).toBe("data:image/jpeg;base64,/9j/");
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  test("the send form offers a banner", () => {
+    const html = renderToStaticMarkup(createElement(SendGiftForm, { country: "NG", currency: "NGN", balance: null, maxDays: 30, defaultDays: 7 }));
+    expect(html).toContain("Banner (optional)");
+    expect(html).toContain('name="background_id"');
+  });
+});
+
 // Phase 5: giveaways (one link, many claims) and signing up through a gift's link (its sender's referral).
 describe("giveaways", () => {
   test("how many people is sent as claims (1 is an ordinary gift); a giveaway never names an email", async () => {

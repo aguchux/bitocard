@@ -42,11 +42,3 @@ export function MobileActions({ exchangeOpen }: { exchangeOpen: boolean }) {
     </div>
   );
 }
-
-/** The same four as cards on Home (`HomeActions`), with a longer line each. */
-export const homeCards = [
-  { ...tiles[0], tile: "bg-sky-400", text: "Top up any number in your country. We find the network for you." },
-  { ...tiles[1], tile: "bg-teal-400", text: "Data bundles for any number, delivered in moments." },
-  { ...tiles[2], tile: "bg-amber-400", text: "Send airtime you will not use to our number and get wallet money for it." },
-  { ...tiles[3], tile: "bg-violet-400", text: "Airtime other customers sold us, for less than its value, sent within the hour." },
-];

@@ -42,12 +42,18 @@ jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn(async () => true) }
 jest.mock('expo-screen-capture', () => ({ usePreventScreenCapture: jest.fn() }));
 jest.mock('expo-image-picker', () => ({
   requestCameraPermissionsAsync: jest.fn(async () => ({ granted: true })),
+  requestMediaLibraryPermissionsAsync: jest.fn(async () => ({ granted: true })),
   launchCameraAsync: jest.fn(async () => ({ canceled: true, assets: [] })),
   launchImageLibraryAsync: jest.fn(async () => ({ canceled: false, assets: [{ uri: 'file:///front.jpg', width: 3000, height: 2000 }] })),
 }));
 jest.mock('expo-image-manipulator', () => ({
   SaveFormat: { JPEG: 'jpeg' },
-  ImageManipulator: { manipulate: () => ({ resize: jest.fn(), renderAsync: async () => ({ saveAsync: async () => ({ uri: 'file:///prepared.jpg' }) }) }) },
+  ImageManipulator: {
+    manipulate: () => {
+      const context = { crop: jest.fn(() => context), resize: jest.fn(() => context), renderAsync: async () => ({ saveAsync: async () => ({ uri: 'file:///prepared.jpg' }) }) };
+      return context;
+    },
+  },
 }));
 
 // Push: the phone allows notifications and gives a token unless a test says otherwise.

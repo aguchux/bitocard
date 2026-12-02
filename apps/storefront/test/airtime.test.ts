@@ -87,21 +87,20 @@ describe("the Mobile catalogue's tiles", () => {
 });
 
 describe("Home's airtime and data", () => {
-  test("equal actions, gift cards then airtime and data, only those offered: three across on desktops, one sliding row on phones", () => {
+  test("tiles as the app has them, only those offered: three across on phones, six on desktops", () => {
     const closed = renderToStaticMarkup(createElement(HomeActions, { giftCards: undefined, sellOpen: false, topUpOpen: true, exchangeOpen: false }));
-    expect(closed.match(/<li /g)).toHaveLength(3);
-    expect(closed).toContain("lg:grid-cols-3");
-    expect(closed).toContain("snap-x");
-    for (const title of ["Buy airtime", "Buy data"]) expect(closed).toContain(title);
-    for (const title of ["Sell gift cards", "Sell unused airtime", "Buy unused airtime"]) expect(closed).not.toContain(title);
+    expect(closed).toContain("grid-cols-3");
+    expect(closed).toContain("lg:grid-cols-6");
+    for (const title of ["Buy airtime", "Buy data", "Buy gift cards", "All products"]) expect(closed).toContain(title);
+    for (const title of ["Sell gift cards", "Sell airtime", "Buy unused airtime", "Pay bills"]) expect(closed).not.toContain(title);
     expect(closed).toContain('href="/account/topup"');
     expect(closed).toContain('href="/account/topup?kind=data"');
     expect(closed).not.toContain('href="/account/airtime/sell"');
-    expect(closed).not.toContain("Soon");
+    expect(closed.match(/<li>/g)).toHaveLength(4);
     const open = renderToStaticMarkup(createElement(HomeActions, { giftCards: undefined, sellOpen: false, topUpOpen: true, exchangeOpen: true }));
     expect(open).toContain('href="/account/airtime/sell"');
     expect(open).toContain('href="/account/airtime/buy"');
-    expect(open.match(/<li /g)).toHaveLength(5);
+    expect(open.match(/<li>/g)).toHaveLength(6);
     expect(open).not.toContain("Soon");
   });
 });

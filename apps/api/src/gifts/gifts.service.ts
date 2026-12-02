@@ -27,6 +27,7 @@ import { SettingsService } from '../settings/settings.service.js';
 import { templateSells } from '../stores/templates.js';
 import type { EventType } from '../webhooks/events.js';
 import { EventsService } from '../webhooks/events.service.js';
+import { GiftBackgroundsService } from './backgrounds.js';
 
 /** The gift terms the sender accepts (bump when senders must accept again). */
 export const giftTermsVersion = '2026-12-01';
@@ -82,6 +83,8 @@ export type CreateGiftInput = {
   terms_version?: string;
   /** A giveaway: how many people may claim it (2 or more; each number, email and account once). */
   claims?: number;
+  /** A banner the sender uploaded, drawn behind the card. */
+  background_id?: string;
 };
 
 const invalid = (message: string, param: string, code = 'parameter_invalid') => new ApiError(HttpStatus.BAD_REQUEST, 'invalid_request_error', code, message, param);
@@ -139,6 +142,7 @@ export class GiftsService implements OnModuleInit {
     private readonly orders: OrdersService,
     private readonly resellerWallets: WalletService,
     private readonly events: EventsService,
+    private readonly backgrounds: GiftBackgroundsService,
   ) {}
 
   onModuleInit() {
@@ -238,6 +242,7 @@ export class GiftsService implements OnModuleInit {
     }
 
     if (input.message && giftMessageProblem(input.message)) throw invalid(giftMessageProblem(input.message)!, 'message');
+    const backgroundUrl = await this.backgrounds.urlFor(customer, input.background_id);
     const limits = await this.limits(seller.country!);
     const days = input.expires_in_days ?? limits.defaultExpiryDays;
     if (days < 1 || days > limits.maxExpiryDays) throw invalid(`A gift can last from 1 to ${limits.maxExpiryDays} days.`, 'expires_in_days');
@@ -316,6 +321,7 @@ export class GiftsService implements OnModuleInit {
             unitLockMinor: claims > 1 ? unit.amount : null,
             currency: lock.currency,
             message: input.message?.trim() || null,
+            backgroundUrl,
             senderName: senderNameOf(customer.name),
             recipientEmail: input.recipient_email?.trim().toLowerCase() || null,
             tokenHash: sha256(token),
@@ -574,6 +580,8 @@ export class GiftsService implements OnModuleInit {
       face_currency: gift.faceCurrency,
       sender_name: gift.senderName,
       message: gift.message,
+      /** The sender's banner behind the card, or null (the store's colours). */
+      background_url: gift.backgroundUrl,
       // The store's brand for the card and page: its name, logo and colour (a reseller's, never BitoCard's on their store).
       store: { name: store.name, subdomain: this.claimSubdomain(gift, store), logo_url: store.logoUrl, color: store.primaryColor },
       expires_at: gift.expiresAt.toISOString(),
@@ -1305,6 +1313,7 @@ export class GiftsService implements OnModuleInit {
       giveaway: this.giveawayOf(gift),
       message: gift.message,
       sender_name: gift.senderName,
+      background_url: gift.backgroundUrl,
       recipient_email: gift.recipientEmail,
       url: this.linkFor(gift, store),
       expires_at: gift.expiresAt.toISOString(),

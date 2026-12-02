@@ -53,6 +53,7 @@ export async function sendGift(_state: GiftSendState, form: FormData): Promise<G
     ...(visibility === "private" && email ? { recipient_email: email } : {}),
     ...(days ? { expires_in_days: days } : {}),
     ...(claims > 1 ? { claims } : {}),
+    ...(/^[0-9a-f-]{36}$/.test(text(form, "background_id")) ? { background_id: text(form, "background_id") } : {}),
   };
   const expected = Number(text(form, "expected"));
   if (!expected) {

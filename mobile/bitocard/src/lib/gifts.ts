@@ -31,6 +31,8 @@ export type StoreGift = {
   /** A giveaway (one link, many claims): its claims. Null for a gift to one person. */
   giveaway: Giveaway | null;
   message: string | null;
+  /** The sender's banner behind the card, or null. */
+  background_url?: string | null;
   sender_name: string;
   recipient_email: string | null;
   url: string;
@@ -56,6 +58,8 @@ export type GiftClaimView = {
   face_currency: string;
   sender_name: string;
   message: string | null;
+  /** The sender's banner behind the card, or null. */
+  background_url?: string | null;
   store: { name: string; subdomain: string; logo_url?: string | null; color?: string };
   expires_at: string;
   claimed_at: string | null;

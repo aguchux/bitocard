@@ -2,7 +2,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { router, useLocalSearchParams } from 'expo-router';
 import { BookUser, Gift } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Image } from 'expo-image';
+import { Alert, StyleSheet, View } from 'react-native';
 
 import { BrandTile, networkBrand } from '@/components/brand-tile';
 import { ContactPicker } from '@/components/contact-picker';
@@ -18,7 +19,8 @@ import type { Page as List, StoreProduct } from '@/lib/types';
 /**
  * A gift's link (`bitocard.com/g/<token>`) opened in the app: the gift, who sent it and their message, then claiming
  * it: a number (airtime and data, its network told by BitoCard) or an email (gift cards), signed out for a public gift,
- * signed in for a private one. While its order is on its way the screen checks every 3 seconds.
+ * signed in for a private one. Before claiming, the number or email is shown back to confirm or change (a gift sent to
+ * the wrong one cannot be taken back). While its order is on its way the screen checks every 3 seconds.
  */
 export default function ClaimGift() {
   const theme = useTheme();
@@ -82,14 +84,29 @@ export default function ClaimGift() {
   const yours = gift.giveaway ? (claim.data?.your_claim ?? (gift.claimed_by_you ? 'delivered' : null)) : null;
   const step = yours && yours !== 'failed' ? null : claimStep(gift, Boolean(customer));
   const amount = formatMoney(gift.face_value, gift.face_currency, { cents: false });
+  // Shown back before anything is sent: the number as typed, or the email (the account's own when left empty).
+  const confirmClaim = () => {
+    const target = step === 'email' ? email.trim() || 'your account’s email' : phone.trim();
+    const what = gift.kind === 'gift_card' ? 'gift card' : gift.kind === 'data' ? 'data' : 'airtime';
+    Alert.alert(`Send the ${what} to ${target}?`, 'Check it carefully. Once sent it cannot be taken back.', [
+      { text: 'Change it', style: 'cancel' },
+      { text: 'Yes, claim it', onPress: () => claim.mutate() },
+    ]);
+  };
   const failure = claim.error instanceof ApiError ? claim.error.message : claim.error ? 'Something went wrong. Try again.' : null;
 
   return (
     <Page>
       <View style={[styles.card, { backgroundColor: gift.store.color && /^#[0-9a-f]{6}$/i.test(gift.store.color) ? gift.store.color : theme.navy }]}>
+        {gift.background_url ? (
+          <>
+            <Image source={{ uri: gift.background_url }} style={StyleSheet.absoluteFill} contentFit="cover" accessibilityIgnoresInvertColors />
+            <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(7,15,76,0.62)' }]} />
+          </>
+        ) : null}
         <View style={styles.row}>
           <T kind="small" color="#ffffff" style={{ flex: 1 }}>
-            {gift.store.name}
+            {gift.store.subdomain === 'bitocard' ? 'Bito-Gift' : gift.store.name}
           </T>
           <Gift color="#ffffff" size={20} />
         </View>
@@ -192,14 +209,14 @@ export default function ClaimGift() {
       {failure && !needsNetwork ? <Notice tone="bad">{failure}</Notice> : null}
       {needsNetwork && !network ? <Notice>We could not tell this number’s network. Choose it, then claim.</Notice> : null}
       {step === 'phone' || step === 'email' ? (
-        <Button label="Claim" onPress={() => claim.mutate()} busy={claim.isPending} disabled={(step === 'phone' && phone.replace(/\D/g, '').length < 7) || (step === 'email' && !customer && !email.includes('@')) || (needsNetwork && !network)} />
+        <Button label="Claim" onPress={confirmClaim} busy={claim.isPending} disabled={(step === 'phone' && phone.replace(/\D/g, '').length < 7) || (step === 'email' && !customer && !email.includes('@')) || (needsNetwork && !network)} />
       ) : null}
     </Page>
   );
 }
 
 const styles = StyleSheet.create({
-  card: { borderRadius: 24, padding: 20, gap: 12 },
+  card: { borderRadius: 24, padding: 20, gap: 12, overflow: 'hidden' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
 });

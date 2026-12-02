@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Header, HttpCode, HttpStatus, Inject, Module, Param, ParseUUIDPipe, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, HttpStatus, Inject, Module, Param, ParseUUIDPipe, Post, Put, Query, Req, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiExcludeController, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { IsBoolean, IsEmail, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
@@ -20,6 +21,10 @@ import { APP_CONFIG, type AppConfig } from '../config/config.js';
 import { TransactionPinGuard } from '../customers/transaction-pin.js';
 import { ProductOnly } from '../products/product.js';
 import { SettingsModule } from '../settings/settings.module.js';
+import { SkipIdempotency } from '../common/idempotency/idempotency.interceptor.js';
+import { maxDocumentBytes } from '../kyc/files.js';
+import { MediaStorage } from '../media/storage.js';
+import { type BackgroundUpload, GiftBackgroundsService } from './backgrounds.js';
 import { giftTokenPattern, GiftsService } from './gifts.service.js';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -43,6 +48,8 @@ class CreateGiftDto {
   @IsOptional() @IsString() @MaxLength(20) terms_version?: string;
   /** A giveaway: how many people may claim it (2 up to the market's limit; each number, email and account once). */
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(10_000) claims?: number;
+  /** A banner the sender uploaded (`POST /v1/store/gifts/backgrounds`), drawn behind the gift's card. */
+  @IsOptional() @IsUUID() background_id?: string;
 }
 
 class ClaimGiftDto {
@@ -172,7 +179,17 @@ export class CustomerGiftsController {
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     private readonly gifts: GiftsService,
     private readonly customers: CustomersService,
+    private readonly backgrounds: GiftBackgroundsService,
   ) {}
+
+  /** A banner for a gift's card (JPEG or PNG, at most 4 MB, at least 600 × 315; its metadata removed). */
+  @UseGuards(CustomerGuard)
+  @Post('backgrounds')
+  @SkipIdempotency()
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: maxDocumentBytes + 1, files: 1, fields: 1 } }))
+  background(@CurrentCustomer() caller: CustomerCaller, @UploadedFile() file?: BackgroundUpload) {
+    return this.backgrounds.upload(caller.customer, file);
+  }
 
   @UseGuards(CustomerGuard)
   @Get('options')
@@ -323,7 +340,7 @@ export class AdminGiftsController {
 @Module({
   imports: [CheckoutModule, CatalogueModule, IdentityModule, OrdersModule, SettingsModule],
   controllers: [CustomerGiftsController, ResellerGiftsController, AdminGiftsController],
-  providers: [GiftsService, NetworkDetectionService],
+  providers: [GiftsService, GiftBackgroundsService, MediaStorage, NetworkDetectionService],
   exports: [GiftsService],
 })
 export class GiftsModule {}

@@ -17,6 +17,8 @@ import { storeNavigation } from "@/lib/navigation";
 import { walletFor } from "@/lib/wallet";
 import { usd } from "@/lib/referral-links";
 import { currentPromotions } from "@/lib/referrals";
+import { giftOptions } from "@/lib/gifts";
+import { storeSubdomain } from "@/lib/store";
 
 const date = (iso: string) => new Intl.DateTimeFormat("en-GB", { dateStyle: "medium" }).format(new Date(iso));
 
@@ -44,7 +46,7 @@ export default async function AccountHome({ searchParams }: { searchParams: Prom
     customerApi<StoreSpinRewards>("GET", "/v1/store/spins"),
   ]);
   const customer = await currentCustomer();
-  const [sellOpen, promotions] = await Promise.all([sellingOpenIn(customer?.country), currentPromotions(customer?.country)]);
+  const [sellOpen, promotions, gifts, subdomain] = await Promise.all([sellingOpenIn(customer?.country), currentPromotions(customer?.country), giftOptions(), storeSubdomain()]);
   // bitocard.com only (currentPromotions is null on a reseller's store): invite friends while referrals pay.
   const referral = promotions?.referral ?? null;
   // The airtime exchange is bitocard.com's own, never a reseller's store.
@@ -108,7 +110,7 @@ export default async function AccountHome({ searchParams }: { searchParams: Prom
         </section>
       ) : null}
 
-      <HomeActions giftCards={navigation.groups.find(group => group.key === giftCardGroup)} sellOpen={sellOpen} topUpOpen={topUpOpen} exchangeOpen={exchangeOpen} />
+      <HomeActions giftCards={navigation.groups.find(group => group.key === giftCardGroup)} groups={navigation.groups} sellOpen={sellOpen} topUpOpen={topUpOpen} exchangeOpen={exchangeOpen} giftsOpen={Boolean(gifts?.available)} bitoGift={!subdomain || subdomain === "bitocard"} />
 
       <section aria-labelledby="shop">
         <SectionTitle id="shop" title="Shop by category" href="/account/catalog" />

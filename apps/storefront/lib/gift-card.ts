@@ -50,3 +50,27 @@ export async function giftCardLogo(url: string | null | undefined) {
     return null;
   }
 }
+
+/** bitocard.com's own gifts are Bito-Gifts, with BitoCard's mark; a reseller's store never shows BitoCard's name. */
+export const isBitoGift = (store: { subdomain: string }) => store.subdomain === "bitocard";
+
+/** What the card's pill says: Bito-Gift on bitocard.com, else the store's plain words. */
+export const giftCardTag = (store: { subdomain: string }) => (isBitoGift(store) ? "Bito-Gift" : "A gift for you");
+
+/**
+ * The sender's banner for the card, as a data address: only an https PNG or JPEG under 4 MB, fetched within 4 seconds;
+ * otherwise null (the card falls back to the store's colours).
+ */
+export async function giftCardBackground(url: string | null | undefined) {
+  if (!url || !/^https:\/\//.test(url)) return null;
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(4000), redirect: "error" });
+    const type = response.headers.get("content-type")?.split(";")[0]?.trim() ?? "";
+    if (!response.ok || !["image/png", "image/jpeg"].includes(type)) return null;
+    const bytes = Buffer.from(await response.arrayBuffer());
+    if (bytes.length > 4_200_000) return null;
+    return `data:${type};base64,${bytes.toString("base64")}`;
+  } catch {
+    return null;
+  }
+}

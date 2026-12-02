@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Globe2, LockKeyhole } from "lucide-react";
 import { FormMessage, Submit, TextField } from "@/components/store/account-forms";
 import { NetworkMark } from "@/components/app/airtime/network-mark";
+import { BannerField } from "./banner-field";
 import { type GiftSendState, sendGift } from "@/lib/gift-actions";
 import type { GiftKind } from "@/lib/gifts";
 import { money } from "@/lib/money";
@@ -192,6 +193,7 @@ export function SendGiftForm({
       />
       {visibility === "private" && claims === 1 ? <TextField label="Only for this email (optional)" name="recipient_email" type="email" state={state} onChange={changed} /> : null}
       <TextField label="Message (optional)" name="message" state={state} maxLength={140} onChange={changed} hint="Up to 140 characters. No links or phone numbers." />
+      <BannerField />
       <label className="grid gap-1 text-sm font-semibold">
         Unclaimed gifts end after
         <select name="expires_in_days" defaultValue={String(defaultDays)} onChange={changed} className="min-h-12 rounded-xl border border-slate-200 bg-white px-3 font-normal">

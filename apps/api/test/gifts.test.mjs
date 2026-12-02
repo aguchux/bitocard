@@ -3,7 +3,7 @@
 // claim reopens the gift; cancelled, expired or failed three times, the lock goes back to the sender.
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
-import { adminClient, lastEmailCode, resellerClient, startApp } from './helpers.mjs';
+import { adminClient, fakeService, lastEmailCode, resellerClient, startApp } from './helpers.mjs';
 import { responseChecker } from './openapi-docs.mjs';
 import { fakeReloadly } from './fakes.mjs';
 
@@ -15,10 +15,19 @@ let ledger;
 let gifts;
 let mtn;
 let airtel;
+// Spaces, for senders' banners: what was stored, by key.
+let bucket;
+const objects = new Map();
 
 before(async () => {
   reloadly = await fakeReloadly();
-  server = await startApp({ env: reloadly.env });
+  bucket = await fakeService(call => {
+    if (call.method !== 'PUT') return { status: 405, body: '' };
+    objects.set(decodeURIComponent(new URL(call.url, 'http://x').pathname).replace(/^\/bitocard-media\//, ''), { body: call.raw, acl: call.headers['x-amz-acl'] });
+    return { status: 200, body: '' };
+  });
+  const spaces = { SPACES_KEY: 'spaces-key', SPACES_SECRET: 'spaces-secret', SPACES_BUCKET: 'bitocard-media', SPACES_ENDPOINT: bucket.url, SPACES_PUBLIC_URL: 'https://media.bitocard.test', SPACES_ROOT: 'test' };
+  server = await startApp({ env: { ...reloadly.env, ...spaces } });
   admin = await adminClient(server);
   prisma = server.app.get((await import('../dist/database/prisma.service.js')).PrismaService);
   ledger = server.app.get((await import('../dist/ledger/ledger.service.js')).LedgerService);
@@ -35,6 +44,7 @@ before(async () => {
 after(async () => {
   await server?.close();
   await reloadly?.close();
+  await bucket?.close();
 });
 
 const ledgerOk = async () => assert.equal((await admin.get('/v1/admin/ledger/check')).json.ok, true);
@@ -57,7 +67,23 @@ function store() {
     if (json?.session?.token) token = json.session.token;
     return { status: res.status, json };
   };
-  return { get: path => request('GET', path), post: (path, body = {}) => request('POST', path, body) };
+  const upload = async (path, bytes, type) => {
+    const form = new FormData();
+    form.append('file', new Blob([bytes], { type }), 'banner');
+    const res = await fetch(`${server.base}${path}`, { method: 'POST', headers: { 'bitocard-customer-session': token }, body: form });
+    return { status: res.status, json: await res.json() };
+  };
+  return { get: path => request('GET', path), post: (path, body = {}) => request('POST', path, body), upload };
+}
+
+/** A JPEG of the given size carrying an EXIF block with a position (which must never be published). */
+function jpeg(width, height) {
+  const u16 = value => Buffer.from([value >> 8, value & 0xff]);
+  const exif = Buffer.concat([Buffer.from("Exif\0\0"), Buffer.from('GPSDATA-IKEJA')]);
+  const app1 = Buffer.concat([Buffer.from([0xff, 0xe1]), u16(exif.length + 2), exif]);
+  const sof = Buffer.concat([Buffer.from([0xff, 0xc0, 0x00, 0x11, 0x08]), u16(height), u16(width), Buffer.from([0x03, 0x01, 0x11, 0x00, 0x02, 0x11, 0x00, 0x03, 0x11, 0x00])]);
+  const sos = Buffer.from([0xff, 0xda, 0x00, 0x0c, 0x03, 0x01, 0x00, 0x02, 0x11, 0x03, 0x11, 0x00, 0x3f, 0x00]);
+  return Buffer.concat([Buffer.from([0xff, 0xd8]), app1, sof, sos, Buffer.from(`pixels-${Math.random()}`), Buffer.from([0xff, 0xd9])]);
 }
 
 let counter = 0;
@@ -143,6 +169,36 @@ describe('gifts', () => {
     assert.equal(await balance(sender.id, 'customer_wallet_locked'), gift.locked);
     assert.equal((await sender.get(`/v1/store/gifts/${gift.id}`)).json.url, gift.url, 'the sender sees the link again');
     await ledgerOk();
+  });
+
+  test('a banner behind the card: uploaded first (checked, its location removed, public), then named by the sender only', async () => {
+    const sender = await customer();
+    const small = await sender.upload('/v1/store/gifts/backgrounds', jpeg(400, 200), 'image/jpeg');
+    assert.deepEqual([small.status, small.json.error.code], [400, 'banner_too_small']);
+    const notImage = await sender.upload('/v1/store/gifts/backgrounds', Buffer.from('%PDF-1.4 hello'), 'image/jpeg');
+    assert.equal(notImage.status, 400);
+    const banner = await sender.upload('/v1/store/gifts/backgrounds', jpeg(1200, 630), 'image/jpeg');
+    assert.equal(banner.status, 201, JSON.stringify(banner.json));
+    assert.deepEqual([banner.json.object, banner.json.width, banner.json.height], ['gift_background', 1200, 630]);
+    assert.ok(banner.json.url.startsWith(`https://media.bitocard.test/test/gifts/backgrounds/${sender.id}/`) && banner.json.url.endsWith('.jpg'), banner.json.url);
+    const stored = [...objects.entries()].find(([key]) => banner.json.url.endsWith(key));
+    assert.ok(stored, 'stored in Spaces');
+    assert.equal(stored[1].acl, 'public-read');
+    assert.ok(!stored[1].body.includes('GPSDATA'), 'its location is removed');
+
+    const other = await customer('Ada Obi');
+    await fund(other, 500_000);
+    const base = { kind: 'airtime', visibility: 'public', product_id: mtn.id, amount: 100_000 };
+    const someoneElses = await other.post('/v1/store/gifts', { ...base, background_id: banner.json.id, preview: true });
+    assert.deepEqual([someoneElses.status, someoneElses.json.error.param], [400, 'background_id']);
+
+    await fund(sender, 500_000);
+    const gift = await send(sender, { ...base, background_id: banner.json.id });
+    assert.equal(gift.background_url, banner.json.url);
+    const view = await store().get(`/v1/store/gifts/claim/${tokenOf(gift.url)}`);
+    assert.equal(view.json.background_url, banner.json.url, 'everyone with the link sees it');
+    const plain = await send(sender, base);
+    assert.equal(plain.background_url, null);
   });
 
   test('claimed by someone signed in: the airtime goes to their number, the rest of the lock back to the sender', async () => {

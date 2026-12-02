@@ -1,7 +1,7 @@
 import * as Crypto from 'expo-crypto';
 import { Contact, ContactField, requestPermissionsAsync } from 'expo-contacts';
 import { Image } from 'expo-image';
-import { X } from 'lucide-react-native';
+import { UserRound, X } from 'lucide-react-native';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Linking, Modal, Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -9,6 +9,16 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Field, inter, Notice, T, useTheme } from '@/components/ui';
 import { api } from '@/lib/api';
 import { contactNumbers, findContacts, numberBatches, type ContactNumber } from '@/lib/contacts';
+
+/** A contact's initials (letters only, so "😃Dad" is D); none for a name without letters. */
+export const initialsOf = (name: string) =>
+  name
+    .replace(/[^\p{L}\s]/gu, ' ')
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map(word => word[0]!.toUpperCase())
+    .join('');
 
 type Loaded = { state: 'loading' } | { state: 'denied'; canAsk: boolean } | { state: 'failed' } | { state: 'ready'; list: ContactNumber[] };
 
@@ -126,17 +136,34 @@ function PickerBody({ country, onClose, onPick }: { country: string; onClose: ()
           )}
           renderItem={({ item }) => {
             const member = onBitoCard.has(item.e164);
+            const letters = initialsOf(item.name);
             return (
-              <Pressable accessibilityRole="button" accessibilityLabel={`${item.name}, ${item.national}${member ? ', on BitoCard' : ''}`} onPress={() => onPick(item)} style={styles.row}>
-                <T style={{ fontFamily: inter.semibold }} numberOfLines={1}>
-                  {item.name}
-                </T>
-                <View style={styles.number}>
-                  {member ? <Image source={require('../../assets/images/mark.png')} style={styles.mark} contentFit="contain" accessibilityLabel="On BitoCard" /> : null}
+              <Pressable accessibilityRole="button" accessibilityLabel={`${item.name}, ${item.national}${member ? ', on BitoCard' : ''}`} onPress={() => onPick(item)} style={({ pressed }) => [styles.row, pressed && { opacity: 0.6 }]}>
+                <View style={[styles.avatar, { backgroundColor: member ? theme.pinkSoft : theme.card, borderColor: theme.line }]}>
+                  {letters ? (
+                    <T kind="label" color={member ? theme.pinkText : theme.textSecondary} style={{ fontFamily: inter.bold }}>
+                      {letters}
+                    </T>
+                  ) : (
+                    <UserRound size={22} color={theme.textSecondary} />
+                  )}
+                </View>
+                <View style={styles.text}>
+                  <T style={{ fontFamily: inter.semibold }} numberOfLines={1}>
+                    {item.name}
+                  </T>
                   <T kind="small" muted>
                     {item.national}
                   </T>
                 </View>
+                {member ? (
+                  <View style={[styles.member, { backgroundColor: theme.pinkSoft }]}>
+                    <Image source={require('../../assets/images/mark.png')} style={styles.mark} contentFit="contain" />
+                    <T kind="small" color={theme.pinkText} style={{ fontFamily: inter.semibold }}>
+                      On BitoCard
+                    </T>
+                  </View>
+                ) : null}
               </Pressable>
             );
           }}
@@ -155,7 +182,9 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   body: { paddingHorizontal: 16, gap: 12, paddingBottom: 8 },
-  row: { paddingVertical: 12, gap: 4, minHeight: 56, justifyContent: 'center' },
-  number: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  mark: { width: 16, height: 16 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, minHeight: 64 },
+  avatar: { width: 44, height: 44, borderRadius: 22, borderWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center' },
+  text: { flex: 1, gap: 2 },
+  member: { flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: 12, paddingHorizontal: 8, paddingVertical: 4 },
+  mark: { width: 14, height: 14 },
 });

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { ImageResponse } from "next/og";
 import { loadFonts, ogImageSize } from "@bitocard/ui/og-image";
 import { networkIcon } from "@/lib/airtime-rules";
-import { giftCardColor, giftCardLines, giftCardLogo } from "@/lib/gift-card";
+import { giftCardBackground, giftCardColor, giftCardLines, giftCardLogo, giftCardTag, isBitoGift } from "@/lib/gift-card";
 import { giftView } from "@/lib/gifts";
 
 /** A bundled SVG as a data address, or null. */
@@ -11,6 +11,15 @@ async function svg(path: string | null) {
   if (!path) return null;
   try {
     return `data:image/svg+xml;base64,${(await readFile(join(process.cwd(), "public", path))).toString("base64")}`;
+  } catch {
+    return null;
+  }
+}
+
+/** A bundled PNG as a data address, or null. */
+async function png(path: string) {
+  try {
+    return `data:image/png;base64,${(await readFile(join(process.cwd(), "public", path))).toString("base64")}`;
   } catch {
     return null;
   }
@@ -27,19 +36,28 @@ async function icon(gift: { kind: string; network: string | null; product: { bra
 /**
  * A gift's card (1200 x 630 PNG), its link's preview on WhatsApp, X and Facebook and the picture on its page: the
  * amount, the network, who sent it and their message, the store, and a Claim button (or what became of it). As private
- * as the link itself; kept 10 minutes, as its state changes once claimed.
+ * as the link itself; kept 10 minutes, as its state changes once claimed. The store's logo leads it (BitoCard's mark on
+ * bitocard.com's Bito-Gifts), and a sender's banner, when they added one, fills it behind a navy veil.
  */
 export async function GET(_request: Request, { params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
   const gift = await giftView(token);
   if (!gift) return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
-  const [fonts, mark, logo] = await Promise.all([loadFonts(), icon(gift), giftCardLogo(gift.store.logo_url)]);
+  const own = isBitoGift(gift.store);
+  const [fonts, mark, storeLogo, background] = await Promise.all([loadFonts(), icon(gift), giftCardLogo(gift.store.logo_url), giftCardBackground(gift.background_url)]);
+  const logo = storeLogo ?? (own ? await png("bitocard-mark.png") : null);
   // The store's brand: its colour leads the card, and its logo sits beside its name (a reseller's, never BitoCard's on their store).
   const color = giftCardColor(gift.store.color);
   const lines = giftCardLines(gift);
   const response = new ImageResponse(
     (
-      <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", justifyContent: "space-between", padding: "56px 64px", background: `linear-gradient(135deg, ${color} 0%, ${color} 35%, #ff2382 140%)`, color: "#ffffff", fontFamily: "Inter, sans-serif" }}>
+      <div style={{ width: "100%", height: "100%", display: "flex", position: "relative", background: `linear-gradient(135deg, ${color} 0%, ${color} 35%, #ff2382 140%)`, color: "#ffffff", fontFamily: "Inter, sans-serif" }}>
+        {background ? (
+          // eslint-disable-next-line @next/next/no-img-element -- ImageResponse renders plain img elements
+          <img src={background} alt="" width={1200} height={630} style={{ position: "absolute", top: 0, left: 0, width: 1200, height: 630, objectFit: "cover" }} />
+        ) : null}
+        {background ? <div style={{ display: "flex", position: "absolute", top: 0, left: 0, width: 1200, height: 630, background: "linear-gradient(90deg, rgba(7,15,76,0.88) 0%, rgba(7,15,76,0.62) 55%, rgba(7,15,76,0.35) 100%)" }} /> : null}
+        <div style={{ display: "flex", position: "relative", flexDirection: "column", justifyContent: "space-between", width: "100%", height: "100%", padding: "56px 64px" }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 16, fontSize: 30, fontWeight: 800 }}>
             {logo ? (
@@ -48,7 +66,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ tok
             ) : null}
             {gift.store.name}
           </div>
-          <div style={{ display: "flex", padding: "10px 22px", borderRadius: 30, background: "rgba(255,255,255,0.16)", fontSize: 22, fontWeight: 800, letterSpacing: 3, textTransform: "uppercase" }}>A gift for you</div>
+          <div style={{ display: "flex", padding: "10px 22px", borderRadius: 30, background: "rgba(255,255,255,0.16)", fontSize: 22, fontWeight: 800, letterSpacing: 3, textTransform: "uppercase" }}>{giftCardTag(gift.store)}</div>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 36 }}>
           {mark ? (
@@ -70,6 +88,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ tok
           <div style={{ display: "flex", padding: "20px 40px", borderRadius: 20, background: lines.ended ? "rgba(255,255,255,0.2)" : "#ff2382", fontSize: 34, fontWeight: 800 }}>{lines.button}</div>
         </div>
       </div>
+        </div>
     ),
     { ...ogImageSize, fonts },
   );

@@ -17,28 +17,44 @@ describe("gift card actions", () => {
   test("buy links to the gift cards with the real count; sell is left out", () => {
     const html = render(group(true, 3631));
     expect(html).toContain('href="/account/catalog?group=gift-cards"');
-    expect(html).toContain("3,631 local and international gift cards");
+    expect(html).toContain("3,631 cards");
     expect(html).not.toContain("Sell gift cards");
     expect(html).not.toContain("Soon");
-    expect(html.match(/<a /g)).toHaveLength(1);
   });
 
-  test("where selling is open, Sell opens the gift cards to choose one (each on its Sell tab), with no Soon anywhere", () => {
+  test("where selling is open, Sell opens the gift cards to choose one (each on its Sell tab)", () => {
     const html = render(group(true, 3631), true);
-    expect(html).toContain('href="/account/catalog?group=gift-cards"');
     expect(html).toContain('href="/account/catalog?group=gift-cards&amp;sell=1"');
-    expect(html).not.toContain("Soon");
-    expect(html).toContain("once the card is accepted");
+    expect(html).toContain("Sell gift cards");
   });
 
   test("nothing on sale: buying still opens the gift cards (an empty list there), nothing says Soon", () => {
     for (const value of [group(false, 0), undefined]) {
       const html = render(value);
-      expect(html.match(/<a /g)).toHaveLength(1);
       expect(html).toContain('href="/account/catalog?group=gift-cards"');
       expect(html).not.toContain("Soon");
     }
     expect(giftCardCount(undefined)).toBe(0);
+  });
+});
+
+describe("Bito-Gift and every product on Home", () => {
+  const groups = ["bills", "software", "vpn", "rdp"].map(key => ({ key, label: key, on_sale: true, brands: [], categories: [] })) as unknown as StoreNavigationGroup[];
+  const all = (props: Record<string, unknown>) => renderToStaticMarkup(createElement(HomeActions, { giftCards: group(true, 10), groups, sellOpen: true, topUpOpen: true, exchangeOpen: true, ...props }));
+
+  test("Bito-Gift first where gifts are open, then a tile for every product", () => {
+    const html = all({ giftsOpen: true });
+    expect(html.indexOf("Bito-Gift")).toBeLessThan(html.indexOf("Buy airtime"));
+    expect(html).toContain('href="/account/gifts/new"');
+    for (const title of ["Buy airtime", "Buy data", "Sell airtime", "Buy gift cards", "Sell gift cards", "Buy unused airtime", "Pay bills", "Pay TV", "Software", "VPN", "RDP", "All products"]) expect(html).toContain(title);
+    expect(html.match(/<li>/g)).toHaveLength(12);
+  });
+
+  test("no gift tile while gifts are closed; a reseller's store says Send a gift, never Bito-Gift", () => {
+    expect(all({ giftsOpen: false })).not.toContain("/account/gifts/new");
+    const reseller = all({ giftsOpen: true, bitoGift: false });
+    expect(reseller).toContain("Send a gift");
+    expect(reseller).not.toContain("Bito-Gift");
   });
 });
 

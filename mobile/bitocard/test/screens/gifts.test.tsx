@@ -6,6 +6,8 @@ import * as Clipboard from 'expo-clipboard';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Alert } from 'react-native';
 
+import { apiUpload } from '@/lib/api';
+
 import ClaimGift from '@/app/g/[token]';
 import GiftScreen from '@/app/gifts/[id]';
 import SendGift from '@/app/gifts/new';
@@ -73,6 +75,16 @@ beforeEach(() => {
   account.customer = null;
 });
 
+/** Answers the claim's confirmation with Yes, claim it, keeping what it asked. */
+const confirmClaims = () => {
+  const asked: string[] = [];
+  jest.spyOn(Alert, 'alert').mockImplementation((title, _message, buttons) => {
+    asked.push(String(title));
+    buttons?.find(button => button.text === 'Yes, claim it')?.onPress?.();
+  });
+  return asked;
+};
+
 test('a public gift is claimed to a number without an account, then followed until it is sent', async () => {
   (useLocalSearchParams as jest.Mock).mockReturnValue({ token });
   let claimed = false;
@@ -84,11 +96,13 @@ test('a public gift is claimed to a number without an account, then followed unt
       return { ...view, status: 'claiming', phone: '+2348031234567' };
     },
   });
+  const asked = confirmClaims();
   await renderScreen(<ClaimGift />);
   expect(await screen.findByText('A gift from Chidi O.')).toBeTruthy();
   expect(screen.getByText('Happy birthday!')).toBeTruthy();
   await fireEvent.changeText(screen.getByLabelText('Your mobile number (NG)'), '0803 123 4567');
   await fireEvent.press(screen.getByRole('button', { name: 'Claim' }));
+  expect(asked).toEqual(['Send the airtime to 0803 123 4567?']);
   expect(await screen.findByText('Your gift is on its way. This page updates by itself.')).toBeTruthy();
   // Checked again 3 seconds on: delivered, and the checks stop.
   expect(await screen.findByText('Done: it was sent to your number.', {}, { timeout: 6000 })).toBeTruthy();
@@ -113,6 +127,7 @@ test('a giveaway: places left, then this claim delivered while the giveaway stay
     [`GET /v1/store/gifts/claim/${token}`]: giveaway,
     [`POST /v1/store/gifts/claim/${token}`]: { ...giveaway, giveaway: { ...giveaway.giveaway, left: 11, delivered: 89 }, your_claim: 'delivered', phone: '+2348031234567' },
   });
+  confirmClaims();
   await renderScreen(<ClaimGift />);
   expect(await screen.findByText('A giveaway from Chidi O.')).toBeTruthy();
   expect(screen.getByText('12 of 100 (one each)')).toBeTruthy();
@@ -120,6 +135,24 @@ test('a giveaway: places left, then this claim delivered while the giveaway stay
   await fireEvent.press(screen.getByRole('button', { name: 'Claim' }));
   expect(await screen.findByText('Done: it was sent to your number.')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Claim' })).toBeNull();
+});
+
+test('Change it sends nothing: the number can be fixed first', async () => {
+  (useLocalSearchParams as jest.Mock).mockReturnValue({ token });
+  answers({ [`GET /v1/store/gifts/claim/${token}`]: view });
+  jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+  await renderScreen(<ClaimGift />);
+  await fireEvent.changeText(await screen.findByLabelText('Your mobile number (NG)'), '0803 123 4567');
+  await fireEvent.press(screen.getByRole('button', { name: 'Claim' }));
+  expect(Alert.alert).toHaveBeenCalled();
+  expect(mockedApi.mock.calls.some(([path, options]) => path === `/v1/store/gifts/claim/${token}` && options?.body)).toBe(false);
+});
+
+test('a bitocard.com gift is a Bito-Gift; its sender’s banner fills the card', async () => {
+  (useLocalSearchParams as jest.Mock).mockReturnValue({ token });
+  answers({ [`GET /v1/store/gifts/claim/${token}`]: { ...view, background_url: 'https://media.bitocard.test/b.jpg' } });
+  await renderScreen(<ClaimGift />);
+  expect(await screen.findByText('Bito-Gift')).toBeTruthy();
 });
 
 test('a link that is not a gift’s never reaches the API', async () => {
@@ -160,6 +193,30 @@ test('sending a gift: the price set aside first, the terms ticked, then confirme
   ]);
   const last = mockedApi.mock.calls.at(-1)!;
   expect(last[1]).toMatchObject({ idempotencyKey: 'key', transaction: true });
+});
+
+test('a banner is chosen, cut to the card and uploaded, then sent with the gift by its id', async () => {
+  (useLocalSearchParams as jest.Mock).mockReturnValue({});
+  account.customer = { id: 'c1', name: 'Ada Obi', country: 'NG', currency: 'NGN', email_verified: true };
+  (apiUpload as jest.Mock).mockResolvedValue({ object: 'gift_background', id: 'b1', url: 'https://media.bitocard.test/b1.jpg', width: 1200, height: 630 });
+  const sent: unknown[] = [];
+  answers({
+    'GET /v1/store/gifts/options': { object: 'gift_options', available: true, kinds: ['airtime'], visibilities: ['public', 'private'], terms_version: '2026-12-01', default_expiry_days: 30, max_expiry_days: 90 },
+    'GET /v1/store/products': { object: 'list', data: [mtn], has_more: false },
+    'POST /v1/store/gifts': (body: unknown) => {
+      sent.push(body);
+      return { object: 'gift_preview', amount: 196000, currency: 'NGN', face_value: 200000, face_currency: 'NGN', expires_at: '2026-12-31T09:00:00.000Z', terms_version: '2026-12-01' };
+    },
+  });
+  await renderScreen(<SendGift />);
+  await fireEvent.press(await screen.findByRole('button', { name: 'Add a picture behind the gift card' }));
+  expect(await screen.findByLabelText('Your banner')).toBeTruthy();
+  expect((apiUpload as jest.Mock).mock.calls[0]![0]).toBe('/v1/store/gifts/backgrounds');
+  await fireEvent.press(screen.getByRole('radio', { name: 'MTN' }));
+  await fireEvent.press(screen.getByRole('radio', { name: '₦2,000' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'See the price' }));
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0]).toMatchObject({ background_id: 'b1', preview: true });
 });
 
 test('opened from a data plan’s Send as a gift, its network and plan are already chosen', async () => {
