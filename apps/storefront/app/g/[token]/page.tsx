@@ -13,7 +13,7 @@ type Props = { params: Promise<{ token: string }> };
 
 /**
  * A gift's link preview: its own drawn card (amount, network, who sent it, the sender's banner), as a JPEG small enough
- * for WhatsApp (`card.jpg`, under 300 KB) with the PNG after it, at absolute addresses on this store's own host (a
+ * for WhatsApp (`card.jpg`, under 300 KB, resized on request with `?w=`) and nothing else, at absolute addresses on this store's own host (a
  * reseller's gift is read on its store), with the full Open Graph and X tags previews read. Never indexed, and no
  * Referer to other sites (the link is the gift's value for a public gift).
  */
@@ -30,10 +30,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const lead = gift.status === "open" ? `Claim it in seconds: ${action}.` : gift.status === "claimed" ? "This gift has been claimed." : "This gift has ended.";
   const description = `${gift.message ? `“${gift.message}” ` : ""}${lead}`.slice(0, 200);
   const alt = `${amount} ${what} gift from ${gift.sender_name}`;
-  const images = [
-    { url: `${url}/card.jpg`, secureUrl: `${url}/card.jpg`, type: "image/jpeg", width: 1200, height: 630, alt },
-    { url: `${url}/card.png`, secureUrl: `${url}/card.png`, type: "image/png", width: 1200, height: 630, alt },
-  ];
+  // One image only: some apps take the last `og:image` listed, and the PNG can be too heavy for WhatsApp.
+  const images = [{ url: `${url}/card.jpg`, secureUrl: `${url}/card.jpg`, type: "image/jpeg", width: 1200, height: 630, alt }];
   const siteName = gift.store.subdomain === "bitocard" ? "Bitocard Gift" : gift.store.name;
   return {
     title: { absolute: `${title} · ${siteName}` },

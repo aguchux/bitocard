@@ -246,6 +246,11 @@ describe("the gift's card and its pages", () => {
     const bytes = Buffer.from(await res.arrayBuffer());
     expect(bytes.length).toBeLessThanOrEqual(290_000);
     expect(await sharp(bytes).metadata()).toMatchObject({ format: "jpeg", width: 1200, height: 630 });
+    // Resized on request, whole: 600 wide keeps the card's shape; an odd width rounds up to an offered one.
+    const small = await GET(new Request(`https://bitocard.com/g/${token}/card.jpg?w=600`), { params: Promise.resolve({ token }) });
+    expect(await sharp(Buffer.from(await small.arrayBuffer())).metadata()).toMatchObject({ format: "jpeg", width: 600, height: 315 });
+    const { previewWidth } = await import("@/lib/gift-card");
+    expect([previewWidth(null), previewWidth("250"), previewWidth("700"), previewWidth("5000"), previewWidth("abc")]).toEqual([1200, 300, 800, 1200, 1200]);
   }, 30_000);
 
   test("the link preview names the gift, uses full addresses on the store's own host, and leads with the JPEG", async () => {
@@ -257,7 +262,7 @@ describe("the gift's card and its pages", () => {
     expect(og.url).toMatch(new RegExp(`^https?://[^/]+/g/${token}$`));
     expect(og.siteName).toBe("Bitocard Gift");
     expect(og.images[0]).toMatchObject({ url: `${og.url}/card.jpg`, type: "image/jpeg", width: 1200 });
-    expect(og.images[1]!.url).toBe(`${og.url}/card.png`);
+    expect(og.images).toHaveLength(1);
     expect(meta.description).toContain("Happy birthday!");
     expect((meta.twitter as { card: string }).card).toBe("summary_large_image");
     expect(meta.robots).toMatchObject({ index: false, follow: false });

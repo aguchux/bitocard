@@ -104,3 +104,13 @@ export async function giftCardBackground(url: string | null | undefined) {
     return null;
   }
 }
+
+/** The widths a preview may ask for (`?w=`): the whole card scaled, never cropped, always 1200:630. */
+const widths = [300, 600, 800, 1200];
+
+/** The asked width, rounded up to the nearest offered one (so each gift has at most four copies in caches); 1200 by default. */
+export function previewWidth(asked: string | null) {
+  const wanted = Number(asked);
+  if (!asked || !Number.isFinite(wanted) || wanted <= 0) return 1200;
+  return widths.find(width => width >= wanted) ?? 1200;
+}
