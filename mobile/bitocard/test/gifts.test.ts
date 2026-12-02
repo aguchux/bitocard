@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { appLink, incomingRoute, safeNext } from '../src/lib/links.ts';
-import { claimStep, expiryChoices, giftMessageProblem, giftShareText, giftTitle, keepChecking } from '../src/lib/gifts.ts';
+import { claimsOf, claimStep, expiryChoices, giftMessageProblem, giftShareText, giftTitle, keepChecking } from '../src/lib/gifts.ts';
 
 const token = 'bcg_Xk3pQ9vL2mN7rT4wY8zA1b';
 
@@ -46,4 +46,11 @@ test('what a gift is called, what is shared, and what claiming asks', () => {
   assert.equal(giftMessageProblem('See www.example.com'), 'A gift message cannot hold links.');
   assert.equal(giftMessageProblem('Call 0803 123 4567'), 'A gift message cannot hold phone numbers or codes.');
   assert.equal(giftMessageProblem('Happy birthday!'), null);
+});
+
+test('a giveaway: how many people is a whole number from 1; one with every place taken asks nothing', () => {
+  assert.deepEqual(['', '1', '25', '0', '2.5', 'ten', '123456'].map(claimsOf), [1, 1, 25, null, null, null, null]);
+  const open = { kind: 'airtime' as const, visibility: 'public' as const, status: 'open' as const, needs_funds: false };
+  assert.equal(claimStep({ ...open, giveaway: { claims: 10, left: 3, delivered: 7, per_claim: 100_000 } }, false), 'phone');
+  assert.equal(claimStep({ ...open, giveaway: { claims: 10, left: 0, delivered: 9, per_claim: 100_000 } }, false), null);
 });

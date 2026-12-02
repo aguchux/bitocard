@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { parseMoney, type StoreWalletOption } from "@bitocard/api-client/storefront";
 import { type Customer, customerApi, dropSession, keepSession, keepTransactionPin, safeNext, siteOrigin } from "@/lib/customer";
 import { forgetSignedIn, rememberSignedIn } from "@/lib/handoff";
+import { giftTokenOf } from "@/lib/gifts";
 import { cleanReferralCode } from "@/lib/referral-links";
 import { forgetReferralCode } from "@/lib/referrals";
 
@@ -32,6 +33,8 @@ export async function signUp(_state: FormState, form: FormData): Promise<FormSta
     phone: text(form, "phone") || undefined,
     // bitocard.com: who invited them (a code that names nobody is ignored by the API, never refused).
     referral_code: cleanReferralCode(text(form, "referral_code")) ?? undefined,
+    // Signing up through a gift's link (`next` is its page): its sender counts as who invited them.
+    gift_token: giftTokenOf(text(form, "next")) ?? undefined,
   });
   if (!result.ok) return failed(result);
   await keepSession(result.data.session);

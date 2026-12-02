@@ -492,6 +492,8 @@ export class CheckoutService implements OnModuleInit {
     lockedMinor: bigint;
     currency: string;
     productName: string;
+    /** A giveaway's claim names its checkout first, so the claim is found again when it settles (perhaps at once). */
+    checkoutId?: string;
   }) {
     const presented = await this.quotes.create(
       input.sellerId,
@@ -507,7 +509,7 @@ export class CheckoutService implements OnModuleInit {
     if (quote.currency !== input.currency || quote.priceMinor > input.lockedMinor) {
       throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'gift_price_changed', 'This gift cannot be claimed right now: its price has changed. Its sender has been told.');
     }
-    const id = randomUUID();
+    const id = input.checkoutId ?? randomUUID();
     const entry = await this.ledger.prepare({
       mode: input.mode,
       type: 'gift_claim',

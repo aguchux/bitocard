@@ -29,6 +29,21 @@ export function ClaimForm({ token, gift, signedIn = false }: { token: string; gi
   const what = card ? "gift card" : gift.kind === "data" ? "data" : "airtime";
   const sentTo = card ? (state.claimed?.email ?? (gift.claimed_by_you ? gift.email : null)) : (state.claimed?.phone ?? (gift.claimed_by_you ? gift.phone : null));
 
+  // A giveaway: many people claim one link, so the gift stays open while yours is sent; this claim's answer says how it went.
+  if (gift.giveaway) {
+    const yours = state.claimed?.your_claim ?? (gift.claimed_by_you ? "delivered" : null);
+    const where = sentTo ? ` to ${sentTo}` : "";
+    if (yours === "delivered") return <Done title={`Sent${where}`} body={card ? "Your gift card is in your email, with how to redeem it." : `Your ${what} has been delivered. Enjoy it.`} />;
+    if (yours === "on_its_way") return <Done title={`Sending your ${what}${where}`} body="It usually arrives in under a minute." />;
+    if (status !== "open" || gift.giveaway.left === 0) {
+      return (
+        <p className="flex items-start gap-2 rounded-2xl bg-slate-100 p-4 text-slate-700">
+          <TriangleAlert className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
+          {status === "open" ? "Every place is taken for now. A place frees up if someone's claim fails." : status === "claimed" ? "Everyone this giveaway was for has claimed it." : "This giveaway has ended."}
+        </p>
+      );
+    }
+  }
   if (status === "claiming") {
     return (
       <div role="status" className="flex items-start gap-3 rounded-2xl bg-brand-50 p-4 text-navy-900">
@@ -71,7 +86,9 @@ export function ClaimForm({ token, gift, signedIn = false }: { token: string; gi
       <form action={action} className="grid gap-4">
         <input type="hidden" name="token" value={token} />
         <input type="hidden" name="signed_in" value={signedIn ? "1" : "0"} />
-        {gift.failure_reason ? <p className="rounded-xl bg-amber-50 px-3.5 py-3 text-sm text-amber-900">{gift.failure_reason}</p> : null}
+        {gift.failure_reason && !gift.giveaway ? <p className="rounded-xl bg-amber-50 px-3.5 py-3 text-sm text-amber-900">{gift.failure_reason}</p> : null}
+        {state.claimed?.your_claim === "failed" ? <p className="rounded-xl bg-amber-50 px-3.5 py-3 text-sm text-amber-900">The gift card could not be sent. Try again.</p> : null}
+        {gift.giveaway ? <GiveawayLeft left={gift.giveaway.left} claims={gift.giveaway.claims} /> : null}
         <TextField
           label={signedIn ? "Send it to (optional)" : "Your email address"}
           name="email"
@@ -91,7 +108,9 @@ export function ClaimForm({ token, gift, signedIn = false }: { token: string; gi
     <form action={action} className="grid gap-4">
       <input type="hidden" name="token" value={token} />
       <input type="hidden" name="phone" value={phone ?? ""} />
-      {gift.failure_reason ? <p className="rounded-xl bg-amber-50 px-3.5 py-3 text-sm text-amber-900">{gift.failure_reason}</p> : null}
+      {gift.failure_reason && !gift.giveaway ? <p className="rounded-xl bg-amber-50 px-3.5 py-3 text-sm text-amber-900">{gift.failure_reason}</p> : null}
+      {state.claimed?.your_claim === "failed" ? <p className="rounded-xl bg-amber-50 px-3.5 py-3 text-sm text-amber-900">That could not be sent to this number. Try another one.</p> : null}
+      {gift.giveaway ? <GiveawayLeft left={gift.giveaway.left} claims={gift.giveaway.claims} /> : null}
       <PhoneInput country={gift.country} name="phone_typed" label={gift.network ? `Your ${gift.network.toUpperCase()} number` : "Your mobile number"} onChange={setPhone} required />
       {!gift.network && state.field === "network" ? (
         <label className="grid gap-1 text-sm font-semibold">
@@ -111,5 +130,26 @@ export function ClaimForm({ token, gift, signedIn = false }: { token: string; gi
         Claim gift
       </Submit>
     </form>
+  );
+}
+
+function Done({ title, body }: { title: string; body: string }) {
+  return (
+    <div role="status" className="flex items-start gap-3 rounded-2xl bg-emerald-50 p-4 text-emerald-900">
+      <CheckCircle2 className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
+      <div>
+        <p className="font-bold">{title}</p>
+        <p className="text-sm">{body}</p>
+      </div>
+    </div>
+  );
+}
+
+/** A giveaway's places: "12 of 100 left", one each. */
+function GiveawayLeft({ left, claims }: { left: number; claims: number }) {
+  return (
+    <p className="rounded-xl bg-brand-50 px-3.5 py-3 text-sm font-semibold text-navy-900">
+      A giveaway: {left} of {claims} left. One each.
+    </p>
   );
 }

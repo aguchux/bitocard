@@ -29,6 +29,8 @@ export type StoreGift = {
   currency: string;
   /** The price went past what is locked: add this much, or cancel. */
   needs: number | null;
+  /** A giveaway (one link, many claims): its claims. Null for a gift to one person. */
+  giveaway: Giveaway | null;
   message: string | null;
   sender_name: string;
   recipient_email: string | null;
@@ -67,10 +69,22 @@ export type GiftClaimView = {
   /** The price moved past what was locked: waiting for its sender. */
   needs_funds: boolean;
   failure_reason: string | null;
+  giveaway: Giveaway | null;
+  /** Only in the answer to a claim of a giveaway: where this claim stands. */
+  your_claim?: "delivered" | "on_its_way" | "failed";
 };
 
+/** A giveaway's claims: how many may claim it, places left, delivered so far, and the most each may cost (minor units). */
+export type Giveaway = { claims: number; left: number; delivered: number; per_claim: number | null };
+
 export type GiftOptions = { object: "gift_options"; available: boolean; kinds: string[]; visibilities: GiftVisibility[]; terms_version: string; default_expiry_days: number; max_expiry_days: number };
-export type GiftPreview = { object: "gift_preview"; amount: number; currency: string; face_value: number; face_currency: string; expires_at: string; terms_version: string };
+export type GiftPreview = { object: "gift_preview"; amount: number; currency: string; face_value: number; face_currency: string; expires_at: string; terms_version: string; claims?: number; per_claim?: number };
+
+/** The gift token in a claim page's address (`/g/<token>`), for sign-up through it; null for any other address. */
+export const giftTokenOf = (path: string | null | undefined) => {
+  const match = /^\/g\/(bcg_[A-Za-z0-9_-]{22})$/.exec(path ?? "");
+  return match ? match[1]! : null;
+};
 
 /** A gift link's token: `bcg_` and 22 URL-safe characters. Anything else is never sent on. */
 export const giftTokenPattern = /^bcg_[A-Za-z0-9_-]{22}$/;

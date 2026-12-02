@@ -10,7 +10,7 @@ import { Button, Card, Chip, Field, Line, Notice, Page, Segmented, T, useTheme }
 import { useAccount } from '@/lib/account';
 import { api, ApiError } from '@/lib/api';
 import { confirmOnPhone, useMoneyKey } from '@/lib/biometrics';
-import { expiryChoices, giftMessageProblem, type GiftKind, type GiftOptions, type GiftPreview, type StoreGift } from '@/lib/gifts';
+import { claimsOf, expiryChoices, giftMessageProblem, type GiftKind, type GiftOptions, type GiftPreview, type StoreGift } from '@/lib/gifts';
 import { formatMoney, toMinor } from '@/lib/money';
 import { allPages, cataloguePath } from '@/lib/products';
 import type { Page as List, StoreBrand, StoreProduct, StoreProductDetail } from '@/lib/types';
@@ -36,6 +36,7 @@ export default function SendGift() {
   const [amount, setAmount] = useState('');
   const [visibility, setVisibility] = useState<'public' | 'private'>('public');
   const [recipient, setRecipient] = useState('');
+  const [people, setPeople] = useState('1');
   const [message, setMessage] = useState('');
   const [days, setDays] = useState<number | null>(null);
   const [preview, setPreview] = useState<GiftPreview | null>(null);
@@ -72,7 +73,16 @@ export default function SendGift() {
 
   /** What is asked of the API, or why it cannot be asked yet. */
   const request = (): Record<string, unknown> | string => {
-    const base: Record<string, unknown> = { kind, visibility, ...(message.trim() ? { message: message.trim() } : {}), ...(days ? { expires_in_days: days } : {}), ...(visibility === 'private' && recipient.trim() ? { recipient_email: recipient.trim() } : {}) };
+    const claims = claimsOf(people);
+    if (!claims) return 'Enter how many people can claim it.';
+    const base: Record<string, unknown> = {
+      kind,
+      visibility,
+      ...(message.trim() ? { message: message.trim() } : {}),
+      ...(days ? { expires_in_days: days } : {}),
+      ...(visibility === 'private' && claims === 1 && recipient.trim() ? { recipient_email: recipient.trim() } : {}),
+      ...(claims > 1 ? { claims } : {}),
+    };
     if (message.trim() && giftMessageProblem(message.trim())) return giftMessageProblem(message.trim())!;
     if (kind === 'data') return plan ? { ...base, product_id: plan.id } : 'Choose a network and a data plan.';
     const value = toMinor(amount, faceCurrency);
@@ -299,7 +309,17 @@ export default function SendGift() {
           />
         </View>
       </View>
-      {visibility === 'private' ? (
+      <Field
+        label="How many people can claim it"
+        value={people}
+        onChangeText={text => {
+          setPeople(text.replace(/\D/g, '').slice(0, 5));
+          changed();
+        }}
+        keyboardType="number-pad"
+        hint="1 for one person. More makes it a giveaway: one link, and each number or account claims once."
+      />
+      {visibility === 'private' && claimsOf(people) === 1 ? (
         <Field
           label="Only for this email (optional)"
           value={recipient}
@@ -342,8 +362,11 @@ export default function SendGift() {
       {preview ? (
         <Card>
           <Line label="Set aside from your wallet" value={formatMoney(preview.amount, preview.currency)} strong />
+          {preview.claims && preview.claims > 1 && preview.per_claim ? <Line label={`Up to, for each of ${preview.claims} people`} value={formatMoney(preview.per_claim, preview.currency)} /> : null}
           <T kind="small" muted>
-            Once it is claimed you pay only its price, and anything left comes back. Unclaimed, all of it comes back when it ends.
+            {preview.claims && preview.claims > 1
+              ? 'Each claim pays only its price. Whatever is not claimed comes back when it ends.'
+              : 'Once it is claimed you pay only its price, and anything left comes back. Unclaimed, all of it comes back when it ends.'}
           </T>
           <Pressable
             accessibilityRole="checkbox"

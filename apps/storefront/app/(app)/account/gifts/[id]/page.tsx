@@ -45,12 +45,17 @@ export default async function GiftPage({ params, searchParams }: { params: Promi
       {/* eslint-disable-next-line @next/next/no-img-element -- the gift's own drawn card */}
       <img src={`${new URL(gift.url).pathname}/card.png`} alt={`${title} gift card`} width={1200} height={630} className="w-full rounded-3xl ring-1 ring-slate-200" />
       <section className="grid gap-3 rounded-3xl bg-white p-5 ring-1 ring-slate-200/70">
+        {gift.giveaway ? (
+          <p className="rounded-xl bg-brand-50 px-3.5 py-3 text-sm font-semibold">
+            A giveaway: {gift.giveaway.delivered} of {gift.giveaway.claims} claims delivered{gift.status === "open" ? `, ${gift.giveaway.left} left` : ""}.
+          </p>
+        ) : null}
         {gift.status === "open" ? (
           <>
             {gift.needs ? <AddGiftFunds id={gift.id} needs={gift.needs} currency={gift.currency} /> : null}
             <h2 className="text-lg font-bold">Share it</h2>
             <p className="text-sm text-slate-600">
-              {gift.visibility === "public" ? "Anyone with this link can claim it, so send it only to them." : "They sign in, or create an account, to claim it."} It ends {dateTime(gift.expires_at)} if nobody claims it, and {money(gift.locked, gift.currency)} comes back to your wallet.
+              {gift.visibility === "public" ? "Anyone with this link can claim it, so send it only to them." : "They sign in, or create an account, to claim it."} {gift.giveaway ? `Each number and account claims once. It ends ${dateTime(gift.expires_at)}, and whatever is not claimed comes back to your wallet.` : `It ends ${dateTime(gift.expires_at)} if nobody claims it, and ${money(gift.locked, gift.currency)} comes back to your wallet.`}
             </p>
             <GiftShare url={gift.url} text={`I sent you ${title}! Claim it here:`} />
             <form action={cancel}>

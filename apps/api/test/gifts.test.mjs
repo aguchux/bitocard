@@ -624,3 +624,113 @@ describe('gifts', () => {
     });
   });
 });
+
+// Phase 5: giveaways (one link, many claims, each number and account once, funded by the sender) and the referral
+// link-up (signing up through a gift's link counts as the sender's referral).
+describe('giveaways', () => {
+  const claimAnon = (token, phone) => store().post(`/v1/store/gifts/claim/${token}`, { phone });
+  const paid = async giftId => (await prisma.checkout.findMany({ where: { giftId, status: 'completed' } })).reduce((sum, row) => sum + Number(row.amountMinor), 0);
+
+  test('one link, many claims: each number once, the sender never, then all claimed and the rest back to the sender', async () => {
+    const sender = await customer();
+    await fund(sender, 1_000_000);
+    const preview = await sender.post('/v1/store/gifts', { kind: 'airtime', visibility: 'public', product_id: mtn.id, amount: 100_000, claims: 3, preview: true });
+    assert.equal(preview.status, 201, JSON.stringify(preview.json));
+    assert.deepEqual([preview.json.claims, preview.json.amount], [3, preview.json.per_claim * 3]);
+    const named = await sender.post('/v1/store/gifts', { kind: 'airtime', visibility: 'private', product_id: mtn.id, amount: 100_000, claims: 3, recipient_email: 'a@example.com', preview: true });
+    assert.deepEqual([named.status, named.json.error.param], [400, 'recipient_email']);
+    const tooMany = await sender.post('/v1/store/gifts', { kind: 'airtime', visibility: 'public', product_id: mtn.id, amount: 100_000, claims: 101, preview: true });
+    assert.deepEqual([tooMany.status, tooMany.json.error.param], [400, 'claims']);
+
+    const gift = await send(sender, { visibility: 'public', product_id: mtn.id, amount: 100_000, claims: 3 });
+    assert.deepEqual(gift.giveaway, { claims: 3, left: 3, delivered: 0, per_claim: preview.json.per_claim });
+    assert.equal(await balance(sender.id, 'customer_wallet_locked'), preview.json.amount);
+    const token = tokenOf(gift.url);
+
+    const own = await sender.post(`/v1/store/gifts/claim/${token}`, { phone: '08035550009' });
+    assert.deepEqual([own.status, own.json.error.code], [403, 'own_gift']);
+
+    const first = await claimAnon(token, '08035550001');
+    assert.equal(first.status, 200, JSON.stringify(first.json));
+    assert.deepEqual([first.json.status, first.json.your_claim, first.json.giveaway.left, first.json.giveaway.delivered], ['open', 'delivered', 2, 1]);
+    const again = await claimAnon(token, '08035550001');
+    assert.deepEqual([again.status, again.json.error.code], [409, 'giveaway_already_claimed'], 'each number once');
+    const friend = await customer();
+    assert.equal((await friend.post(`/v1/store/gifts/claim/${token}`, { phone: '08035550002' })).json.your_claim, 'delivered');
+    const twice = await friend.post(`/v1/store/gifts/claim/${token}`, { phone: '08035550004' });
+    assert.deepEqual([twice.status, twice.json.error.code], [409, 'giveaway_already_claimed'], 'each account once');
+    assert.equal((await friend.get(`/v1/store/gifts/claim/${token}`)).json.claimed_by_you, true);
+
+    const last = await claimAnon(token, '08035550003');
+    assert.deepEqual([last.json.status, last.json.giveaway.left], ['claimed', 0]);
+    const late = await claimAnon(token, '08035550005');
+    assert.deepEqual([late.status, late.json.error.code], [409, 'gift_all_claimed']);
+
+    const spent = await paid(gift.id);
+    assert.equal(await balance(sender.id, 'customer_wallet_locked'), 0, 'nothing left locked');
+    assert.equal(await balance(sender.id), 1_000_000 - spent, 'only what the three claims cost');
+    assert.equal((await prisma.gift.findUniqueOrThrow({ where: { id: gift.id } })).lockedMinor, 0n);
+    assert.ok(await prisma.notification.findFirst({ where: { customerId: sender.id, type: 'customer.gift.claimed' } }));
+    await ledgerOk();
+  });
+
+  test('a failed claim gives its place (and the number) back; cancelling unlocks what is left once', async () => {
+    const sender = await customer();
+    await fund(sender, 1_000_000);
+    const gift = await send(sender, { visibility: 'public', product_id: mtn.id, amount: 100_000, claims: 2 });
+    const token = tokenOf(gift.url);
+    reloadly.state.orderReply = { status: 'FAILED' };
+    let failed;
+    try {
+      failed = await claimAnon(token, '08035550011');
+    } finally {
+      reloadly.state.orderReply = { status: 'SUCCESSFUL' };
+    }
+    assert.equal(failed.status, 200, JSON.stringify(failed.json));
+    assert.deepEqual([failed.json.your_claim, failed.json.giveaway.left, failed.json.status], ['failed', 2, 'open']);
+    assert.equal(await balance(sender.id, 'customer_wallet_locked'), gift.locked, 'its price is back in the lock');
+
+    assert.equal((await claimAnon(token, '08035550011')).json.your_claim, 'delivered', 'the number may try again');
+    const spent = await paid(gift.id);
+    const cancelled = await sender.post(`/v1/store/gifts/${gift.id}/cancel`);
+    assert.equal(cancelled.status, 200, JSON.stringify(cancelled.json));
+    assert.deepEqual([cancelled.json.status, cancelled.json.giveaway.delivered], ['cancelled', 1]);
+    assert.equal(await balance(sender.id, 'customer_wallet_locked'), 0);
+    assert.equal(await balance(sender.id), 1_000_000 - spent);
+    assert.equal((await claimAnon(token, '08035550012')).json.error.code, 'gift_ended');
+    const outcomes = (await prisma.giftClaim.findMany({ where: { giftId: gift.id, outcome: { in: ['held', 'delivered', 'failed'] } } })).map(row => row.outcome).sort();
+    assert.deepEqual(outcomes, ['delivered', 'failed']);
+    await ledgerOk();
+  });
+
+  test('two people claiming the last place at once: one gets it', async () => {
+    const sender = await customer();
+    await fund(sender, 1_000_000);
+    const gift = await send(sender, { visibility: 'public', product_id: mtn.id, amount: 100_000, claims: 2 });
+    const token = tokenOf(gift.url);
+    await claimAnon(token, '08035550021');
+    const results = await Promise.all([claimAnon(token, '08035550022'), claimAnon(token, '08035550023')]);
+    assert.deepEqual(results.map(result => result.status).sort(), [200, 409]);
+    assert.equal(await prisma.checkout.count({ where: { giftId: gift.id, status: 'completed' } }), 2);
+    await ledgerOk();
+  });
+
+  test('signing up through a bitocard.com gift counts as its sender’s referral; a referral code wins', async () => {
+    const sender = await customer();
+    await fund(sender, 500_000);
+    const gift = await send(sender, { visibility: 'public', product_id: mtn.id, amount: 100_000 });
+    const signUp = async extra => {
+      const shopper = store();
+      const res = await shopper.post('/v1/store/account/signup', { name: 'Ada Obi', email: `ref${(counter += 1)}-${Date.now()}@example.com`, password: 'correct horse battery', country: 'NG', ...extra });
+      assert.equal(res.status, 201, JSON.stringify(res.json));
+      return (await prisma.customer.findUniqueOrThrow({ where: { id: res.json.customer.id } })).referredById;
+    };
+    assert.equal(await signUp({ gift_token: tokenOf(gift.url) }), sender.id);
+    assert.equal(await signUp({ gift_token: 'bcg_AAAAAAAAAAAAAAAAAAAAAA' }), null, 'a gift that does not exist names nobody');
+    const bad = await store().post('/v1/store/account/signup', { name: 'Ada Obi', email: `bad${Date.now()}@example.com`, password: 'correct horse battery', country: 'NG', gift_token: 'nope' });
+    assert.equal(bad.status, 400);
+    const inviter = await customer();
+    const code = (await inviter.get('/v1/store/account/referrals')).json.code;
+    assert.equal(await signUp({ gift_token: tokenOf(gift.url), referral_code: code }), inviter.id);
+  });
+});

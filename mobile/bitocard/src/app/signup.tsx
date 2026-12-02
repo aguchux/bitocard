@@ -7,6 +7,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { Button, Field, Notice, Page, T, useTheme } from '@/components/ui';
 import { useAccount } from '@/lib/account';
 import { api, ApiError } from '@/lib/api';
+import { giftTokenPattern } from '@/lib/gifts';
 import { formatMoney } from '@/lib/money';
 import { clearReferralCode, readReferralCode } from '@/lib/referral-code';
 import { cleanReferralCode, type Promotions } from '@/lib/referrals';
@@ -22,7 +23,9 @@ export default function SignUp() {
   const { signedIn } = useAccount();
   const markets = useQuery({ queryKey: ['markets'], queryFn: () => api<{ data: Market[] }>('/v1/countries'), staleTime: 60 * 60_000 });
   const promotions = useQuery({ queryKey: ['promotions'], queryFn: () => api<Promotions>('/v1/store/promotions'), staleTime: 10 * 60_000 });
-  const { ref } = useLocalSearchParams<{ ref?: string }>();
+  const { ref, gift } = useLocalSearchParams<{ ref?: string; gift?: string }>();
+  // Signing up from a gift's page: its sender counts as who invited them (without a referral code).
+  const giftToken = gift && giftTokenPattern.test(gift) ? gift : undefined;
   const [referral, setReferral] = useState(() => cleanReferralCode(ref) ?? '');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -48,7 +51,7 @@ export default function SignUp() {
     setBusy(true);
     try {
       const referral_code = cleanReferralCode(referral) ?? undefined;
-      await signedIn(await api<SessionReply>('/v1/store/account/signup', { body: { name: name.trim(), email: email.trim(), country, password, referral_code } }));
+      await signedIn(await api<SessionReply>('/v1/store/account/signup', { body: { name: name.trim(), email: email.trim(), country, password, referral_code, ...(giftToken ? { gift_token: giftToken } : {}) } }));
       await clearReferralCode();
       router.replace('/verify');
     } catch (failure) {

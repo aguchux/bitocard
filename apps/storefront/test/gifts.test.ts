@@ -3,6 +3,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import type { GiftClaimView } from "@/lib/gifts";
 import { setRequest } from "./request";
 
 const redirect = vi.fn((url: string) => {
@@ -13,7 +14,8 @@ vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 
 const { sendGift, claimGift, addGiftFunds } = await import("@/lib/gift-actions");
 const { cardMoney, giftCardLines } = await import("@/lib/gift-card");
-const { giftView } = await import("@/lib/gifts");
+const { giftView, giftTokenOf } = await import("@/lib/gifts");
+const { signUp } = await import("@/lib/account-actions");
 const { ClaimForm } = await import("@/components/app/gifts/claim-form");
 const { SendGiftForm } = await import("@/components/app/gifts/send-form");
 const robots = (await import("@/app/robots")).default;
@@ -28,7 +30,7 @@ const form = (values: Record<string, string>) => {
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const bodyOf = (call: Call) => JSON.parse(String(call[1].body));
 const token = `bcg_${"a".repeat(22)}`;
-const view = {
+const view: GiftClaimView = {
   object: "gift_claim_view" as const,
   kind: "airtime" as const,
   visibility: "public" as const,
@@ -48,6 +50,7 @@ const view = {
   email: null,
   needs_funds: false,
   failure_reason: null,
+  giveaway: null,
 };
 
 beforeEach(() => {
@@ -245,5 +248,44 @@ describe("the store's brand on the card", () => {
     } finally {
       globalThis.fetch = original;
     }
+  });
+});
+
+// Phase 5: giveaways (one link, many claims) and signing up through a gift's link (its sender's referral).
+describe("giveaways", () => {
+  test("how many people is sent as claims (1 is an ordinary gift); a giveaway never names an email", async () => {
+    const fetch = vi.fn(async () => reply({ object: "gift_preview", amount: 300_000, currency: "NGN", terms_version: "2026-12-01", claims: 3, per_claim: 100_000 }, 201));
+    vi.stubGlobal("fetch", fetch);
+    await sendGift({}, form({ visibility: "public", product_id: "", country: "NG", amount: "1000", claims: "3" }));
+    await sendGift({}, form({ visibility: "public", product_id: "", country: "NG", amount: "1000", claims: "1" }));
+    const calls = fetch.mock.calls as unknown as Call[];
+    expect(bodyOf(calls[0])).toEqual({ kind: "airtime", visibility: "public", country: "NG", amount: 100_000, claims: 3, preview: true });
+    expect(bodyOf(calls[1])).not.toHaveProperty("claims");
+    expect(await sendGift({}, form({ visibility: "private", product_id: "", country: "NG", amount: "1000", claims: "3", recipient_email: "a@example.com" }))).toEqual({ error: "A giveaway is for many people: leave the email empty.", field: "recipient_email" });
+    expect(await sendGift({}, form({ visibility: "public", product_id: "", country: "NG", amount: "1000", claims: "0" }))).toEqual({ error: "Choose how many people can claim it.", field: "claims" });
+  });
+
+  test("the claim form shows places left, this claim's outcome, and when every place is taken", () => {
+    const giveaway: GiftClaimView = { ...view, giveaway: { claims: 100, left: 12, delivered: 88, per_claim: 200_000 } };
+    const render = (gift: GiftClaimView, claimed = false) => renderToStaticMarkup(createElement(ClaimForm, { token, gift: { ...gift, claimed_by_you: claimed } }));
+    expect(render(giveaway)).toContain("12 of 100 left");
+    expect(render(giveaway)).toContain("Claim gift");
+    expect(render(giveaway, true)).toContain("has been delivered");
+    expect(render({ ...giveaway, giveaway: { ...giveaway.giveaway!, left: 0 } })).toContain("Every place is taken");
+    expect(render({ ...giveaway, status: "claimed" } as never)).toContain("Everyone this giveaway was for has claimed it");
+  });
+
+  test("signing up from a gift's page sends its token; any other page sends none", async () => {
+    expect(giftTokenOf(`/g/${token}`)).toBe(token);
+    expect(giftTokenOf(`/g/${token}/card.png`)).toBeNull();
+    expect(giftTokenOf("/account")).toBeNull();
+    const fetch = vi.fn(async () => reply({ error: { message: "Nope", param: "email" } }, 400));
+    vi.stubGlobal("fetch", fetch);
+    setRequest({ host: "bitocard.com" }, {});
+    await signUp({}, form({ name: "Ada Obi", email: "ada@example.com", password: "correct horse battery", country: "NG", next: `/g/${token}` }));
+    await signUp({}, form({ name: "Ada Obi", email: "ada@example.com", password: "correct horse battery", country: "NG", next: "/account" }));
+    const calls = (fetch.mock.calls as unknown as Call[]).filter(call => String(call[0]).endsWith("/v1/store/account/signup"));
+    expect(bodyOf(calls[0]).gift_token).toBe(token);
+    expect(bodyOf(calls[1])).not.toHaveProperty("gift_token");
   });
 });

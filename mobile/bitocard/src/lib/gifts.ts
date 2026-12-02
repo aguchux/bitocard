@@ -28,6 +28,8 @@ export type StoreGift = {
   currency: string;
   /** The price went past what is locked: add this much, or cancel. */
   needs: number | null;
+  /** A giveaway (one link, many claims): its claims. Null for a gift to one person. */
+  giveaway: Giveaway | null;
   message: string | null;
   sender_name: string;
   recipient_email: string | null;
@@ -62,10 +64,25 @@ export type GiftClaimView = {
   email: string | null;
   needs_funds: boolean;
   failure_reason: string | null;
+  giveaway: Giveaway | null;
+  /** Only in the answer to a claim of a giveaway: where this claim stands. */
+  your_claim?: 'delivered' | 'on_its_way' | 'failed';
 };
 
+/** A giveaway's claims: how many may claim it, places left, delivered so far, and the most each may cost (minor units). */
+export type Giveaway = { claims: number; left: number; delivered: number; per_claim: number | null };
+
 export type GiftOptions = { object: 'gift_options'; available: boolean; kinds: GiftKind[]; visibilities: GiftVisibility[]; terms_version: string; default_expiry_days: number; max_expiry_days: number };
-export type GiftPreview = { object: 'gift_preview'; amount: number; currency: string; face_value: number; face_currency: string; expires_at: string; terms_version: string };
+export type GiftPreview = { object: 'gift_preview'; amount: number; currency: string; face_value: number; face_currency: string; expires_at: string; terms_version: string; claims?: number; per_claim?: number };
+
+/** How many people a giveaway is for, read from what was typed: a whole number from 1 (one person) up, else null. */
+export function claimsOf(typed: string) {
+  const text = typed.trim();
+  if (!text) return 1;
+  if (!/^\d{1,5}$/.test(text)) return null;
+  const claims = Number(text);
+  return claims >= 1 ? claims : null;
+}
 export type GiftFundsPreview = { object: 'gift_funds_preview'; amount: number; currency: string };
 
 /** A gift link's token: `bcg_` and 22 URL-safe characters. Anything else is never sent to the API. */
@@ -112,8 +129,10 @@ export function giftMessageProblem(message: string) {
  * What the claim screen asks: a number (airtime and data), an email (gift cards), or to sign in first (a private gift
  * when signed out). Nothing for a gift that has moved on.
  */
-export function claimStep(view: Pick<GiftClaimView, 'kind' | 'visibility' | 'status' | 'needs_funds'>, signedIn: boolean): 'phone' | 'email' | 'sign_in' | 'waiting' | null {
+export function claimStep(view: Pick<GiftClaimView, 'kind' | 'visibility' | 'status' | 'needs_funds'> & { giveaway?: Giveaway | null }, signedIn: boolean): 'phone' | 'email' | 'sign_in' | 'waiting' | null {
   if (view.status !== 'open') return null;
+  // A giveaway with every place taken: nothing to claim until one frees up.
+  if (view.giveaway && view.giveaway.left === 0) return null;
   if (view.needs_funds) return 'waiting';
   if (view.visibility === 'private' && !signedIn) return 'sign_in';
   return view.kind === 'gift_card' ? 'email' : 'phone';

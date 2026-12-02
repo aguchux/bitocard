@@ -47,6 +47,10 @@ class SignUpDto {
   /** bitocard.com: the code of the customer who invited them (from their link). A code that names nobody is ignored. */
   @IsOptional() @IsString() @Length(1, 32)
   referral_code?: string;
+
+  /** bitocard.com: the gift link's token they signed up through; its sender counts as who invited them (without a referral code). */
+  @IsOptional() @IsString() @Matches(/^bcg_[A-Za-z0-9_-]{22}$/, { message: 'gift_token must be a gift link token' })
+  gift_token?: string;
 }
 
 class SignInDto {

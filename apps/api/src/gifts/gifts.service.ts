@@ -13,7 +13,7 @@ import { ApiError } from '../common/errors/api-error.js';
 import { APP_CONFIG, type AppConfig } from '../config/config.js';
 import type { CustomerWithStore } from '../customers/customers.service.js';
 import { PrismaService } from '../database/prisma.service.js';
-import type { Gift, GiftSetting, LedgerMode, Prisma, Product, Store } from '../generated/prisma/client.js';
+import { type Gift, type GiftSetting, type LedgerMode, Prisma, type Product, type Store } from '../generated/prisma/client.js';
 import { IdentityService } from '../identity/identity.service.js';
 import { IntegrationsService } from '../integrations/integrations.service.js';
 import { LedgerService } from '../ledger/ledger.service.js';
@@ -40,6 +40,8 @@ const day = 24 * hour;
 const claimsPerGiftHour = 10;
 export const giftTokenPattern = /^bcg_[A-Za-z0-9_-]{22}$/;
 const openStatuses = ['open', 'claiming'];
+/** A giveaway: a gift more than one person may claim. */
+export const isGiveaway = (gift: Pick<Gift, 'claimLimit'>) => gift.claimLimit > 1;
 
 /** A market's limits, where admins have set none. */
 export const defaultGiftSettings = {
@@ -53,6 +55,8 @@ export const defaultGiftSettings = {
   claimsPerAddressDay: 20,
   /** Gift cards are sold by rate, which moves: this much is locked on top of the price now. */
   priceCushionBps: 500,
+  /** Giveaways: the most claims one may allow. */
+  maxGiveawayClaims: 100,
 };
 type Settings = typeof defaultGiftSettings;
 
@@ -76,6 +80,8 @@ export type CreateGiftInput = {
   preview?: boolean;
   expected_amount?: number;
   terms_version?: string;
+  /** A giveaway: how many people may claim it (2 or more; each number, email and account once). */
+  claims?: number;
 };
 
 const invalid = (message: string, param: string, code = 'parameter_invalid') => new ApiError(HttpStatus.BAD_REQUEST, 'invalid_request_error', code, message, param);
@@ -204,6 +210,8 @@ export class GiftsService implements OnModuleInit {
     const category = giftCategories[input.kind];
     if (!category) throw invalid('Send airtime, data or a gift card.', 'kind');
     if (input.recipient_email && input.visibility !== 'private') throw invalid('Only a private gift can be for one email address.', 'recipient_email');
+    const claims = input.claims ?? 1;
+    if (claims > 1 && input.recipient_email) throw invalid('A giveaway is for many people: it cannot be for one email address.', 'recipient_email');
     const store = customer.store;
     const mode = this.stores.mode(store);
     const home = await this.stores.sellerFor(customer);
@@ -234,8 +242,11 @@ export class GiftsService implements OnModuleInit {
     const days = input.expires_in_days ?? limits.defaultExpiryDays;
     if (days < 1 || days > limits.maxExpiryDays) throw invalid(`A gift can last from 1 to ${limits.maxExpiryDays} days.`, 'expires_in_days');
 
-    const lock = await this.lockFor(seller.id, mode, store, product, country, amount, input.kind === 'gift_card' ? BigInt(limits.priceCushionBps) : null);
-    if (limits.maxGiftMinor !== null && lock.amount > limits.maxGiftMinor) throw invalid(`A gift can be at most ${formatMoney(limits.maxGiftMinor, lock.currency)}.`, 'amount', 'gift_too_large');
+    if (claims > limits.maxGiveawayClaims) throw invalid(`A giveaway can have at most ${limits.maxGiveawayClaims} claims.`, 'claims');
+    const unit = await this.lockFor(seller.id, mode, store, product, country, amount, input.kind === 'gift_card' ? BigInt(limits.priceCushionBps) : null);
+    if (limits.maxGiftMinor !== null && unit.amount > limits.maxGiftMinor) throw invalid(`A gift can be at most ${formatMoney(limits.maxGiftMinor, unit.currency)}.`, 'amount', 'gift_too_large');
+    // A giveaway locks the most each claim may cost, once for every claim.
+    const lock = { ...unit, amount: unit.amount * BigInt(claims) };
     const expiresAt = new Date(Date.now() + days * day);
     if (input.preview) {
       return {
@@ -244,6 +255,8 @@ export class GiftsService implements OnModuleInit {
         currency: lock.currency,
         face_value: amount,
         face_currency: lock.faceCurrency,
+        claims,
+        per_claim: minor(unit.amount),
         expires_at: expiresAt.toISOString(),
         terms_version: giftTermsVersion,
       };
@@ -274,7 +287,7 @@ export class GiftsService implements OnModuleInit {
       type: 'gift_lock',
       reference: `gift:${id}:lock`,
       resellerId: seller.id,
-      description: `Gift of ${formatMoney(BigInt(amount), lock.faceCurrency)} ${product?.name ?? 'airtime'}`,
+      description: claims > 1 ? `Giveaway of ${formatMoney(BigInt(amount), lock.faceCurrency)} ${product?.name ?? 'airtime'} for ${claims} people` : `Gift of ${formatMoney(BigInt(amount), lock.faceCurrency)} ${product?.name ?? 'airtime'}`,
       metadata: { gift_id: id },
       lines: [
         { account: { kind: 'customer_wallet', currency: lock.currency, customerId: customer.id }, debit: lock.amount },
@@ -299,6 +312,8 @@ export class GiftsService implements OnModuleInit {
             faceValueMinor: BigInt(amount),
             faceCurrency: lock.faceCurrency,
             lockedMinor: lock.amount,
+            claimLimit: claims,
+            unitLockMinor: claims > 1 ? unit.amount : null,
             currency: lock.currency,
             message: input.message?.trim() || null,
             senderName: senderNameOf(customer.name),
@@ -404,7 +419,7 @@ export class GiftsService implements OnModuleInit {
 
   async cancel(customer: CustomerWithStore, id: string) {
     const gift = await this.own(customer, id);
-    if (!(await this.end(gift, 'cancelled'))) throw conflict('gift_not_open', gift.status === 'claiming' ? 'This gift is being claimed right now.' : 'This gift has already ended.');
+    if (!(await this.end(gift, 'cancelled'))) throw this.notEnded(gift);
     return this.get(customer, id);
   }
 
@@ -416,7 +431,7 @@ export class GiftsService implements OnModuleInit {
   async addFunds(customer: CustomerWithStore, id: string, input: { preview?: boolean; expected_amount?: number }) {
     const gift = await this.own(customer, id);
     if (gift.status !== 'open' || gift.expiresAt <= new Date()) throw conflict('gift_not_open', 'This gift has already ended.');
-    if (gift.needsMinor === null) throw conflict('gift_funded', 'This gift needs nothing more.');
+    if (gift.needsMinor === null || isGiveaway(gift)) throw conflict('gift_funded', 'This gift needs nothing more.');
     const store = await this.prisma.store.findUniqueOrThrow({ where: { id: gift.storeId }, include: { reseller: true } });
     const product = gift.productId ? await this.prisma.product.findUnique({ where: { id: gift.productId } }) : null;
     const limits = await this.limits(await this.marketOf(gift));
@@ -460,6 +475,12 @@ export class GiftsService implements OnModuleInit {
     return this.get(customer, id);
   }
 
+  /** Why a gift could not be ended now. */
+  private notEnded(gift: Gift) {
+    if (isGiveaway(gift) && gift.status === 'open' && gift.claimsUsed > gift.claimsDelivered) return conflict('gift_claims_in_progress', 'Some claims are being delivered right now. Try again in a few minutes.');
+    return conflict('gift_not_open', gift.status === 'claiming' ? 'This gift is being claimed right now.' : 'This gift has already ended.');
+  }
+
   /**
    * Ends an open gift (cancelled, expired, failed): claimed on its status, so only one run ends it, and its whole lock
    * goes back to the sender's wallet in the same transaction.
@@ -467,10 +488,13 @@ export class GiftsService implements OnModuleInit {
   private async end(gift: Gift, status: 'cancelled' | 'expired' | 'failed', fromStatus: string = 'open', reason?: string) {
     const description = status === 'cancelled' ? 'Gift cancelled' : status === 'expired' ? 'Gift not claimed in time' : 'Gift could not be delivered';
     // A store customer's gift unlocks its money in the same transaction; a reseller's own releases its hold just after.
-    const entry = gift.source === 'store' ? await this.unlockEntry(gift, gift.lockedMinor, description) : null;
+    const entry = gift.source === 'store' && gift.lockedMinor > 0n ? await this.unlockEntry(gift, gift.lockedMinor, description) : null;
     const context = await this.eventContext(gift);
     const ended = await this.prisma.$transaction(async tx => {
-      const claimed = await tx.gift.updateMany({ where: { id: gift.id, status: fromStatus }, data: { status, endedAt: new Date(), ...(reason ? { failureReason: reason } : {}) } });
+      // A giveaway ends only with no claim on its way (one failing would put its price back in the lock), and unlocks what
+      // the lock holds now (claimed on it, so a claim delivered meanwhile is never unlocked twice).
+      const giveaway = isGiveaway(gift) ? { claimsUsed: gift.claimsDelivered, claimsDelivered: gift.claimsDelivered, lockedMinor: gift.lockedMinor } : {};
+      const claimed = await tx.gift.updateMany({ where: { id: gift.id, status: fromStatus, ...giveaway }, data: { status, endedAt: new Date(), ...(reason ? { failureReason: reason } : {}) } });
       if (claimed.count !== 1) return false;
       if (entry) await this.ledger.write(tx, entry);
       await this.recordEvent(tx, gift.id, `gift.${status}`, context);
@@ -533,6 +557,10 @@ export class GiftsService implements OnModuleInit {
     const store = await this.prisma.store.findUniqueOrThrow({ where: { id: gift.storeId } });
     const mine = Boolean(customer && gift.source === 'store' && (customer.id === gift.claimerId || customer.id === gift.senderId));
     const product = gift.productId ? await this.prisma.product.findUnique({ where: { id: gift.productId }, select: { name: true, brand: true } }) : null;
+    const yours =
+      isGiveaway(gift) && customer && gift.source === 'store'
+        ? await this.prisma.giftClaim.findFirst({ where: { giftId: gift.id, customerId: customer.id, outcome: { in: ['held', 'delivered'] } }, select: { outcome: true } })
+        : null;
     return {
       object: 'gift_claim_view' as const,
       kind: gift.kind,
@@ -551,7 +579,9 @@ export class GiftsService implements OnModuleInit {
       expires_at: gift.expiresAt.toISOString(),
       claimed_at: gift.claimedAt?.toISOString() ?? null,
       /** Only to the person who claimed it (or sent it): the number it went to. */
-      claimed_by_you: Boolean(customer && customer.id === gift.claimerId),
+      claimed_by_you: Boolean(customer && customer.id === gift.claimerId) || Boolean(yours),
+      /** A giveaway: how many may claim it, how many places are left and how many were delivered. Null for one person's gift. */
+      giveaway: this.giveawayOf(gift),
       phone: mine && gift.claimerPhone ? this.encryption().decrypt(gift.claimerPhone) : null,
       /** Gift cards: where the code was emailed, to the one who claimed it (masked to the sender). */
       email: gift.claimerEmail && customer ? (customer.id === gift.claimerId ? this.encryption().decrypt(gift.claimerEmail) : customer.id === gift.senderId ? maskEmail(this.encryption().decrypt(gift.claimerEmail)) : null) : null,
@@ -559,6 +589,16 @@ export class GiftsService implements OnModuleInit {
       needs_funds: gift.status === 'open' && gift.needsMinor !== null,
       // A generic sentence (never who or why in detail): an anonymous claimer of a public gift needs it too.
       failure_reason: gift.status === 'open' ? gift.failureReason : null,
+    };
+  }
+
+  private giveawayOf(gift: Gift) {
+    if (!isGiveaway(gift)) return null;
+    return {
+      claims: gift.claimLimit,
+      left: gift.status === 'open' ? Math.max(0, gift.claimLimit - gift.claimsUsed) : 0,
+      delivered: gift.claimsDelivered,
+      per_claim: gift.unitLockMinor === null ? null : minor(gift.unitLockMinor),
     };
   }
 
@@ -597,8 +637,13 @@ export class GiftsService implements OnModuleInit {
     if (addressHash && (await this.prisma.giftClaim.count({ where: { addressHash, createdAt: { gte: since(day) } } })) >= limits.claimsPerAddressDay) {
       throw tooMany('Too many gift claims from here today. Try again tomorrow.');
     }
+    if (gift.status === 'claimed' && isGiveaway(gift)) throw await refuse(conflict('gift_all_claimed', 'Everyone this giveaway was for has claimed it.'));
     if (gift.status === 'claimed' || gift.status === 'claiming') throw await refuse(conflict('gift_already_claimed', 'This gift has already been claimed.'));
     if (gift.status !== 'open' || gift.expiresAt <= new Date()) throw await refuse(conflict('gift_ended', 'This gift has ended.'));
+    if (isGiveaway(gift)) {
+      if (customer && customer.id === gift.senderId) throw await refuse(new ApiError(HttpStatus.FORBIDDEN, 'permission_error', 'own_gift', 'You cannot claim your own giveaway. Share its link instead.'));
+      if (gift.claimsUsed >= gift.claimLimit) throw await refuse(conflict('gift_all_claimed', 'Everyone this giveaway was for has claimed it.'));
+    }
     if (gift.needsMinor !== null) throw await refuse(conflict('gift_needs_funds', 'This gift is being updated by its sender. Try again later.'));
 
     // Gift cards go to an email address (a private gift's: the account's, unless another is given); airtime and data to a number.
@@ -615,7 +660,7 @@ export class GiftsService implements OnModuleInit {
     const field = byEmail ? 'email' : 'phone';
     // Kept in the same column: per number, or per address for gift cards.
     const phoneHash = byEmail ? this.hash('email', email!) : this.hash('phone', phone!);
-    const recent = await this.prisma.giftClaim.count({ where: { phoneHash, outcome: 'claimed', createdAt: { gte: new Date(Date.now() - day) } } });
+    const recent = await this.prisma.giftClaim.count({ where: { phoneHash, outcome: { in: ['claimed', 'held', 'delivered'] }, createdAt: { gte: new Date(Date.now() - day) } } });
     if (recent >= limits.claimsPerPhoneDay) throw await refuse(tooMany(`This ${byEmail ? 'email address' : 'number'} has claimed as many gifts as it can today. Try again tomorrow.`, field), phoneHash);
 
     const detected = byEmail ? null : await this.detection.detect(phone!, gift.country);
@@ -634,6 +679,11 @@ export class GiftsService implements OnModuleInit {
     }
     if (!product || !(await this.giftOnSale(gift, store, product))) {
       throw await refuse(new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'gift_unavailable', byEmail ? 'This gift card cannot be claimed right now.' : 'This gift cannot be claimed on this network right now.', byEmail ? undefined : 'network'), phoneHash);
+    }
+
+    if (isGiveaway(gift)) {
+      const yours = await this.claimGiveaway(gift, store, customer, product, byEmail ? { email: email! } : { phone: phone! }, { phoneHash, addressHash, field }, refuse);
+      return { ...(await this.view(token, customer)), phone, email, your_claim: yours };
     }
 
     const sealed = { claimerPhone: phone ? this.encryption().encrypt(phone) : null, claimerEmail: email ? this.encryption().encrypt(email) : null };
@@ -693,6 +743,119 @@ export class GiftsService implements OnModuleInit {
   }
 
   /**
+   * One claim of a giveaway: the claimer's row is written first (`held`: a partial unique index lets each number, email
+   * and account hold one per giveaway), then a place is taken in one conditional update, then the claim is an ordinary
+   * checkout paid from the sender's lock, at most what was locked for each. Anything refused gives the place back.
+   * Returns where the claim stands: `delivered`, `on_its_way` or `failed`.
+   */
+  private async claimGiveaway(
+    gift: Gift,
+    store: Store & { reseller: { house: boolean } },
+    customer: CustomerWithStore | null,
+    product: Product,
+    recipient: { phone: string } | { email: string },
+    hashes: { phoneHash: string; addressHash: string | null; field: string },
+    refuse: (error: ApiError, phoneHash?: string | null) => Promise<ApiError>,
+  ): Promise<'delivered' | 'on_its_way' | 'failed'> {
+    const checkoutId = randomUUID();
+    let claimId: string;
+    try {
+      const row = await this.prisma.giftClaim.create({ data: { giftId: gift.id, customerId: customer?.id ?? null, phoneHash: hashes.phoneHash, addressHash: hashes.addressHash, outcome: 'held', checkoutId } });
+      claimId = row.id;
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        const what = hashes.field === 'email' ? 'email address' : 'number';
+        throw await refuse(conflict('giveaway_already_claimed', `This ${customer ? `account or ${what}` : what} has already claimed from this giveaway.`, hashes.field), hashes.phoneHash);
+      }
+      throw error;
+    }
+    const release = async (code: string) => {
+      await this.prisma.$transaction(async tx => {
+        const freed = await tx.giftClaim.updateMany({ where: { id: claimId, outcome: 'held' }, data: { outcome: 'refused', code } });
+        if (freed.count === 1) await tx.$executeRaw`UPDATE gifts SET claims_used = claims_used - 1, updated_at = now() WHERE id = ${gift.id}::uuid AND claims_used > claims_delivered`;
+      });
+    };
+    const taken = await this.prisma.$executeRaw`UPDATE gifts SET claims_used = claims_used + 1, updated_at = now() WHERE id = ${gift.id}::uuid AND status = 'open' AND expires_at > now() AND claims_used < claim_limit`;
+    if (taken !== 1) {
+      await this.prisma.giftClaim.updateMany({ where: { id: claimId, outcome: 'held' }, data: { outcome: 'refused', code: 'gift_all_claimed' } });
+      throw conflict('gift_all_claimed', 'Everyone this giveaway was for has claimed it.');
+    }
+    try {
+      await this.checkout.claimGift({
+        giftId: gift.id,
+        store,
+        senderId: gift.senderId!,
+        sellerId: gift.resellerId,
+        mode: gift.mode,
+        productId: product.id,
+        faceValue: gift.faceValueMinor,
+        recipient,
+        lockedMinor: gift.unitLockMinor!,
+        currency: gift.currency,
+        productName: product.name,
+        checkoutId,
+      });
+    } catch (thrown) {
+      // Paid but the order was not placed (an unexpected error): the checkout job places it and the claim settles then.
+      if (await this.prisma.checkout.findUnique({ where: { id: checkoutId }, select: { id: true } })) throw thrown;
+      const error =
+        thrown instanceof ApiError && ['product_unavailable', 'category_unavailable', 'conversion_unavailable', 'insufficient_stock', 'gift_price_changed'].includes(thrown.code)
+          ? new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'gift_unavailable', 'This giveaway cannot be claimed right now. Try again later.', hashes.field)
+          : thrown;
+      await release(error instanceof ApiError ? error.code : 'error');
+      throw error;
+    }
+    const settled = await this.prisma.checkout.findUniqueOrThrow({ where: { id: checkoutId } });
+    return settled.status === 'completed' ? 'delivered' : settled.status === 'refunded' || settled.status === 'refund_pending' ? 'failed' : 'on_its_way';
+  }
+
+  /**
+   * A giveaway's claim settled. Delivered: counted, its price leaves what the gift holds, and once every place is
+   * delivered the gift is claimed and the rest of the lock goes back to the sender. Failed: its price is already back in
+   * the lock, and its place (and the claimer's number) is free again.
+   */
+  private async settledGiveaway(gift: Gift, checkoutId: string, amount: bigint, outcome: 'completed' | 'failed') {
+    if (outcome === 'failed') {
+      await this.prisma.$transaction(async tx => {
+        const freed = await tx.giftClaim.updateMany({ where: { giftId: gift.id, checkoutId, outcome: 'held' }, data: { outcome: 'failed' } });
+        if (freed.count === 1) await tx.$executeRaw`UPDATE gifts SET claims_used = claims_used - 1, claim_failures = claim_failures + 1, updated_at = now() WHERE id = ${gift.id}::uuid AND claims_used > claims_delivered`;
+      });
+      return;
+    }
+    const counted = await this.prisma.$transaction(async tx => {
+      const done = await tx.giftClaim.updateMany({ where: { giftId: gift.id, checkoutId, outcome: 'held' }, data: { outcome: 'delivered' } });
+      if (done.count !== 1) return false;
+      await tx.$executeRaw`UPDATE gifts SET claims_delivered = claims_delivered + 1, locked_minor = locked_minor - ${amount}, updated_at = now() WHERE id = ${gift.id}::uuid`;
+      return true;
+    });
+    if (counted) await this.finishGiveaway(gift.id);
+  }
+
+  /** Every place of a giveaway delivered: it is claimed, and what its lock still holds goes back to the sender (once). */
+  private async finishGiveaway(giftId: string) {
+    const gift = await this.prisma.gift.findUnique({ where: { id: giftId } });
+    if (!gift || gift.status !== 'open' || gift.claimsDelivered < gift.claimLimit) return;
+    const entry = gift.lockedMinor > 0n ? await this.unlockEntry(gift, gift.lockedMinor, 'Giveaway claimed by everyone: the rest back to your wallet') : null;
+    const context = await this.eventContext(gift);
+    const done = await this.prisma.$transaction(async tx => {
+      const claimed = await tx.gift.updateMany({ where: { id: giftId, status: 'open', claimsDelivered: gift.claimLimit, lockedMinor: gift.lockedMinor }, data: { status: 'claimed', claimedAt: new Date(), endedAt: new Date(), failureReason: null } });
+      if (claimed.count !== 1) return false;
+      if (entry) await this.ledger.write(tx, entry);
+      await this.recordEvent(tx, giftId, 'gift.claimed', context);
+      return true;
+    });
+    if (!done) return;
+    this.events.committed();
+    await this.inbox.customer({ customerId: gift.senderId!, storeId: gift.storeId }, 'customer.gift.claimed', {
+      subject: `${giftId}:claimed`,
+      title: 'Your giveaway was claimed by everyone',
+      body: `All ${gift.claimLimit} claims of your ${await this.describe(gift)} giveaway were delivered.`,
+      link: `/account/gifts/${giftId}`,
+      mode: gift.mode,
+    });
+  }
+
+  /**
    * The price is now more than the gift locked: how much more (with the cushion) is kept on the gift, which waits for
    * its sender to add it or cancel, and they are told (once a day).
    */
@@ -733,6 +896,7 @@ export class GiftsService implements OnModuleInit {
     const gift = await this.prisma.gift.findUnique({ where: { id: giftId } });
     const checkout = await this.prisma.checkout.findUnique({ where: { id: checkoutId } });
     if (!gift || !checkout) return;
+    if (isGiveaway(gift)) return this.settledGiveaway(gift, checkoutId, checkout.amountMinor, outcome);
     const recipient = { customerId: gift.senderId!, storeId: gift.storeId };
     const phone = gift.claimerPhone ? this.encryption().decrypt(gift.claimerPhone) : null;
     // A gift card's claimer is shown to its sender masked (the plan: their number in full, an email masked).
@@ -1033,8 +1197,10 @@ export class GiftsService implements OnModuleInit {
         if (!gift.senderId) continue;
         await this.inbox.customer({ customerId: gift.senderId, storeId: gift.storeId }, 'customer.gift.expired', {
           subject: `${gift.id}:expired`,
-          title: 'Your gift was not claimed',
-          body: `Nobody claimed your ${await this.describe(gift)} gift in time, so ${formatMoney(gift.lockedMinor, gift.currency)} is back in your wallet.`,
+          title: isGiveaway(gift) ? 'Your giveaway has ended' : 'Your gift was not claimed',
+          body: isGiveaway(gift)
+            ? `Your ${await this.describe(gift)} giveaway ended with ${gift.claimsDelivered} of ${gift.claimLimit} claims delivered${gift.lockedMinor > 0n ? `, so ${formatMoney(gift.lockedMinor, gift.currency)} is back in your wallet` : ''}.`
+            : `Nobody claimed your ${await this.describe(gift)} gift in time, so ${formatMoney(gift.lockedMinor, gift.currency)} is back in your wallet.`,
           link: `/account/gifts/${gift.id}`,
           mode: gift.mode,
         });
@@ -1072,7 +1238,7 @@ export class GiftsService implements OnModuleInit {
   async adminCancel(adminId: string, id: string, reason: string) {
     const gift = await this.prisma.gift.findUnique({ where: { id } });
     if (!gift) throw notFound();
-    if (!(await this.end(gift, 'cancelled', 'open', reason))) throw conflict('gift_not_open', gift.status === 'claiming' ? 'This gift is being claimed right now.' : 'This gift has already ended.');
+    if (!(await this.end(gift, 'cancelled', 'open', reason))) throw this.notEnded(gift);
     await this.audit.record({ actorId: adminId, action: 'gift.cancelled', targetType: 'gift', targetId: id, before: { status: gift.status }, after: { status: 'cancelled', reason } });
     if (!gift.senderId) return this.adminGet(id);
     await this.inbox.customer({ customerId: gift.senderId, storeId: gift.storeId }, 'customer.gift.expired', {
@@ -1091,7 +1257,7 @@ export class GiftsService implements OnModuleInit {
     return presentSettings(code, await this.limits(code));
   }
 
-  async updateSettings(adminId: string, country: string, input: Partial<{ max_open_per_sender: number; max_gift: number | null; max_locked: number | null; max_per_day: number; default_expiry_days: number; max_expiry_days: number; claims_per_phone_day: number; claims_per_address_day: number; price_cushion_bps: number }>) {
+  async updateSettings(adminId: string, country: string, input: Partial<{ max_open_per_sender: number; max_gift: number | null; max_locked: number | null; max_per_day: number; default_expiry_days: number; max_expiry_days: number; claims_per_phone_day: number; claims_per_address_day: number; price_cushion_bps: number; max_giveaway_claims: number }>) {
     const code = country.toUpperCase();
     if (!(await this.prisma.country.findUnique({ where: { code } }))) throw notFound();
     const before = await this.limits(code);
@@ -1105,6 +1271,7 @@ export class GiftsService implements OnModuleInit {
       claimsPerPhoneDay: input.claims_per_phone_day ?? before.claimsPerPhoneDay,
       claimsPerAddressDay: input.claims_per_address_day ?? before.claimsPerAddressDay,
       priceCushionBps: input.price_cushion_bps ?? before.priceCushionBps,
+      maxGiveawayClaims: input.max_giveaway_claims ?? before.maxGiveawayClaims,
     };
     if (next.defaultExpiryDays > next.maxExpiryDays) throw invalid('The default expiry cannot be longer than the longest.', 'default_expiry_days');
     await this.prisma.giftSetting.upsert({ where: { country: code }, create: { country: code, ...next }, update: next });
@@ -1134,6 +1301,8 @@ export class GiftsService implements OnModuleInit {
       currency: gift.currency,
       /** The price went past what is locked: add this much (`POST …/add-funds`) or cancel. */
       needs: gift.status === 'open' && gift.needsMinor !== null ? minor(gift.needsMinor) : null,
+      /** A giveaway: its claims (each claimer's number is not shown: it is many people's). Null for one person's gift. */
+      giveaway: this.giveawayOf(gift),
       message: gift.message,
       sender_name: gift.senderName,
       recipient_email: gift.recipientEmail,
@@ -1179,6 +1348,7 @@ export class GiftsService implements OnModuleInit {
       face_currency: gift.faceCurrency,
       locked: minor(gift.lockedMinor),
       currency: gift.currency,
+      giveaway: this.giveawayOf(gift),
       message: gift.message,
       expires_at: gift.expiresAt.toISOString(),
       claimed_at: gift.claimedAt?.toISOString() ?? null,
@@ -1225,6 +1395,7 @@ export class GiftsService implements OnModuleInit {
       locked: minor(gift.lockedMinor),
       currency: gift.currency,
       checkout_id: gift.checkoutId,
+      giveaway: this.giveawayOf(gift),
       claim_failures: gift.claimFailures,
       failure_reason: gift.failureReason,
       expires_at: gift.expiresAt.toISOString(),
@@ -1261,6 +1432,7 @@ const settingsOf = (row: GiftSetting): Settings => ({
   claimsPerPhoneDay: row.claimsPerPhoneDay,
   claimsPerAddressDay: row.claimsPerAddressDay,
   priceCushionBps: row.priceCushionBps,
+  maxGiveawayClaims: row.maxGiveawayClaims,
 });
 
 const presentSettings = (country: string, settings: Settings) => ({
@@ -1275,5 +1447,6 @@ const presentSettings = (country: string, settings: Settings) => ({
   claims_per_phone_day: settings.claimsPerPhoneDay,
   claims_per_address_day: settings.claimsPerAddressDay,
   price_cushion_bps: settings.priceCushionBps,
+  max_giveaway_claims: settings.maxGiveawayClaims,
 });
 

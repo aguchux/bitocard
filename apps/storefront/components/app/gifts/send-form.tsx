@@ -53,6 +53,7 @@ export function SendGiftForm({
   const [network, setNetwork] = useState(plans.find(plan => plan.product_id === product)?.brand ?? planNetworks[0]?.[0] ?? "");
   const [amount, setAmount] = useState(kind === "gift_card" && card?.values?.length ? String(card.values[0]! / 100) : "");
   const [visibility, setVisibility] = useState<"public" | "private">("public");
+  const [claims, setClaims] = useState(1);
   const [edited, setEdited] = useState(0);
   // A preview is for what was asked: any change asks for the price again.
   const preview = state.estimate && edited === 0 ? state.estimate : null;
@@ -177,7 +178,19 @@ export function SendGiftForm({
           </button>
         </div>
       </fieldset>
-      {visibility === "private" ? <TextField label="Only for this email (optional)" name="recipient_email" type="email" state={state} onChange={changed} /> : null}
+      <TextField
+        label="How many people can claim it"
+        name="claims"
+        type="number"
+        inputMode="numeric"
+        min={1}
+        max={10000}
+        defaultValue="1"
+        state={state}
+        onChange={event => { setClaims(Math.max(1, Math.floor(Number(event.target.value) || 1))); changed(); }}
+        hint="1 for one person. More makes it a giveaway: one link, and each number or account claims once."
+      />
+      {visibility === "private" && claims === 1 ? <TextField label="Only for this email (optional)" name="recipient_email" type="email" state={state} onChange={changed} /> : null}
       <TextField label="Message (optional)" name="message" state={state} maxLength={140} onChange={changed} hint="Up to 140 characters. No links or phone numbers." />
       <label className="grid gap-1 text-sm font-semibold">
         Unclaimed gifts end after
@@ -193,7 +206,15 @@ export function SendGiftForm({
       {preview ? (
         <div className="grid gap-3 rounded-2xl bg-slate-50 p-4">
           <p className="text-sm text-slate-600">
-            We set aside <strong className="text-navy-900">{money(preview.amount, preview.currency)}</strong> from your wallet now{kind === "gift_card" ? ", the most it can cost" : ""}. Once it is claimed you pay only its price, and anything left comes back. Unclaimed, all of it comes back when it ends.
+            {preview.claims && preview.claims > 1 && preview.per_claim ? (
+              <>
+                We set aside <strong className="text-navy-900">{money(preview.amount, preview.currency)}</strong> from your wallet now: up to {money(preview.per_claim, preview.currency)} for each of {preview.claims} people. Each claim pays only its price. Whatever is not claimed comes back when it ends.
+              </>
+            ) : (
+              <>
+                We set aside <strong className="text-navy-900">{money(preview.amount, preview.currency)}</strong> from your wallet now{kind === "gift_card" ? ", the most it can cost" : ""}. Once it is claimed you pay only its price, and anything left comes back. Unclaimed, all of it comes back when it ends.
+              </>
+            )}
           </p>
           {balance !== null && balance < preview.amount ? (
             <p className="text-sm text-amber-800">
@@ -209,7 +230,7 @@ export function SendGiftForm({
         </div>
       ) : null}
       <FormMessage state={edited ? {} : state} />
-      <Submit pending={pending}>{preview ? `Send gift for ${money(preview.amount, preview.currency)}` : `See the price of ${what}`}</Submit>
+      <Submit pending={pending}>{preview ? `Send ${claims > 1 ? "giveaway" : "gift"} for ${money(preview.amount, preview.currency)}` : `See the price of ${what}`}</Submit>
     </form>
   );
 }

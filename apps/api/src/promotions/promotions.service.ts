@@ -86,7 +86,7 @@ export class PromotionsService implements OnModuleInit {
   ) {}
 
   onModuleInit() {
-    this.customers.onSignup({ referrer: code => this.referrerFor(code), emailConfirmed: id => this.emailConfirmed(id) });
+    this.customers.onSignup({ referrer: async (code, giftToken) => (await this.referrerFor(code)) ?? (code ? null : await this.giftSender(giftToken)), emailConfirmed: id => this.emailConfirmed(id) });
     const funded = (event: WalletFunded) => this.topUpBonus(event).catch(error => this.logger.error({ err: error, sourceId: event.sourceId }, 'Could not pay a top-up bonus'));
     this.payments.onWalletFunded(funded);
     this.bankDeposits.onWalletFunded(funded);
@@ -331,6 +331,18 @@ export class PromotionsService implements OnModuleInit {
     if (!code || !referralCodePattern.test(code)) return null;
     const inviter = await this.prisma.customer.findUnique({ where: { referralCode: code.toUpperCase() }, select: { id: true, storeId: true, status: true, deletedAt: true } });
     return inviter && inviter.storeId === houseStoreId && inviter.status === 'active' && !inviter.deletedAt ? inviter.id : null;
+  }
+
+  /**
+   * Someone who signs up through a gift's link (docs/BITOCARD_GIFTS_PLAN.md, phase 5) counts as its sender's referral:
+   * a bitocard.com customer's gift, its sender still active. The referral bonus then follows its own rules.
+   */
+  async giftSender(token: string | undefined | null) {
+    if (!token || !/^bcg_[A-Za-z0-9_-]{22}$/.test(token)) return null;
+    const gift = await this.prisma.gift.findUnique({ where: { tokenHash: createHash('sha256').update(token).digest('hex') }, select: { senderId: true, storeId: true, source: true } });
+    if (!gift || gift.source !== 'store' || gift.storeId !== houseStoreId || !gift.senderId) return null;
+    const sender = await this.prisma.customer.findUnique({ where: { id: gift.senderId }, select: { status: true, deletedAt: true } });
+    return sender && sender.status === 'active' && !sender.deletedAt ? gift.senderId : null;
   }
 
   /** The customer's code, made the first time it is asked for (retried on the rare clash). */

@@ -36,6 +36,7 @@ const view = {
   email: null,
   needs_funds: false,
   failure_reason: null,
+  giveaway: null,
 };
 const gift = {
   object: 'gift',
@@ -99,6 +100,25 @@ test('a private gift asks a signed-out visitor to sign in, and comes back to the
   await renderScreen(<ClaimGift />);
   await fireEvent.press(await screen.findByRole('button', { name: 'Sign in to claim' }));
   expect(router.push).toHaveBeenCalledWith({ pathname: '/signin', params: { next: `/g/${token}` } });
+  expect(screen.queryByRole('button', { name: 'Claim' })).toBeNull();
+  // Signing up from here counts its sender as who invited them.
+  await fireEvent.press(screen.getByRole('button', { name: 'Create an account' }));
+  expect(router.push).toHaveBeenCalledWith({ pathname: '/signup', params: { gift: token } });
+});
+
+test('a giveaway: places left, then this claim delivered while the giveaway stays open', async () => {
+  (useLocalSearchParams as jest.Mock).mockReturnValue({ token });
+  const giveaway = { ...view, giveaway: { claims: 100, left: 12, delivered: 88, per_claim: 200000 } };
+  answers({
+    [`GET /v1/store/gifts/claim/${token}`]: giveaway,
+    [`POST /v1/store/gifts/claim/${token}`]: { ...giveaway, giveaway: { ...giveaway.giveaway, left: 11, delivered: 89 }, your_claim: 'delivered', phone: '+2348031234567' },
+  });
+  await renderScreen(<ClaimGift />);
+  expect(await screen.findByText('A giveaway from Chidi O.')).toBeTruthy();
+  expect(screen.getByText('12 of 100 (one each)')).toBeTruthy();
+  await fireEvent.changeText(screen.getByLabelText('Your mobile number (NG)'), '0803 123 4567');
+  await fireEvent.press(screen.getByRole('button', { name: 'Claim' }));
+  expect(await screen.findByText('Done: it was sent to your number.')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Claim' })).toBeNull();
 });
 

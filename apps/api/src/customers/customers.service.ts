@@ -84,7 +84,8 @@ const codeInvalid = () => new ApiError(HttpStatus.BAD_REQUEST, 'invalid_request_
 export type SignupChannel = 'web' | 'app';
 
 export interface SignupHooks {
-  referrer(code: string | undefined): Promise<string | null>;
+  /** Who invited them: the referral code's customer, else (no code) the sender of the gift they signed up through. */
+  referrer(code: string | undefined, giftToken?: string): Promise<string | null>;
   emailConfirmed(customerId: string): Promise<void>;
 }
 
@@ -182,7 +183,7 @@ export class CustomersService {
    */
   async signup(
     store: Store & { reseller: { house: boolean } },
-    input: { email: string; name: string; password: string; country?: string; phone?: string; referral_code?: string },
+    input: { email: string; name: string; password: string; country?: string; phone?: string; referral_code?: string; gift_token?: string },
     channel: SignupChannel = 'web',
   ) {
     const email = input.email.trim().toLowerCase();
@@ -193,7 +194,7 @@ export class CustomersService {
     try {
       // bitocard.com keeps where they signed up and who invited them (promotions); resellers' stores keep neither.
       const house = store.id === houseStoreId;
-      const referredById = house ? await this.signupHooks?.referrer(input.referral_code) : null;
+      const referredById = house ? await this.signupHooks?.referrer(input.referral_code, input.gift_token) : null;
       customer = await this.prisma.customer.create({
         data: { storeId: store.id, email, name: input.name.trim(), country, phone, passwordHash: await this.passwords.hash(input.password), signupChannel: house ? channel : null, referredById: referredById ?? null },
       });

@@ -41,6 +41,8 @@ class CreateGiftDto {
   @IsOptional() preview?: boolean;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) expected_amount?: number;
   @IsOptional() @IsString() @MaxLength(20) terms_version?: string;
+  /** A giveaway: how many people may claim it (2 up to the market's limit; each number, email and account once). */
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(10_000) claims?: number;
 }
 
 class ClaimGiftDto {
@@ -77,6 +79,8 @@ class SettingsDto {
   @IsOptional() @IsInt() @Min(1) @Max(1000) claims_per_address_day?: number;
   /** Gift cards: locked on top of the price now, in basis points (0 to 50%). */
   @IsOptional() @IsInt() @Min(0) @Max(5000) price_cushion_bps?: number;
+  /** Giveaways: the most claims one may allow. */
+  @IsOptional() @IsInt() @Min(2) @Max(10_000) max_giveaway_claims?: number;
 }
 
 class ResellerCreateGiftDto {

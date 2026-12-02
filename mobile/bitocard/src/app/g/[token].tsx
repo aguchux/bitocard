@@ -78,7 +78,9 @@ export default function ClaimGift() {
   }
 
   const gift = view.data;
-  const step = claimStep(gift, Boolean(customer));
+  // A giveaway stays open while yours is sent: this claim's answer (or having claimed it signed in) says how it went.
+  const yours = gift.giveaway ? (claim.data?.your_claim ?? (gift.claimed_by_you ? 'delivered' : null)) : null;
+  const step = yours && yours !== 'failed' ? null : claimStep(gift, Boolean(customer));
   const amount = formatMoney(gift.face_value, gift.face_currency, { cents: false });
   const failure = claim.error instanceof ApiError ? claim.error.message : claim.error ? 'Something went wrong. Try again.' : null;
 
@@ -100,19 +102,24 @@ export default function ClaimGift() {
             {gift.kind === 'data' ? null : <T color="#ffd1e8">{giftTitle(gift)}</T>}
           </View>
         </View>
-        <T color="#ffffff">A gift from {gift.sender_name}</T>
+        <T color="#ffffff">{gift.giveaway ? `A giveaway from ${gift.sender_name}` : `A gift from ${gift.sender_name}`}</T>
         {gift.message ? <T color="#dbe1ff">{gift.message}</T> : null}
       </View>
 
       <Card>
         <Line label="Status" value={giftStatusText[gift.status]} strong />
         {gift.status === 'open' ? <Line label="Claim by" value={new Date(gift.expires_at).toLocaleDateString()} /> : null}
+        {gift.giveaway && gift.status === 'open' ? <Line label="Places left" value={`${gift.giveaway.left} of ${gift.giveaway.claims} (one each)`} strong /> : null}
         {gift.phone ? <Line label="Sent to" value={gift.phone} /> : null}
         {gift.email ? <Line label="Code emailed to" value={gift.email} /> : null}
       </Card>
 
       {gift.status === 'claiming' ? <Notice tone="good">Your gift is on its way. This page updates by itself.</Notice> : null}
-      {gift.status === 'claimed' && gift.claimed_by_you ? <Notice tone="good">{gift.kind === 'gift_card' ? 'Done: the code is in your email.' : 'Done: it was sent to your number.'}</Notice> : null}
+      {gift.giveaway && yours === 'delivered' ? <Notice tone="good">{gift.kind === 'gift_card' ? 'Done: the code is in your email.' : 'Done: it was sent to your number.'}</Notice> : null}
+      {gift.giveaway && yours === 'on_its_way' ? <Notice tone="good">Your gift is on its way. It usually arrives in under a minute.</Notice> : null}
+      {gift.giveaway && yours === 'failed' ? <Notice tone="bad">That could not be sent. Try another number.</Notice> : null}
+      {gift.giveaway && gift.status === 'open' && gift.giveaway.left === 0 && !yours ? <Notice>Every place is taken for now. A place frees up if someone’s claim fails.</Notice> : null}
+      {!gift.giveaway && gift.status === 'claimed' && gift.claimed_by_you ? <Notice tone="good">{gift.kind === 'gift_card' ? 'Done: the code is in your email.' : 'Done: it was sent to your number.'}</Notice> : null}
       {gift.failure_reason && gift.status === 'open' ? <Notice tone="bad">{gift.failure_reason}</Notice> : null}
       {step === 'waiting' ? <Notice>This gift is being updated by its sender. Try again later.</Notice> : null}
 
@@ -120,7 +127,7 @@ export default function ClaimGift() {
         <>
           <Notice>This gift is for someone with a BitoCard account. Sign in to claim it.</Notice>
           <Button label="Sign in to claim" onPress={() => router.push({ pathname: '/signin', params: { next: `/g/${token}` } })} />
-          <Button kind="secondary" label="Create an account" onPress={() => router.push('/signup')} />
+          <Button kind="secondary" label="Create an account" onPress={() => router.push({ pathname: '/signup', params: { gift: token } })} />
         </>
       ) : null}
 

@@ -40,6 +40,10 @@ export async function sendGift(_state: GiftSendState, form: FormData): Promise<G
   const message = text(form, "message");
   const email = text(form, "recipient_email");
   const days = Number(text(form, "expires_in_days")) || undefined;
+  // A giveaway: how many people may claim it (each number and account once).
+  const claims = text(form, "claims") ? Number(text(form, "claims")) : 1;
+  if (!Number.isInteger(claims) || claims < 1 || claims > 10_000) return { error: "Choose how many people can claim it.", field: "claims" };
+  if (claims > 1 && visibility === "private" && email) return { error: "A giveaway is for many people: leave the email empty.", field: "recipient_email" };
   const body = {
     kind,
     visibility,
@@ -48,6 +52,7 @@ export async function sendGift(_state: GiftSendState, form: FormData): Promise<G
     ...(message ? { message } : {}),
     ...(visibility === "private" && email ? { recipient_email: email } : {}),
     ...(days ? { expires_in_days: days } : {}),
+    ...(claims > 1 ? { claims } : {}),
   };
   const expected = Number(text(form, "expected"));
   if (!expected) {

@@ -32021,6 +32021,7 @@
                   "face_currency": "NGN",
                   "locked": 196000,
                   "currency": "NGN",
+                  "giveaway": null,
                   "message": "Happy birthday!",
                   "expires_at": "2026-12-31T09:00:00.000Z",
                   "claimed_at": null,
@@ -32254,6 +32255,7 @@
                       "face_currency": "NGN",
                       "locked": 196000,
                       "currency": "NGN",
+                      "giveaway": null,
                       "message": "Happy birthday!",
                       "expires_at": "2026-12-31T09:00:00.000Z",
                       "claimed_at": null,
@@ -32285,6 +32287,7 @@
                       "face_currency": "USD",
                       "locked": 4200000,
                       "currency": "NGN",
+                      "giveaway": null,
                       "message": "Happy birthday!",
                       "expires_at": "2026-12-31T09:00:00.000Z",
                       "claimed_at": null,
@@ -32442,6 +32445,7 @@
                   "face_currency": "NGN",
                   "locked": 196000,
                   "currency": "NGN",
+                  "giveaway": null,
                   "message": "Happy birthday!",
                   "expires_at": "2026-12-31T09:00:00.000Z",
                   "claimed_at": null,
@@ -32614,6 +32618,7 @@
                   "face_currency": "NGN",
                   "locked": 196000,
                   "currency": "NGN",
+                  "giveaway": null,
                   "message": "Happy birthday!",
                   "expires_at": "2026-12-31T09:00:00.000Z",
                   "claimed_at": null,
@@ -36419,6 +36424,7 @@
           "face_currency",
           "locked",
           "currency",
+          "giveaway",
           "message",
           "expires_at",
           "claimed_at",
@@ -36546,6 +36552,41 @@
           "currency": {
             "type": "string",
             "description": "The currency of `locked`."
+          },
+          "giveaway": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "A store customer’s giveaway (one link that many people claim, each number, email and account once): its claims. Null for a gift to one person.",
+            "required": [
+              "claims",
+              "left",
+              "delivered",
+              "per_claim"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "claims": {
+                "type": "integer",
+                "description": "How many people may claim it."
+              },
+              "left": {
+                "type": "integer",
+                "description": "Places still free (a failed claim gives its place back)."
+              },
+              "delivered": {
+                "type": "integer",
+                "description": "Claims delivered so far."
+              },
+              "per_claim": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "The most one claim may cost, in minor units of `currency`."
+              }
+            }
           },
           "message": {
             "type": [
@@ -51544,6 +51585,7 @@
           "face_currency",
           "locked",
           "currency",
+          "giveaway",
           "message",
           "expires_at",
           "claimed_at",
@@ -51673,6 +51715,41 @@
           "currency": {
             "type": "string",
             "description": "The currency of `locked`."
+          },
+          "giveaway": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "A store customer’s giveaway (one link that many people claim, each number, email and account once): its claims. Null for a gift to one person.",
+            "required": [
+              "claims",
+              "left",
+              "delivered",
+              "per_claim"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "claims": {
+                "type": "integer",
+                "description": "How many people may claim it."
+              },
+              "left": {
+                "type": "integer",
+                "description": "Places still free (a failed claim gives its place back)."
+              },
+              "delivered": {
+                "type": "integer",
+                "description": "Claims delivered so far."
+              },
+              "per_claim": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "The most one claim may cost, in minor units of `currency`."
+              }
+            }
           },
           "message": {
             "type": [
@@ -53787,6 +53864,7 @@
                     "face_currency": "NGN",
                     "locked": 196000,
                     "currency": "NGN",
+                    "giveaway": null,
                     "message": "Happy birthday!",
                     "expires_at": "2026-12-31T09:00:00.000Z",
                     "claimed_at": null,
@@ -53894,6 +53972,7 @@
                     "face_currency": "NGN",
                     "locked": 196000,
                     "currency": "NGN",
+                    "giveaway": null,
                     "message": "Happy birthday!",
                     "expires_at": "2026-12-31T09:00:00.000Z",
                     "claimed_at": "2026-12-02T14:05:00.000Z",
@@ -54004,6 +54083,7 @@
                     "face_currency": "NGN",
                     "locked": 196000,
                     "currency": "NGN",
+                    "giveaway": null,
                     "message": "Happy birthday!",
                     "expires_at": "2026-12-31T09:00:00.000Z",
                     "claimed_at": null,
@@ -54111,6 +54191,7 @@
                     "face_currency": "NGN",
                     "locked": 196000,
                     "currency": "NGN",
+                    "giveaway": null,
                     "message": "Happy birthday!",
                     "expires_at": "2026-12-31T09:00:00.000Z",
                     "claimed_at": null,
@@ -54218,6 +54299,7 @@
                     "face_currency": "NGN",
                     "locked": 196000,
                     "currency": "NGN",
+                    "giveaway": null,
                     "message": "Happy birthday!",
                     "expires_at": "2026-12-31T09:00:00.000Z",
                     "claimed_at": null,

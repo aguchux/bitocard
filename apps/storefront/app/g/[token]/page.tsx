@@ -67,7 +67,7 @@ export default async function GiftPage({ params }: Props) {
       <img src={`/g/${token}/card.png`} alt={`${amount} ${giftTitle(gift)} gift card`} width={1200} height={630} className="w-full rounded-3xl shadow-sm ring-1 ring-slate-200" />
       <section className="rounded-3xl border border-slate-100 bg-white p-5 shadow-sm sm:p-6">
         <h1 className="flex items-center gap-2 text-2xl font-extrabold tracking-tight">
-          <Gift className="size-6 text-brand-500" aria-hidden="true" /> {gift.sender_name} sent you {amount} {giftTitle(gift)}
+          <Gift className="size-6 text-brand-500" aria-hidden="true" /> {gift.giveaway ? `${gift.sender_name} is giving away ${amount} ${giftTitle(gift)}` : `${gift.sender_name} sent you ${amount} ${giftTitle(gift)}`}
         </h1>
         {gift.message ? <blockquote className="mt-3 rounded-2xl bg-slate-50 p-4 text-slate-700">“{gift.message}”</blockquote> : null}
         <div className="mt-5">
@@ -78,6 +78,9 @@ export default async function GiftPage({ params }: Props) {
               </p>
               <Link href={`/signin?next=${encodeURIComponent(`/g/${token}`)}`} className="inline-flex min-h-12 items-center justify-center rounded-xl bg-brand-500 px-5 font-semibold text-white hover:bg-brand-600">
                 Sign in to claim
+              </Link>
+              <Link href={`/signup?next=${encodeURIComponent(`/g/${token}`)}`} className="inline-flex min-h-12 items-center justify-center rounded-xl px-5 font-semibold text-brand-600 ring-1 ring-slate-200 hover:bg-slate-50">
+                Create a free account
               </Link>
             </div>
           ) : (

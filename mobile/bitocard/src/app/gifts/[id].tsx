@@ -76,8 +76,9 @@ export default function GiftScreen() {
       <Card>
         <Line label="Status" value={giftStatusText[data.status]} strong />
         <Line label="Gift" value={data.number} />
-        <Line label="Who can claim it" value={data.visibility === 'public' ? 'Anyone with the link' : data.recipient_email ? `Only ${data.recipient_email}` : 'Signed-in BitoCard customers'} />
+        <Line label="Who can claim it" value={data.giveaway ? `${data.giveaway.claims} people, one each` : data.visibility === 'public' ? 'Anyone with the link' : data.recipient_email ? `Only ${data.recipient_email}` : 'Signed-in BitoCard customers'} />
         <Line label="Set aside from your wallet" value={formatMoney(data.locked, data.currency)} />
+        {data.giveaway ? <Line label="Claims delivered" value={`${data.giveaway.delivered} of ${data.giveaway.claims}${open ? ` (${data.giveaway.left} left)` : ''}`} strong /> : null}
         {open ? <Line label="Ends" value={new Date(data.expires_at).toLocaleDateString()} /> : null}
         {data.claimed_by ? <Line label="Claimed by" value={data.claimed_by.phone ?? data.claimed_by.email ?? ''} strong /> : null}
         {data.message ? <T muted>{`“${data.message}”`}</T> : null}

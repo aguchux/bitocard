@@ -112,3 +112,21 @@ test('sign-up shows the welcome bonus and sends the code a referral link left on
   const call = mockedApi.mock.calls.find(([path]) => path === '/v1/store/account/signup');
   expect(call?.[1].body).toMatchObject({ referral_code: 'ADA7K2PQ', country: 'NG' });
 });
+
+test('sign-up from a gift’s page sends the gift, so its sender counts as who invited them', async () => {
+  (useLocalSearchParams as jest.Mock).mockReturnValue({ gift: 'bcg_Xk3pQ9vL2mN7rT4wY8zA1b' });
+  answers({
+    'GET /v1/store/promotions': promotions,
+    'GET /v1/countries': { data: [{ code: 'NG', name: 'Nigeria', currency: 'NGN' }] },
+    'POST /v1/store/account/signup': { customer: {}, session: { token: 't' } },
+  });
+  await renderScreen(<SignUp />);
+  await fireEvent.changeText(await screen.findByLabelText('Full name'), 'Ada Obi');
+  await fireEvent.changeText(screen.getByLabelText('Email'), 'ada@example.com');
+  await fireEvent.press(await screen.findByRole('radio', { name: 'Nigeria, NGN' }));
+  await fireEvent.changeText(screen.getByLabelText('Password'), 'correct horse battery');
+  await fireEvent.press(screen.getByRole('button', { name: 'Continue' }));
+  await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/verify'));
+  const call = mockedApi.mock.calls.find(([path]) => path === '/v1/store/account/signup');
+  expect(call?.[1].body).toMatchObject({ gift_token: 'bcg_Xk3pQ9vL2mN7rT4wY8zA1b' });
+});
