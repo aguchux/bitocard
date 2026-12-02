@@ -20,6 +20,8 @@ export type Caller =
       stepUpUntil: Date | null;
       /** Reseller sessions still waiting for two-step sign-in: they may only finish it (or sign out). */
       twoStepPending?: boolean;
+      /** The reseller account in use is suspended: its team may only read the session, sign out and finish two-step sign-in. */
+      resellerSuspended?: boolean;
     }
   | {
       kind: 'api_key';

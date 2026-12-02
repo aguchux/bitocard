@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { useDispatch } from "react-redux";
-import { Building2, LogOut, MailCheck } from "lucide-react";
+import { Building2, LogOut, MailCheck, ShieldOff } from "lucide-react";
 import { bitocardApi, setRequestContext } from "@bitocard/api-client";
 import {
   type Membership,
@@ -141,6 +141,43 @@ function VerifyEmail({ user }: { user: User }) {
             Sign out
           </Button>
         </div>
+      </Card>
+    </Centered>
+  );
+}
+
+/**
+ * The account in use is suspended by BitoCard: its team can use nothing in SHQ (the API refuses every route with
+ * `account_suspended`) but may switch to another account of theirs or sign out.
+ */
+function SuspendedAccount({ membership, others, onSwitch }: { membership: Membership; others: Membership[]; onSwitch: (resellerId: string) => void }) {
+  const [signOut, signingOut] = useSignOut();
+  return (
+    <Centered>
+      <Card className="w-full max-w-md space-y-5 p-6 sm:p-8">
+        <span className="grid size-12 place-items-center rounded-xl bg-red-50 text-red-600">
+          <ShieldOff className="size-6" aria-hidden />
+        </span>
+        <div>
+          <h1 className="text-2xl font-extrabold tracking-tight text-ink">This account is suspended</h1>
+          <p className="mt-1 text-sm text-muted">
+            BitoCard has suspended <span className="font-semibold text-ink">{membership.reseller.name}</span>, so Seller HQ is closed to its team. Contact BitoCard support to find out why
+            and what to do next.
+          </p>
+        </div>
+        {others.length ? (
+          <div className="space-y-2">
+            <p className="text-sm font-semibold text-ink">Your other accounts</p>
+            {others.map(other => (
+              <Button key={other.reseller.id} variant="secondary" className="w-full" onClick={() => onSwitch(other.reseller.id)}>
+                Switch to {other.reseller.name}
+              </Button>
+            ))}
+          </div>
+        ) : null}
+        <Button variant="ghost" size="sm" icon={<LogOut className="size-4" aria-hidden />} loading={signingOut} onClick={signOut}>
+          Sign out
+        </Button>
       </Card>
     </Centered>
   );
@@ -314,5 +351,8 @@ export function ResellerGate({ children }: { children: ReactNode }) {
   if (data.two_step?.pending) return <TwoStepStep />;
   if (!data.user.email_verified) return <VerifyEmail user={data.user} />;
   if (!value) return <Onboarding user={data.user} />;
+  if (value.membership.reseller.status === "suspended") {
+    return <SuspendedAccount membership={value.membership} others={memberships.filter(item => item.reseller.status !== "suspended")} onSwitch={switchAccount} />;
+  }
   return <ResellerContext.Provider value={value}>{children}</ResellerContext.Provider>;
 }

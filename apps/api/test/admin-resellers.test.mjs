@@ -78,6 +78,29 @@ describe('admin: resellers', () => {
     assert.equal(pending.json.status, 'pending');
   });
 
+  test("a suspended account's team is shut out of SHQ (only the session, signing out and two-step), never their other accounts", async () => {
+    const { PrismaService } = await import('../dist/database/prisma.service.js');
+    const prisma = server.app.get(PrismaService);
+    const owner = await resellerClient(server);
+    const other = await prisma.reseller.create({ data: { name: 'Other Shop', country: 'NG' } });
+    await prisma.resellerMember.create({ data: { resellerId: other.id, userId: owner.userId, role: 'owner' } });
+    const as = id => ({ 'bitocard-reseller': id });
+    assert.equal((await owner.browser.get('/v1/wallet', as(owner.resellerId))).status, 200);
+
+    await admin.patch(`/v1/admin/resellers/${owner.resellerId}`, { status: 'suspended' });
+    const refused = await owner.browser.get('/v1/wallet', as(owner.resellerId));
+    assert.deepEqual([refused.status, refused.json.error.code], [403, 'account_suspended']);
+    assert.equal((await owner.browser.post('/v1/stores', { name: 'New', subdomain: `new${Date.now()}` }, as(owner.resellerId))).json.error.code, 'account_suspended');
+    const session = await owner.browser.get('/v1/auth/session', as(owner.resellerId));
+    assert.equal(session.status, 200, 'the session still says which account is suspended');
+    assert.equal(session.json.memberships.find(item => item.reseller.id === owner.resellerId).reseller.status, 'suspended');
+    assert.equal((await owner.browser.get('/v1/wallet', as(other.id))).status, 200, 'their other account still works');
+
+    await admin.post(`/v1/admin/resellers/${owner.resellerId}/unsuspend`, { reason: 'Cleared after review' });
+    assert.equal((await owner.browser.get('/v1/wallet', as(owner.resellerId))).status, 200, 'back in once lifted');
+    assert.equal((await owner.browser.post('/v1/auth/signout', {}, as(owner.resellerId))).status, 204);
+  });
+
   test('invalid statuses, fields and ids are refused', async () => {
     const { resellerId } = await resellerClient(server);
     assert.equal((await admin.patch(`/v1/admin/resellers/${resellerId}`, { status: 'deleted' })).json.error.param, 'status');

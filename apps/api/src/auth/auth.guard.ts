@@ -76,6 +76,12 @@ export class AuthGuard implements CanActivate {
       throw new ApiError(HttpStatus.UNAUTHORIZED, 'authentication_error', 'mfa_required', 'Finish signing in with your two-step code.');
     }
 
+    // A suspended reseller account: its team can still read the session (which says so), sign out and finish two-step
+    // sign-in, and nothing else, so SHQ shows only that the account is suspended. Their other accounts are unaffected.
+    if (caller?.kind === 'session' && caller.resellerSuspended && !isPublic && !meta<boolean>(ROUTE_TWO_STEP_PENDING)) {
+      throw new ApiError(HttpStatus.FORBIDDEN, 'permission_error', 'account_suspended', 'This reseller account is suspended. Contact BitoCard support.');
+    }
+
     if (isPublic) return true;
     if (!caller) throw unauthenticated();
     if (caller.realm !== realm) throw forbidden('This account cannot use this endpoint.');
@@ -119,13 +125,15 @@ export class AuthGuard implements CanActivate {
 
     let resellerId: string | null = null;
     let role: ResellerRole | null = null;
+    let resellerSuspended = false;
     if (realm === 'reseller') {
       const requested = req.get('bitocard-reseller');
-      const memberships = await this.prisma.resellerMember.findMany({ where: { userId: session.userId } });
+      const memberships = await this.prisma.resellerMember.findMany({ where: { userId: session.userId }, include: { reseller: { select: { status: true } } } });
       const membership = requested ? memberships.find(m => m.resellerId === requested) : memberships.length === 1 ? memberships[0] : undefined;
       if (requested && !membership) throw forbidden('You are not a member of that reseller account.');
       resellerId = membership?.resellerId ?? null;
       role = membership?.role ?? null;
+      resellerSuspended = membership?.reseller.status === 'suspended';
     }
 
     return {
@@ -139,6 +147,7 @@ export class AuthGuard implements CanActivate {
       adminRoles: session.user.adminRoles,
       stepUpUntil: isAdminRealm(realm) ? session.stepUpUntil : null,
       twoStepPending: realm === 'reseller' && Boolean(await twoStepPending(this.prisma, session)),
+      resellerSuspended,
     };
   }
 
