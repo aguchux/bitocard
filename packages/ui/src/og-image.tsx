@@ -13,13 +13,18 @@ type OgFont = { name: string; data: Buffer; weight: 600 | 800; style: "normal" }
 export async function loadFonts(): Promise<OgFont[] | undefined> {
   const dir = join(process.cwd(), "../../packages/ui/assets/fonts");
   try {
-    const [semibold, extrabold] = await Promise.all([
+    const [semibold, extrabold, semiboldExt, extraboldExt] = await Promise.all([
       readFile(join(dir, "inter-latin-600-normal.woff")),
       readFile(join(dir, "inter-latin-800-normal.woff")),
+      // Noto Sans's extended Latin set (SIL OFL): the currency signs Inter lacks (₦, ₵), drawn where Inter has no glyph.
+      readFile(join(dir, "noto-sans-latin-ext-600-normal.woff")),
+      readFile(join(dir, "noto-sans-latin-ext-800-normal.woff")),
     ]);
     return [
       { name: "Inter", data: semibold, weight: 600, style: "normal" },
       { name: "Inter", data: extrabold, weight: 800, style: "normal" },
+      { name: "Noto Sans", data: semiboldExt, weight: 600, style: "normal" },
+      { name: "Noto Sans", data: extraboldExt, weight: 800, style: "normal" },
     ];
   } catch (error) {
     console.warn("[og-image] Inter fonts not found; using the default font.", error);

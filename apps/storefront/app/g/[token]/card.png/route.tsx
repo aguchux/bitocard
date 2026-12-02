@@ -51,7 +51,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ tok
   const lines = giftCardLines(gift);
   const response = new ImageResponse(
     (
-      <div style={{ width: "100%", height: "100%", display: "flex", position: "relative", background: `linear-gradient(135deg, ${color} 0%, ${color} 35%, #ff2382 140%)`, color: "#ffffff", fontFamily: "Inter, sans-serif" }}>
+      <div style={{ width: "100%", height: "100%", display: "flex", position: "relative", background: `linear-gradient(135deg, ${color} 0%, ${color} 35%, #ff2382 140%)`, color: "#ffffff", fontFamily: "Inter, Noto Sans, sans-serif" }}>
         {background ? (
           // eslint-disable-next-line @next/next/no-img-element -- ImageResponse renders plain img elements
           <img src={background} alt="" width={1200} height={630} style={{ position: "absolute", top: 0, left: 0, width: 1200, height: 630, objectFit: "cover" }} />

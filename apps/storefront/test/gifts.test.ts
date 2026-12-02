@@ -157,7 +157,7 @@ describe("data and gift card gifts", () => {
 
   test("the card names the plan or the gift card", () => {
     expect(giftCardLines({ ...view, kind: "data", product: { name: "MTN 1GB 30 days", brand: "mtn" } }).title).toBe("MTN 1GB 30 days");
-    expect(giftCardLines({ ...view, kind: "gift_card", network: null, face_currency: "USD", face_value: 2500, product: { name: "Amazon US", brand: "amazon-us" } })).toMatchObject({ title: "Amazon US", amount: "USD 25", badge: "AM" });
+    expect(giftCardLines({ ...view, kind: "gift_card", network: null, face_currency: "USD", face_value: 2500, product: { name: "Amazon US", brand: "amazon-us" } })).toMatchObject({ title: "Amazon US", amount: "$25", badge: "AM" });
   });
 });
 
@@ -197,10 +197,10 @@ describe("claiming a gift", () => {
 
 describe("the gift's card and its pages", () => {
   test("the card writes money with the currency's code and cuts a long message", () => {
-    expect(cardMoney(200_000, "NGN")).toBe("NGN 2,000");
-    expect(cardMoney(150, "GHS")).toBe("GHS 1.50");
+    expect(cardMoney(200_000, "NGN")).toBe("₦2,000");
+    expect(cardMoney(150, "GHS")).toMatch(/^GH₵\s?1\.50$/);
     const lines = giftCardLines({ ...view, message: "x".repeat(100) });
-    expect(lines.amount).toBe("NGN 2,000");
+    expect(lines.amount).toBe("₦2,000");
     expect(lines.title).toBe("MTN airtime");
     expect(lines.button).toBe("Claim");
     expect(lines.message!.length).toBeLessThanOrEqual(71);

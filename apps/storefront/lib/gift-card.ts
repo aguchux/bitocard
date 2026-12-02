@@ -1,9 +1,9 @@
+import { formatFace } from "@bitocard/api-client/storefront";
 import type { GiftClaimView } from "./gifts";
 
-/** Money for drawn images: the currency's code, never its sign (Inter's Latin set has no ₦ or ₵): "NGN 2,000". */
+/** Money for the card, with the currency's own sign ("₦2,000", "GH₵1.50", "$25"; drawn with Noto Sans where Inter has no sign). */
 export function cardMoney(minor: number, currency: string) {
-  const digits = minor % 100 === 0 ? 0 : 2;
-  return `${currency} ${(minor / 100).toLocaleString("en-GB", { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
+  return formatFace(minor, currency);
 }
 
 /** What a gift's card says: the amount, what it is, who sent it, their message (cut to fit) and its button. */
