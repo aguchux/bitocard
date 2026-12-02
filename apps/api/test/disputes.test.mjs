@@ -5,19 +5,21 @@ import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
 import { adminClient, adminCode, client, lastEmailCode, resellerClient, startApp, listForTest } from './helpers.mjs';
-import { fakeFlutterwave, fakeStripe } from './fakes.mjs';
+import { fakeFlutterwave, fakePaystack, fakeStripe } from './fakes.mjs';
 import { responseChecker } from './openapi-docs.mjs';
 
 let server;
 let admin;
 let prisma;
 let stripe;
+let paystack;
 let flw;
 let check;
 
 before(async () => {
-  [stripe, flw] = await Promise.all([fakeStripe(), fakeFlutterwave()]);
-  server = await startApp({ env: { ...stripe.env, ...flw.env } });
+  [stripe, flw, paystack] = await Promise.all([fakeStripe(), fakeFlutterwave(), fakePaystack()]);
+  // Store checkouts in naira go through Paystack; resellers' card top-ups through Stripe into their US dollar wallet.
+  server = await startApp({ env: { ...stripe.env, ...flw.env, ...paystack.env, USD_FUNDING_HOLD_HOURS: '0' } });
   prisma = server.app.get((await import('../dist/database/prisma.service.js')).PrismaService);
   // Paying at checkout (customer wallets, on by default, are tested in customer-wallets.test.mjs).
   await prisma.featureSwitch.create({ data: { key: 'customer_wallets', enabled: false } });
@@ -33,13 +35,13 @@ before(async () => {
   });
   const sandboxOff = await admin.put('/v1/admin/integrations/checkout', { values: { CHECKOUT_SANDBOX: false }, code: await adminCode(server, admin) });
   assert.equal(sandboxOff.status, 200, JSON.stringify(sandboxOff.json));
-  assert.equal((await admin.put('/v1/admin/countries/NG/payment-methods', { purpose: 'checkout', enabled: ['stripe'] })).status, 200);
+  assert.equal((await admin.put('/v1/admin/countries/NG/payment-methods', { purpose: 'checkout', enabled: ['paystack'] })).status, 200);
   assert.equal((await admin.put('/v1/admin/countries/NG/payment-methods', { purpose: 'wallet_top_up', enabled: ['stripe'] })).status, 200);
 });
 
 after(async () => {
   await server?.close();
-  await Promise.all([stripe?.close(), flw?.close()]);
+  await Promise.all([stripe?.close(), flw?.close(), paystack?.close()]);
 });
 
 const returnUrl = 'https://shop.example/checkout/return';
@@ -72,7 +74,7 @@ function storeServer(subdomain = null) {
       headers: {
         ...(subdomain ? { 'bitocard-store': subdomain } : {}),
         ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
-        ...(token ? { 'bitocard-customer-session': token } : {}),
+        ...(token ? { 'bitocard-customer-session': token, 'bitocard-transaction-pin': '246802' } : {}),
         ...(method === 'POST' ? { 'idempotency-key': `store-${Date.now()}-${Math.random()}` } : {}),
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -91,6 +93,9 @@ async function customer(subdomain = null) {
   const signup = await shopper.post('/v1/store/account/signup', { name: 'Chi Okafor', email, password: 'correct horse battery', country: 'NG' });
   assert.equal(signup.status, 201, JSON.stringify(signup.json));
   assert.equal((await shopper.post('/v1/store/account/email/verify', { code: await lastEmailCode(server.app, email) })).status, 200);
+  // Spending needs the transaction PIN, set with a code emailed to the confirmed address.
+  assert.equal((await shopper.post('/v1/store/account/transaction-pin/code')).status, 200);
+  assert.equal((await shopper.post('/v1/store/account/transaction-pin', { code: await lastEmailCode(server.app, email), pin: '246802' })).status, 200);
   shopper.id = signup.json.customer.id;
   return shopper;
 }
@@ -109,12 +114,12 @@ async function resellerStore(products) {
   return { ...reseller, subdomain };
 }
 
-/** A delivered order at the store, paid by card. */
+/** A delivered order at the store, paid on Paystack. */
 async function boughtAt(shopper, product) {
   const started = await shopper.post('/v1/store/checkouts', { product_id: product.id, face_value: 2500, country: 'NG', return_url: returnUrl });
   assert.equal(started.status, 201, JSON.stringify(started.json));
   const row = await prisma.checkout.findUniqueOrThrow({ where: { id: started.json.id }, include: { payment: true } });
-  Object.assign(stripe.state.sessions[row.payment.providerTransactionId], { status: 'complete', payment_status: 'paid' });
+  Object.assign(paystack.state.transactions[row.payment.reference.replaceAll('_', '.')], { status: 'success', fees: 0 });
   const done = (await shopper.get(`/v1/store/checkouts/${started.json.id}`)).json;
   assert.equal(done.order?.status, 'completed', JSON.stringify(done));
   return done;
@@ -256,7 +261,7 @@ describe('a reseller’s own dispute with BitoCard', () => {
   test('goes to BitoCard at once; finance credits the wallet; the reseller cannot close it themselves', async () => {
     const reseller = await resellerClient(server);
     await prisma.reseller.update({ where: { id: reseller.resellerId }, data: { status: 'active' } });
-    const topUp = (await reseller.browser.post('/v1/wallet/top-ups', { amount: 300_000, method: 'stripe' })).json;
+    const topUp = (await reseller.browser.post('/v1/wallet/top-ups', { amount: 300_000, method: 'stripe', currency: 'USD' })).json;
     const opened = await reseller.browser.post('/v1/disputes', { kind: 'reseller', topic: 'funding', subject: 'Top-up not credited', message: 'I paid by card but my wallet shows nothing.', top_up_id: topUp.id });
     assert.equal(opened.status, 201, JSON.stringify(opened.json));
     check('POST /v1/disputes', 201, opened.json);
@@ -280,7 +285,7 @@ describe('a reseller’s own dispute with BitoCard', () => {
   test('orders and top-ups must be the reseller’s own; API keys need the disputes scopes', async () => {
     const reseller = await resellerClient(server);
     const other = await resellerClient(server);
-    const top = (await other.browser.post('/v1/wallet/top-ups', { amount: 100_000, method: 'stripe' }, { 'bitocard-mode': 'test' })).json;
+    const top = (await other.browser.post('/v1/wallet/top-ups', { amount: 100_000, method: 'stripe', currency: 'USD' }, { 'bitocard-mode': 'test' })).json;
     const refused = await reseller.browser.post('/v1/disputes', { kind: 'reseller', topic: 'funding', subject: 'Not mine', message: 'Someone else’s top-up', top_up_id: top.id }, { 'bitocard-mode': 'test' });
     assert.deepEqual([refused.status, refused.json.error.param], [400, 'top_up_id']);
     const key = (await reseller.browser.post('/v1/api-keys', { name: 'Read only', mode: 'test', scopes: ['disputes:read'] })).json.secret;
@@ -295,12 +300,12 @@ describe('chargebacks open a dispute for the reseller', () => {
   test('the reseller investigates and recommends contesting; BitoCard contests; the card network decides', async () => {
     const reseller = await resellerClient(server);
     await prisma.reseller.update({ where: { id: reseller.resellerId }, data: { status: 'active', verifiedAt: new Date(), verifiedName: 'Ada Obi' } });
-    const created = (await reseller.browser.post('/v1/wallet/top-ups', { amount: 400_000, method: 'stripe' })).json;
+    const created = (await reseller.browser.post('/v1/wallet/top-ups', { amount: 400_000, method: 'stripe', currency: 'USD' })).json;
     const payment = await prisma.payment.findUniqueOrThrow({ where: { id: created.id } });
     Object.assign(stripe.state.sessions[payment.providerTransactionId], { status: 'complete', payment_status: 'paid' });
     await stripeWebhook({ type: 'checkout.session.completed', data: { object: { id: payment.providerTransactionId, object: 'checkout.session' } } });
     const disputeId = `dp_case_${Date.now()}`;
-    stripe.state.disputes[disputeId] = { amount: 400_000, currency: 'ngn', status: 'needs_response', payment_intent: stripe.state.sessions[payment.providerTransactionId].payment_intent, reason: 'fraudulent' };
+    stripe.state.disputes[disputeId] = { amount: 400_000, currency: 'usd', status: 'needs_response', payment_intent: stripe.state.sessions[payment.providerTransactionId].payment_intent, reason: 'fraudulent' };
     await stripeWebhook({ type: 'charge.dispute.created', data: { object: { id: disputeId, object: 'dispute' } } });
 
     const list = (await reseller.browser.get('/v1/disputes?kind=chargeback')).json.data;
@@ -318,18 +323,18 @@ describe('chargebacks open a dispute for the reseller', () => {
     const types = (await prisma.event.findMany({ where: { resellerId: reseller.resellerId, type: { startsWith: 'dispute.' } }, orderBy: { createdAt: 'asc' } })).map(row => row.type);
     assert.deepEqual(types, ['dispute.opened', 'dispute.escalated', 'dispute.contested', 'dispute.resolved']);
     assert.deepEqual([decided.status, decided.outcome], ['resolved', 'chargeback_won']);
-    assert.equal((await reseller.browser.get('/v1/wallet')).json.available, 400_000, 'the hold came back');
+    assert.equal((await reseller.browser.get('/v1/wallet?currency=USD')).json.available, 400_000, 'the hold came back');
   });
 
   test('BitoCard can accept a Stripe one: the dispute is resolved and Stripe closes the chargeback as lost', async () => {
     const reseller = await resellerClient(server);
     await prisma.reseller.update({ where: { id: reseller.resellerId }, data: { status: 'active', verifiedAt: new Date(), verifiedName: 'Ada Obi' } });
-    const created = (await reseller.browser.post('/v1/wallet/top-ups', { amount: 200_000, method: 'stripe' })).json;
+    const created = (await reseller.browser.post('/v1/wallet/top-ups', { amount: 200_000, method: 'stripe', currency: 'USD' })).json;
     const payment = await prisma.payment.findUniqueOrThrow({ where: { id: created.id } });
     Object.assign(stripe.state.sessions[payment.providerTransactionId], { status: 'complete', payment_status: 'paid' });
     await stripeWebhook({ type: 'checkout.session.completed', data: { object: { id: payment.providerTransactionId, object: 'checkout.session' } } });
     const disputeId = `dp_accept_${Date.now()}`;
-    stripe.state.disputes[disputeId] = { amount: 200_000, currency: 'ngn', status: 'needs_response', payment_intent: stripe.state.sessions[payment.providerTransactionId].payment_intent, reason: 'fraudulent' };
+    stripe.state.disputes[disputeId] = { amount: 200_000, currency: 'usd', status: 'needs_response', payment_intent: stripe.state.sessions[payment.providerTransactionId].payment_intent, reason: 'fraudulent' };
     await stripeWebhook({ type: 'charge.dispute.created', data: { object: { id: disputeId, object: 'dispute' } } });
     const dispute = (await reseller.browser.get('/v1/disputes?kind=chargeback')).json.data[0];
     await reseller.browser.post(`/v1/disputes/${dispute.id}/escalate`, { recommendation: 'accept_chargeback', report: 'I cannot show this payment was mine.' });

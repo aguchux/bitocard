@@ -103,6 +103,7 @@ export class WalletService {
     const balance = (kind: AccountKind) => accounts.find(a => a.kind === kind)?.balanceMinor ?? 0n;
     const sum = (code: string, kinds: AccountKind[]) => all.filter(a => a.currency === code && kinds.includes(a.kind)).reduce((total, a) => total + a.balanceMinor, 0n);
     const nextLot = await this.prisma.earningsLot.findFirst({ where: { resellerId, mode, releasedAt: null }, orderBy: { releaseAt: 'asc' } });
+    const nextFunding = await this.prisma.payment.findFirst({ where: { resellerId, mode, currency, customerId: null, heldUntil: { not: null }, releasedAt: null, status: 'succeeded' }, orderBy: { heldUntil: 'asc' }, select: { heldUntil: true } });
     return {
       object: 'wallet' as const,
       mode,
@@ -117,6 +118,9 @@ export class WalletService {
         next_release_at: nextLot?.releaseAt.toISOString() ?? null,
       },
       payouts_in_progress: minor(balance('reseller_payouts_pending')),
+      /** US dollar top-ups inside the funding hold (not spendable yet), and when the next joins `available`. */
+      funding_on_hold: minor(balance('reseller_funding_held')),
+      funding_release_at: nextFunding?.heldUntil?.toISOString() ?? null,
       /** Withdrawals are from the country wallet only (null on the US dollar wallet). */
       minimum_withdrawal: currency === local ? minor(country.minWithdrawalMinor) : null,
       /** Every wallet the reseller holds: their country's currency first, then US dollars. */
@@ -151,18 +155,19 @@ export class WalletService {
   /**
    * Holds wholesale cost for an order: from topped-up funds first, then earnings; or, for a customer's checkout
    * (`from: 'customer'`), from what the customer paid. Concurrent holds cannot overspend. Repeating the same reference
-   * returns the existing hold.
+   * returns the existing hold. `currency` holds from another of the reseller's wallets (US dollars, for a chargeback on
+   * a dollar top-up) with nothing converted; the country's wallet by default.
    */
-  async hold(input: { resellerId: string; mode: LedgerMode; amount: bigint; reference: string; description: string; from?: 'wallet' | 'customer' }) {
+  async hold(input: { resellerId: string; mode: LedgerMode; amount: bigint; reference: string; description: string; from?: 'wallet' | 'customer'; currency?: string }) {
     const existing = await this.prisma.hold.findUnique({ where: { reference: input.reference } });
     if (existing) return existing;
     if (input.amount <= 0n) throw new Error('Hold amount must be positive');
-    const { currency } = await this.currencyOf(input.resellerId);
+    const { currency } = input.currency ? await this.walletCurrency(input.resellerId, input.currency) : await this.currencyOf(input.resellerId);
     const fundingId = await this.ledger.accountId(input.mode, this.ref(input.resellerId, currency, 'reseller_funding'));
     const earningsId = await this.ledger.accountId(input.mode, this.ref(input.resellerId, currency, 'reseller_earnings'));
     const reservedId = await this.ledger.accountId(input.mode, this.ref(input.resellerId, currency, 'reseller_reserved'));
     if (input.from === 'customer') return this.holdFromCustomer({ ...input, currency, reservedId });
-    await this.coverFromUsd({ ...input, currency, fundingId, earningsId });
+    if (!input.currency) await this.coverFromUsd({ ...input, currency, fundingId, earningsId });
 
     const run = this.prisma.$transaction(async tx => {
       const balances = await this.ledger.lockBalances(tx, [fundingId, earningsId]);

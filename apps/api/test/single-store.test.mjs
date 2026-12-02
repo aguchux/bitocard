@@ -4,16 +4,16 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { adminClient, adminCode, lastEmailCode, startApp } from './helpers.mjs';
-import { fakeStripe } from './fakes.mjs';
+import { fakePaystack } from './fakes.mjs';
 
 let server;
 let admin;
 let prisma;
-let stripe;
+let paystack;
 
 before(async () => {
-  stripe = await fakeStripe();
-  server = await startApp({ env: { ...stripe.env, CRON_SECRET: 'cron-secret' } });
+  paystack = await fakePaystack();
+  server = await startApp({ env: { ...paystack.env, CRON_SECRET: 'cron-secret' } });
   prisma = server.app.get((await import('../dist/database/prisma.service.js')).PrismaService);
   admin = await adminClient(server);
   await prisma.featureSwitch.create({ data: { key: 'customer_wallets', enabled: false } });
@@ -30,12 +30,12 @@ before(async () => {
     update: { enabled: true, customerVerification: false },
   });
   assert.equal((await admin.put('/v1/admin/integrations/checkout', { values: { CHECKOUT_SANDBOX: false }, code: await adminCode(server, admin) })).status, 200);
-  assert.equal((await admin.put('/v1/admin/countries/NG/payment-methods', { purpose: 'checkout', enabled: ['stripe'] })).status, 200);
+  assert.equal((await admin.put('/v1/admin/countries/NG/payment-methods', { purpose: 'checkout', enabled: ['paystack'] })).status, 200);
 });
 
 after(async () => {
   await server?.close();
-  await stripe?.close();
+  await paystack?.close();
 });
 
 let counter = 0;
@@ -66,7 +66,7 @@ function storeServer(subdomain = null) {
       headers: {
         ...(subdomain ? { 'bitocard-store': subdomain } : {}),
         ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
-        ...(token ? { 'bitocard-customer-session': token } : {}),
+        ...(token ? { 'bitocard-customer-session': token, 'bitocard-transaction-pin': '246802' } : {}),
         ...(method === 'POST' ? { 'idempotency-key': `store-${Date.now()}-${Math.random()}` } : {}),
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -85,15 +85,19 @@ async function customer(subdomain, country) {
   const signup = await shopper.post('/v1/store/account/signup', { name: 'Chi Okafor', email, password: 'correct horse battery', country });
   assert.equal(signup.status, 201, JSON.stringify(signup.json));
   assert.equal((await shopper.post('/v1/store/account/email/verify', { code: await lastEmailCode(server.app, email) })).status, 200);
+  // Spending needs the transaction PIN, set with a code emailed to the confirmed address.
+  assert.equal((await shopper.post('/v1/store/account/transaction-pin/code')).status, 200);
+  assert.equal((await shopper.post('/v1/store/account/transaction-pin', { code: await lastEmailCode(server.app, email), pin: '246802' })).status, 200);
   shopper.id = signup.json.customer.id;
   return shopper;
 }
 
 const checkoutRow = id => prisma.checkout.findUniqueOrThrow({ where: { id }, include: { payment: true } });
 
-async function payOnStripe(shopper, checkoutId) {
+/** Paid on Paystack (naira never goes through Stripe), then read back: the checkout re-reads the payment. */
+async function payOnPaystack(shopper, checkoutId) {
   const row = await checkoutRow(checkoutId);
-  Object.assign(stripe.state.sessions[row.payment.providerTransactionId], { status: 'complete', payment_status: 'paid' });
+  Object.assign(paystack.state.transactions[row.payment.reference.replaceAll('_', '.')], { status: 'success', fees: 0 });
   return (await shopper.get(`/v1/store/checkouts/${checkoutId}`)).json;
 }
 
@@ -105,7 +109,7 @@ describe('one store: the product decides the seller', () => {
     const started = await shopper.post('/v1/store/checkouts', { product_id: product.id, face_value: 2_000_000, return_url: 'https://shop.example/checkout/return' });
     assert.equal(started.status, 201, JSON.stringify(started.json));
     assert.equal(started.json.currency, 'NGN', "priced in the product's own market, not the buyer's");
-    const done = await payOnStripe(shopper, started.json.id);
+    const done = await payOnPaystack(shopper, started.json.id);
     assert.deepEqual([done.status, done.order.status], ['completed', 'completed']);
     const order = await prisma.order.findUniqueOrThrow({ where: { id: done.order.id }, include: { reseller: true } });
     assert.deepEqual([order.reseller.country, order.reseller.house], ['NG', true]);
@@ -119,7 +123,7 @@ describe('one store: the product decides the seller', () => {
     const shopper = await customer(null, 'GB');
     const started = await shopper.post('/v1/store/checkouts', { product_id: product.id, face_value: 2_000_000, return_url: 'https://shop.example/checkout/return', recipient: { email: 'recipient@example.com' } });
     assert.equal(started.status, 201, JSON.stringify(started.json));
-    assert.equal((await payOnStripe(shopper, started.json.id)).status, 'completed');
+    assert.equal((await payOnPaystack(shopper, started.json.id)).status, 'completed');
     const [message] = outbox.slice(sent).filter(item => item.to === 'recipient@example.com');
     assert.ok(message, 'the delivery email was sent');
     assert.match(message.subject, /from BitoCard$/);
@@ -147,7 +151,7 @@ describe('one store: the product decides the seller', () => {
     const started = await shopper.post('/v1/store/checkouts', { product_id: usdProduct.json.product.id, face_value: 2500, return_url: 'https://shop.example/checkout/return' });
     assert.equal(started.status, 201, JSON.stringify(started.json));
     assert.equal(started.json.currency, 'NGN');
-    assert.equal((await payOnStripe(shopper, started.json.id)).order.status, 'completed');
+    assert.equal((await payOnPaystack(shopper, started.json.id)).order.status, 'completed');
   });
 });
 

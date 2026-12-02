@@ -16,7 +16,7 @@ let product;
 
 before(async () => {
   [stripe, flw] = await Promise.all([fakeStripe(), fakeFlutterwave()]);
-  server = await startApp({ env: { ...stripe.env, ...flw.env, CRON_SECRET: 'cron-secret' } });
+  server = await startApp({ env: { ...stripe.env, ...flw.env, CRON_SECRET: 'cron-secret', USD_FUNDING_HOLD_HOURS: '0' } });
   prisma = server.app.get((await import('../dist/database/prisma.service.js')).PrismaService);
   fx = server.app.get((await import('../dist/fx/fx.service.js')).FxService);
   admin = await adminClient(server);
@@ -146,7 +146,7 @@ function storeServer() {
       method,
       headers: {
         ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
-        ...(token ? { 'bitocard-customer-session': token } : {}),
+        ...(token ? { 'bitocard-customer-session': token, 'bitocard-transaction-pin': '246802' } : {}),
         ...(method === 'POST' ? { 'idempotency-key': `store-${Date.now()}-${Math.random()}` } : {}),
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -166,6 +166,9 @@ async function customer() {
   const signup = await shopper.post('/v1/store/account/signup', { name: 'Chi Okafor', email, password: 'correct horse battery', country: 'NG' });
   assert.equal(signup.status, 201, JSON.stringify(signup.json));
   assert.equal((await shopper.post('/v1/store/account/email/verify', { code: await lastEmailCode(server.app, email) })).status, 200);
+  // Spending needs the transaction PIN, set with a code emailed to the confirmed address.
+  assert.equal((await shopper.post('/v1/store/account/transaction-pin/code')).status, 200);
+  assert.equal((await shopper.post('/v1/store/account/transaction-pin', { code: await lastEmailCode(server.app, email), pin: '246802' })).status, 200);
   shopper.id = signup.json.customer.id;
   return shopper;
 }

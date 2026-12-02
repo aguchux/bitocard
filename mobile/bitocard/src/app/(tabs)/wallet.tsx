@@ -56,6 +56,11 @@ export default function WalletTab() {
             <T kind="amount" color="#ffffff">
               {formatMoney(data.balance, data.currency)}
             </T>
+            {data.on_hold ? (
+              <T kind="small" color="#fcd34d">
+                {`${formatMoney(data.on_hold, data.currency)} on hold${data.on_hold_until ? ` until ${new Date(data.on_hold_until).toLocaleString()}` : ''}`}
+              </T>
+            ) : null}
             <T kind="small" color={theme.onNavySecondary}>
               Spend it on BitoCard. Sales you make are paid in here.
             </T>

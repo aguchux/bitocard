@@ -21,7 +21,7 @@ let paypal;
 
 before(async () => {
   [stripe, pawapay, monnify, flw, paystack, paypal] = await Promise.all([fakeStripe(), fakePawapay(), fakeMonnify(), fakeFlutterwave(), fakePaystack(), fakePaypal()]);
-  server = await startApp({ env: { ...stripe.env, ...pawapay.env, ...monnify.env, ...flw.env, ...paystack.env, ...paypal.env, CRON_SECRET: 'cron-secret' } });
+  server = await startApp({ env: { ...stripe.env, ...pawapay.env, ...monnify.env, ...flw.env, ...paystack.env, ...paypal.env, CRON_SECRET: 'cron-secret', USD_FUNDING_HOLD_HOURS: '0' } });
   prisma = server.app.get((await import('../dist/database/prisma.service.js')).PrismaService);
   // Paying at checkout (customer wallets, on by default, are tested in customer-wallets.test.mjs).
   await prisma.featureSwitch.create({ data: { key: 'customer_wallets', enabled: false } });
@@ -108,10 +108,10 @@ describe('payment methods per market', () => {
   });
 });
 
-/** Runs `fn` with Nigeria's top-ups through Stripe alone: Stripe takes naira only where no local gateway is on. */
-async function stripeOnlyInNigeria(fn) {
+/** Runs `fn` with Stripe switched on for Nigeria's top-ups (it takes only the US dollar wallet's). */
+async function withStripe(fn) {
   const before = (await admin.get('/v1/admin/countries/NG/payment-methods')).json.wallet_top_up.filter(row => row.enabled).map(row => row.gateway);
-  assert.equal((await setMethods('NG', 'wallet_top_up', ['stripe'])).status, 200);
+  assert.equal((await setMethods('NG', 'wallet_top_up', ['stripe', ...before.filter(code => code !== 'stripe')])).status, 200);
   try {
     await fn();
   } finally {
@@ -120,97 +120,30 @@ async function stripeOnlyInNigeria(fn) {
 }
 
 describe('wallet top-ups through each gateway', () => {
-  test('Stripe cannot take the currency: charged in US dollars, credited in the local amount, and remembered', async () => {
-    const { forgetStripeCurrencies } = await import('../dist/payments/stripe.provider.js');
-    forgetStripeCurrencies();
-    for (const source of ['open_exchange_rates', 'flutterwave']) {
-      await prisma.exchangeRate.create({ data: { currency: 'GHS', source, unitsPerUsd: 15, fetchedAt: new Date(Date.now() + 3600_000) } });
-    }
-    await setMethods('GH', 'wallet_top_up', ['stripe']);
-    stripe.state.refuseCurrencies.add('ghs');
+  test('a local currency is never paid through Stripe or PayPal, even where they are the only methods on', async () => {
+    await setMethods('GH', 'wallet_top_up', ['stripe', 'paypal']);
     try {
       const reseller = await verifiedReseller({ country: 'GH' });
-      const created = await reseller.browser.post('/v1/wallet/top-ups', { amount: 25000, method: 'stripe' });
-      assert.equal(created.status, 201, JSON.stringify(created.json));
-      assert.deepEqual([created.json.amount, created.json.currency], [25000, 'GHS'], 'the top-up is still GH₵250');
-      const payment = await prisma.payment.findUniqueOrThrow({ where: { id: created.json.id } });
-      // GH₵250 at the receive rate (15 less the 1.5% margin = 14.775 per dollar), rounded up: $16.93.
-      assert.deepEqual([payment.amountMinor, payment.currency, payment.chargeAmountMinor, payment.chargeCurrency], [25000n, 'GHS', 1693n, 'USD']);
-      const session = stripe.state.sessions[payment.providerTransactionId];
-      assert.deepEqual([session.fields['line_items[0][price_data][currency]'], session.fields['line_items[0][price_data][unit_amount]']], ['usd', '1693']);
-      assert.deepEqual(stripe.state.attempts.slice(-2), ['ghs', 'usd'], 'tried cedis first, then dollars');
-
-      Object.assign(session, { status: 'complete', payment_status: 'paid' });
-      stripe.state.fee = 50;
-      assert.equal((await stripeWebhook(sessionPaid(payment.providerTransactionId))).status, 200);
-      const done = await prisma.payment.findUniqueOrThrow({ where: { id: payment.id } });
-      assert.deepEqual([done.status, done.feeMinor], ['succeeded', 738n], 'Stripe’s 50¢ fee booked as GH₵7.38 (proportionally)');
-      assert.equal((await reseller.browser.get('/v1/wallet')).json.available, 25000, 'credited the GH₵250 owed');
-
-      const second = await reseller.browser.post('/v1/wallet/top-ups', { amount: 10000, method: 'stripe' });
-      assert.equal(second.status, 201);
-      assert.equal(stripe.state.attempts.at(-1), 'usd');
-      assert.notEqual(stripe.state.attempts.at(-2), 'ghs', 'remembered: straight to dollars');
+      assert.deepEqual((await reseller.browser.get('/v1/wallet/payment-methods')).json.data, [], 'nothing for the cedi wallet');
+      for (const method of ['stripe', 'paypal']) {
+        const refused = await reseller.browser.post('/v1/wallet/top-ups', { amount: 25000, method });
+        assert.deepEqual([refused.status, refused.json.error?.code], [400, 'payment_method_unavailable'], method);
+      }
+      assert.deepEqual((await reseller.browser.get('/v1/wallet/payment-methods?currency=USD')).json.data.map(method => method.id), ['stripe', 'paypal'], 'the US dollar wallet takes both');
     } finally {
-      stripe.state.refuseCurrencies.delete('ghs');
-      stripe.state.fee = 0;
-      forgetStripeCurrencies();
       await setMethods('GH', 'wallet_top_up', []);
     }
   });
 
-  test('below Stripe’s least charge: refused up front with the least amount, never an admin alert', async () => {
-    const { forgetStripeCurrencies } = await import('../dist/payments/stripe.provider.js');
-    forgetStripeCurrencies();
-    await prisma.exchangeRate.deleteMany({ where: { currency: 'GHS' } });
-    for (const source of ['open_exchange_rates', 'flutterwave']) {
-      await prisma.exchangeRate.create({ data: { currency: 'GHS', source, unitsPerUsd: 15, fetchedAt: new Date(Date.now() + 3600_000) } });
-    }
-    await setMethods('GH', 'wallet_top_up', ['stripe']);
-    stripe.state.refuseCurrencies.add('ghs');
-    const alerts = () => prisma.notification.count({ where: { type: 'admin.payment.gateway_refused' } });
-    const before = await alerts();
-    try {
-      const reseller = await verifiedReseller({ country: 'GH' });
-      // GH₵2 is $0.14: Stripe would refuse it. The first try learns cedis are charged in dollars, and is refused itself.
-      const first = await reseller.browser.post('/v1/wallet/top-ups', { amount: 200, method: 'stripe' });
-      assert.deepEqual([first.status, first.json.error?.code, first.json.error?.param], [400, 'amount_too_small', 'amount'], JSON.stringify(first.json));
-      const attempts = stripe.state.attempts.length;
-      // Known now to be charged in dollars: $0.50 at 14.775 cedis a dollar, rounded up, is GH₵7.39; refused before Stripe is asked.
-      const small = await reseller.browser.post('/v1/wallet/top-ups', { amount: 500, method: 'stripe' });
-      assert.deepEqual([small.status, small.json.error.code], [400, 'amount_too_small']);
-      assert.match(small.json.error.message, /at least GHS 7\.39/);
-      assert.equal(stripe.state.attempts.length, attempts, 'Stripe was not asked');
-      const enough = await reseller.browser.post('/v1/wallet/top-ups', { amount: 739, method: 'stripe' });
-      assert.equal(enough.status, 201, JSON.stringify(enough.json));
-
-      // A currency whose minimum BitoCard does not know: Stripe's refusal is the payer's, worded for them.
-      stripe.state.minimums.ngn = 100000;
-      const naira = await verifiedReseller();
-      await setMethods('NG', 'wallet_top_up', ['stripe']);
-      const refused = await naira.browser.post('/v1/wallet/top-ups', { amount: 50000, method: 'stripe' });
-      assert.deepEqual([refused.status, refused.json.error.code], [400, 'amount_too_small']);
-      const failed = await prisma.payment.findFirstOrThrow({ where: { resellerId: naira.resellerId, provider: 'stripe' }, orderBy: { createdAt: 'desc' } });
-      assert.equal(failed.status, 'failed');
-      assert.equal(await alerts(), before, 'admins are not told: nothing is wrong with the gateway');
-    } finally {
-      delete stripe.state.minimums.ngn;
-      stripe.state.refuseCurrencies.delete('ghs');
-      forgetStripeCurrencies();
-      await setMethods('GH', 'wallet_top_up', []);
-      await setMethods('NG', 'wallet_top_up', ['stripe', 'flutterwave', 'monnify']);
-    }
-  });
-
-  test('Stripe: a Checkout page, credited once when the signed notification is confirmed with Stripe', () => stripeOnlyInNigeria(async () => {
+  test('Stripe: a Checkout page, credited once when the signed notification is confirmed with Stripe', () => withStripe(async () => {
     const reseller = await verifiedReseller();
-    const created = await reseller.browser.post('/v1/wallet/top-ups', { amount: 500000, method: 'stripe' });
+    const created = await reseller.browser.post('/v1/wallet/top-ups', { amount: 500000, method: 'stripe', currency: 'USD' });
     assert.equal(created.status, 201, JSON.stringify(created.json));
     assert.deepEqual([created.json.method, created.json.status], ['stripe', 'pending']);
     assert.match(created.json.checkout_url, /^https:\/\/checkout\.stripe\.com\//);
     const payment = await prisma.payment.findUniqueOrThrow({ where: { id: created.json.id } });
     const session = stripe.state.sessions[payment.providerTransactionId];
-    assert.deepEqual([session.fields['line_items[0][price_data][unit_amount]'], session.fields['line_items[0][price_data][currency]'], session.fields.client_reference_id], ['500000', 'ngn', payment.reference]);
+    assert.deepEqual([session.fields['line_items[0][price_data][unit_amount]'], session.fields['line_items[0][price_data][currency]'], session.fields.client_reference_id], ['500000', 'usd', payment.reference]);
 
     assert.equal((await stripeWebhook(sessionPaid(payment.providerTransactionId), 'whsec_wrong')).status, 401);
     assert.equal((await stripeWebhook(sessionPaid(payment.providerTransactionId), 'whsec_fake', Math.floor(Date.now() / 1000) - 3600)).status, 401, 'an old signature is refused');
@@ -223,15 +156,15 @@ describe('wallet top-ups through each gateway', () => {
     for (let i = 0; i < 2; i += 1) assert.equal((await stripeWebhook(sessionPaid(payment.providerTransactionId))).status, 200);
     const done = (await reseller.browser.get(`/v1/wallet/top-ups/${payment.id}`)).json;
     assert.deepEqual([done.status, done.method, done.amount], ['succeeded', 'stripe', 500000]);
-    assert.equal((await reseller.browser.get('/v1/wallet')).json.available, 500000, 'credited once, in full');
-    const fee = await prisma.ledgerAccount.findFirst({ where: { kind: 'processing_fees', ownerKey: 'provider:stripe', mode: 'live', currency: 'NGN' } });
+    assert.equal((await reseller.browser.get('/v1/wallet?currency=USD')).json.available, 500000, 'credited once, in full');
+    const fee = await prisma.ledgerAccount.findFirst({ where: { kind: 'processing_fees', ownerKey: 'provider:stripe', mode: 'live', currency: 'USD' } });
     assert.equal(fee.balanceMinor, 7500n, 'Stripe’s fee is BitoCard’s cost');
   }));
 
-  test('the payer cancels an unpaid top-up: Stripe’s page is expired and the top-up closed; one paid after all is credited instead', () => stripeOnlyInNigeria(async () => {
+  test('the payer cancels an unpaid top-up: Stripe’s page is expired and the top-up closed; one paid after all is credited instead', () => withStripe(async () => {
     const reseller = await verifiedReseller();
     const open = async amount => {
-      const created = await reseller.browser.post('/v1/wallet/top-ups', { amount, method: 'stripe' });
+      const created = await reseller.browser.post('/v1/wallet/top-ups', { amount, method: 'stripe', currency: 'USD' });
       assert.equal(created.status, 201, JSON.stringify(created.json));
       const payment = await prisma.payment.findUniqueOrThrow({ where: { id: created.json.id } });
       return { payment, session: stripe.state.sessions[payment.providerTransactionId] };
@@ -250,7 +183,7 @@ describe('wallet top-ups through each gateway', () => {
     Object.assign(paid.session, { status: 'complete', payment_status: 'paid' });
     const credited = await reseller.browser.post(`/v1/wallet/top-ups/${paid.payment.id}/cancel`, {});
     assert.equal(credited.json.status, 'succeeded', 'paid before the payer pressed cancel: credited, not cancelled');
-    assert.equal((await reseller.browser.get('/v1/wallet')).json.available, 150_000);
+    assert.equal((await reseller.browser.get('/v1/wallet?currency=USD')).json.available, 150_000);
 
     const settling = await open(90_000);
     Object.assign(settling.session, { status: 'complete', payment_status: 'unpaid' });
@@ -663,15 +596,16 @@ describe('checkout on bitocard.com (sandbox)', () => {
   before(async () => {
     await checkoutSandbox(true);
     product = await giftCard('Amazon Sandbox Card', ['SBX-NOT-USED-1']);
-    await setMethods('NG', 'checkout', ['stripe']);
+    await setMethods('NG', 'checkout', ['paystack']);
   });
 
   test('customers see how they can pay; buying needs a confirmed email', async () => {
     const methods = await store().get('/v1/store/payment-methods?country=NG');
-    assert.deepEqual([methods.json.mode, methods.json.data.map(method => method.id)], ['test', ['stripe']]);
+    assert.deepEqual([methods.json.mode, methods.json.data.map(method => method.id)], ['test', ['paystack']]);
     const shopper = await customer({ verified: false });
     const refused = await shopper.post('/v1/store/checkouts', { product_id: product.id, face_value: 2500, country: 'NG', return_url: returnUrl });
-    assert.deepEqual([refused.status, refused.json.error.code], [403, 'email_not_verified']);
+    // Buying needs the transaction PIN first, and setting it up needs a code sent to the confirmed email.
+    assert.deepEqual([refused.status, refused.json.error.code], [409, 'transaction_pin_setup_required']);
     assert.equal((await store().post('/v1/store/checkouts', { product_id: product.id, face_value: 2500, country: 'NG', return_url: returnUrl })).status, 401);
   });
 
@@ -753,23 +687,27 @@ describe('checkout on bitocard.com (live)', () => {
   before(async () => {
     await checkoutSandbox(false);
     product = await giftCard('Amazon Live Card', ['LIVE-CODE-0001', 'LIVE-CODE-0002']);
-    await setMethods('NG', 'checkout', ['stripe']);
+    await setMethods('NG', 'checkout', ['paystack']);
   });
 
+  /** Naira checkouts go through a local gateway (never Stripe): paid on Paystack, then its signed notification. */
   async function pay(checkout) {
     const payment = await prisma.payment.findUniqueOrThrow({ where: { id: (await prisma.checkout.findUniqueOrThrow({ where: { id: checkout.id } })).paymentId } });
-    Object.assign(stripe.state.sessions[payment.providerTransactionId], { status: 'complete', payment_status: 'paid' });
-    assert.equal((await stripeWebhook(sessionPaid(payment.providerTransactionId))).status, 200);
+    const tx = paystack.state.transactions[payment.reference.replaceAll('_', '.')];
+    Object.assign(tx, { status: 'success', fees: 0 });
+    const raw = JSON.stringify({ event: 'charge.success', data: { reference: tx.reference } });
+    const notified = await fetch(`${server.base}/v1/webhooks/paystack`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-paystack-signature': createHmac('sha512', 'sk_live_fake').update(raw).digest('hex') }, body: raw });
+    assert.equal(notified.status, 200);
     return payment;
   }
 
-  test('the customer pays on Stripe; once confirmed, BitoCard’s own stock is delivered to them', async () => {
+  test('the customer pays on Paystack; once confirmed, BitoCard’s own stock is delivered to them', async () => {
     const shopper = await customer();
     const started = await shopper.post('/v1/store/checkouts', { product_id: product.id, face_value: 2500, country: 'NG', return_url: returnUrl });
     assert.equal(started.status, 201, JSON.stringify(started.json));
-    assert.match(started.json.checkout_url, /^https:\/\/checkout\.stripe\.com\//);
+    assert.match(started.json.checkout_url, /^https:\/\/checkout\.paystack\.com\//);
     const payment = await prisma.payment.findUniqueOrThrow({ where: { id: (await prisma.checkout.findUniqueOrThrow({ where: { id: started.json.id } })).paymentId } });
-    assert.match(stripe.state.sessions[payment.providerTransactionId].fields.success_url, new RegExp(`checkout=${started.json.id}`), 'the payment page returns to the store with the checkout');
+    assert.match(paystack.state.transactions[payment.reference.replaceAll('_', '.')].body.callback_url, new RegExp(`checkout=${started.json.id}`), 'the payment page returns to the store with the checkout');
     assert.equal(payment.purpose, 'checkout');
 
     await pay(started.json);
@@ -806,7 +744,7 @@ describe('checkout on bitocard.com (live)', () => {
     assert.equal((await prisma.reseller.findUniqueOrThrow({ where: { id: seller.id } })).status, 'active');
   });
 
-  test('if the order cannot be supplied after payment, the customer is refunded through Stripe', async () => {
+  test('if the order cannot be supplied after payment, the customer is refunded through Paystack', async () => {
     const [first, second] = [await customer(), await customer()];
     const a = (await first.post('/v1/store/checkouts', { product_id: product.id, face_value: 2500, country: 'NG', return_url: returnUrl })).json;
     const b = (await second.post('/v1/store/checkouts', { product_id: product.id, face_value: 2500, country: 'NG', return_url: returnUrl })).json;
@@ -816,13 +754,14 @@ describe('checkout on bitocard.com (live)', () => {
     const payment = await pay(b);
     const refunded = (await second.get(`/v1/store/checkouts/${b.id}`)).json;
     assert.deepEqual([refunded.status, refunded.order?.status ?? null], ['refunded', 'failed']);
-    const refund = Object.values(stripe.state.refunds).find(item => item['metadata[reference]'] === `bc_rf_${b.id.replaceAll('-', '')}`);
-    assert.equal(refund.amount, String(payment.amountMinor), 'refunded in full');
+    const tx = paystack.state.transactions[payment.reference.replaceAll('_', '.')];
+    const refunds = () => Object.values(paystack.state.refunds).filter(item => item.transaction === tx.id);
+    assert.deepEqual(refunds().map(item => item.amount), [Number(payment.amountMinor)], 'refunded in full');
     const seller = await prisma.reseller.findFirstOrThrow({ where: { house: true, country: 'NG' } });
     assert.equal(await balance(seller.id, 'live', 'customer_payments'), 0n);
     const job = await fetch(`${server.base}/v1/cron/checkout`, { headers: { authorization: 'Bearer cron-secret' } });
     assert.equal(job.status, 200, 'the job is safe to run again');
-    assert.equal(Object.values(stripe.state.refunds).filter(item => item['metadata[reference]'] === `bc_rf_${b.id.replaceAll('-', '')}`).length, 1, 'refunded once');
+    assert.equal(refunds().length, 1, 'refunded once');
   });
 
   test('house accounts never appear as resellers', async () => {

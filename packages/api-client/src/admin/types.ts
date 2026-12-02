@@ -281,6 +281,12 @@ export type AdminOrderDetail = Order & {
     refund_attempts: number;
     refunded_at: string | null;
   } | null;
+  /**
+   * Payments into BitoCard's gateways a chargeback about this order could be against (finance records it from the
+   * order's page): the checkout's own payment, or the buyer's top-ups of the 180 days before a wallet-paid order.
+   * Never Stripe's (Stripe reports them) or a reseller's own gateway's.
+   */
+  chargeable_payments: Array<{ id: string; reference: string; purpose: 'wallet_top_up' | 'customer_top_up' | 'checkout'; gateway: string; amount: number; currency: string; paid_at: string | null; disputed: boolean }>;
   attempts: Array<{ supplier: string; reference: string; action: 'place' | 'check'; outcome: string; detail: string | null; at: string }>;
   /** Supplier notifications about this order (never their bodies). */
   notifications: Array<{ id: string; supplier: string; event_type: string | null; status: SupplierWebhookStatus; received_at: string }>;

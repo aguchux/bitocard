@@ -24,16 +24,17 @@ const unknownCountry = () => new ApiError(HttpStatus.NOT_FOUND, 'not_found_error
 export const internationalGateways: ReadonlySet<PaymentGateway> = new Set<PaymentGateway>(['stripe', 'paypal']);
 
 /**
- * Which of the gateways offered fit the currency paid in (the owner's rule, 29 November 2026): a local currency (NGN,
- * GHS, KES…) is paid through local gateways only, and through Stripe or PayPal only when no local one is available
- * (or the payer funds their US dollar wallet and converts); US dollars only through Stripe and PayPal, never Paystack
- * or Flutterwave. Order is kept.
+ * Which of the gateways offered fit the currency paid in (the owner's rules, 29 November and 2 December 2026): a local
+ * currency (NGN, GHS, KES…) is paid through local gateways only, never Stripe or PayPal (to pay by card from abroad,
+ * fund the US dollar wallet and convert); US dollars only through Stripe and PayPal, never Paystack or Flutterwave.
+ * Order is kept.
  */
 export function byCurrency(offered: PaymentGateway[], currency: string): PaymentGateway[] {
   const international = offered.filter(gateway => internationalGateways.has(gateway));
   if (currency.toUpperCase() === 'USD') return international;
-  const local = offered.filter(gateway => !internationalGateways.has(gateway));
-  return local.length ? local : international;
+  // A local currency is never paid through Stripe or PayPal (2 December 2026, the owner's rule), even where no local
+  // gateway is on: then nothing is offered.
+  return offered.filter(gateway => !internationalGateways.has(gateway));
 }
 
 @Injectable()
@@ -53,8 +54,8 @@ export class PaymentMethodsService {
 
   /**
    * The gateways a payer in this country can use now, best first, for the currency paid in: a local currency's own
-   * gateways (Paystack, Flutterwave, Monnify, pawaPay) and only those, with Stripe and PayPal only where none of them
-   * is available; US dollars only through Stripe and PayPal (`byCurrency`).
+   * gateways (Paystack, Flutterwave, Monnify, pawaPay) and only those, never Stripe or PayPal; US dollars only through
+   * Stripe and PayPal (`byCurrency`).
    */
   async offered(purpose: PaymentMethodPurpose, country: { code: string; currency: string }, mode: LedgerMode): Promise<PaymentGateway[]> {
     const rows = await this.prisma.paymentMethod.findMany({ where: { countryCode: country.code, purpose, enabled: true }, orderBy: [{ position: 'asc' }, { gateway: 'asc' }] });

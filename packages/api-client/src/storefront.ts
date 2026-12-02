@@ -316,6 +316,9 @@ export type StoreWallet = {
   /** Wallets are on for this store: purchases are paid only from the wallet. */
   enabled: boolean;
   balance: number;
+  /** US dollar top-ups held before they can be spent (card and PayPal), and when the next joins `balance`. */
+  on_hold?: number;
+  on_hold_until?: string | null;
   top_up_methods: StorePaymentMethod[];
   reserved_accounts: StoreReservedAccount[];
   reserved_accounts_available: boolean;

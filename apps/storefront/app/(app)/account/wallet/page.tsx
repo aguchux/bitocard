@@ -122,6 +122,11 @@ export default async function WalletPage({ searchParams }: { searchParams: Promi
               ) : null}
             </div>
             <p className="mt-3 font-display text-4xl font-extrabold">{formatFace(wallet.balance, wallet.currency)}</p>
+            {wallet.on_hold ? (
+              <p className="mt-2 inline-flex rounded-full bg-white/10 px-3 py-1 text-sm font-semibold text-amber-200">
+                {formatFace(wallet.on_hold, wallet.currency)} on hold{wallet.on_hold_until ? ` until ${new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }).format(new Date(wallet.on_hold_until))} UTC` : ""}
+              </p>
+            ) : null}
             <p className="mt-2 max-w-xl text-sm text-white/70">
               {!wallet.enabled
                 ? "This store now takes payment when you buy. You can still spend what is left here."

@@ -13843,6 +13843,8 @@
                     "next_release_at": "2026-10-21T09:15:04.870Z"
                   },
                   "payouts_in_progress": 0,
+                  "funding_on_hold": 0,
+                  "funding_release_at": null,
                   "minimum_withdrawal": 1500000,
                   "wallets": [
                     {
@@ -40660,6 +40662,8 @@
           "reserved",
           "earnings",
           "payouts_in_progress",
+          "funding_on_hold",
+          "funding_release_at",
           "minimum_withdrawal",
           "wallets"
         ],
@@ -40721,6 +40725,18 @@
           "payouts_in_progress": {
             "type": "integer",
             "description": "Withdrawals on their way to your bank, in minor units of `currency` (for example kobo or cents)."
+          },
+          "funding_on_hold": {
+            "type": "integer",
+            "description": "US dollar top-ups not spendable yet: card and PayPal top-ups in US dollars are held for a while (48 hours unless BitoCard says otherwise), then join `available`, in minor units of `currency` (for example kobo or cents)."
+          },
+          "funding_release_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the next top-up on hold joins `available`; null when nothing is on hold.",
+            "format": "date-time"
           },
           "minimum_withdrawal": {
             "type": [

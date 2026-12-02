@@ -96,6 +96,7 @@ const integrationKeyList = [
   'PAYPAL_SANDBOX',
   'CHECKOUT_SANDBOX',
   'PAYMENT_TIMEOUT_MINUTES',
+  'USD_FUNDING_HOLD_HOURS',
   'OPEN_EXCHANGE_RATES_APP_ID',
   'FX_MAX_AGE_MINUTES',
   'RELOADLY_CLIENT_ID',
@@ -413,6 +414,10 @@ const platformGroups: Array<Omit<IntegrationGroup, 'section' | 'adapterReady'>> 
       field('PAYMENT_TIMEOUT_MINUTES', 'Unpaid payment timeout (minutes)', {
         kind: 'number',
         help: 'A wallet top-up or checkout not paid within this time is closed as not completed, and its waiting notice goes away. 10 to 1440 (a day, the default). Stripe’s payment page expires with it (at least 30 minutes, Stripe’s minimum). Money paid after it closes is refunded, never credited, so allow time for bank transfers and USSD.',
+      }),
+      field('USD_FUNDING_HOLD_HOURS', 'US dollar funding hold (hours)', {
+        kind: 'number',
+        help: 'A US dollar top-up through a gateway (card or PayPal, resellers’ and customers’) is held this long before it can be spent, as card payments can be disputed. 0 to 720; 48 by default; 0 credits it at once. Changing it applies to new top-ups only.',
       }),
     ],
   },

@@ -13,7 +13,7 @@ let flw;
 
 before(async () => {
   [stripe, flw] = await Promise.all([fakeStripe(), fakeFlutterwave()]);
-  server = await startApp({ env: { ...stripe.env, ...flw.env, CRON_SECRET: 'cron-secret' } });
+  server = await startApp({ env: { ...stripe.env, ...flw.env, CRON_SECRET: 'cron-secret', USD_FUNDING_HOLD_HOURS: '0' } });
   prisma = server.app.get((await import('../dist/database/prisma.service.js')).PrismaService);
   admin = await adminClient(server);
   for (const source of ['open_exchange_rates', 'flutterwave']) {
@@ -66,7 +66,7 @@ function storeServer(subdomain = null) {
       headers: {
         ...(subdomain ? { 'bitocard-store': subdomain } : {}),
         ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
-        ...(token ? { 'bitocard-customer-session': token } : {}),
+        ...(token ? { 'bitocard-customer-session': token, 'bitocard-transaction-pin': '246802' } : {}),
         ...(method === 'POST' ? { 'idempotency-key': `store-${Date.now()}-${Math.random()}` } : {}),
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -85,17 +85,21 @@ async function customer(subdomain = null, country = 'NG') {
   const signup = await shopper.post('/v1/store/account/signup', { name: 'Chi Okafor', email, password: 'correct horse battery', country });
   assert.equal(signup.status, 201, JSON.stringify(signup.json));
   assert.equal((await shopper.post('/v1/store/account/email/verify', { code: await lastEmailCode(server.app, email) })).status, 200);
+  // Spending needs the transaction PIN, set with a code emailed to the confirmed address.
+  assert.equal((await shopper.post('/v1/store/account/transaction-pin/code')).status, 200);
+  assert.equal((await shopper.post('/v1/store/account/transaction-pin', { code: await lastEmailCode(server.app, email), pin: '246802' })).status, 200);
   shopper.id = signup.json.customer.id;
   shopper.signup = signup.json.customer;
   return shopper;
 }
 
-/** Tops a bitocard.com customer's Nigerian wallet up through Stripe, paid and confirmed. */
-async function topUpWithStripe(shopper, amount) {
-  const started = await shopper.post('/v1/store/wallet/top-ups', { amount, method: 'stripe', return_url: returnUrl });
+/** Tops a bitocard.com customer's Nigerian wallet up through Flutterwave (naira never goes through Stripe), paid and confirmed. */
+let charges = 9_000;
+async function topUpWithFlutterwave(shopper, amount) {
+  const started = await shopper.post('/v1/store/wallet/top-ups', { amount, method: 'flutterwave', return_url: returnUrl });
   assert.equal(started.status, 201, JSON.stringify(started.json));
-  const payment = await prisma.payment.findUniqueOrThrow({ where: { id: started.json.id } });
-  Object.assign(stripe.state.sessions[payment.providerTransactionId], { status: 'complete', payment_status: 'paid' });
+  const reference = flw.calls.findLast(call => call.url === '/payments').body.tx_ref;
+  flw.state.charges[reference] = { id: (charges += 1), status: 'successful', amount: amount / 100, currency: 'NGN', app_fee: 0 };
   return (await shopper.get(`/v1/store/wallet/top-ups/${started.json.id}`)).json;
 }
 
@@ -118,14 +122,14 @@ describe('customer wallets on bitocard.com', () => {
     assert.equal(await prisma.checkout.count({ where: { customerId: shopper.id } }), 0, 'nothing kept');
   });
 
-  test('a Stripe top-up is credited once, then spent: the order is delivered and the wallet charged the price', async () => {
+  test('a top-up is credited once, then spent: the order is delivered and the wallet charged the price', async () => {
     const product = await giftCard('Amazon Spend Card', ['SPEND-CODE-0001']);
     const shopper = await customer();
     const wallet = await shopper.get('/v1/store/wallet');
     assert.deepEqual([wallet.json.enabled, wallet.json.currency, wallet.json.balance], [true, 'NGN', 0]);
-    assert.deepEqual(wallet.json.top_up_methods.map(item => item.id), ['stripe', 'flutterwave'], "the market's checkout methods");
+    assert.deepEqual(wallet.json.top_up_methods.map(item => item.id), ['flutterwave'], "the market's checkout methods that take naira (never Stripe)");
 
-    const topUp = await topUpWithStripe(shopper, 10_000_000);
+    const topUp = await topUpWithFlutterwave(shopper, 10_000_000);
     assert.deepEqual([topUp.status, topUp.amount, topUp.currency], ['succeeded', 10_000_000, 'NGN']);
     assert.equal((await shopper.get(`/v1/store/wallet/top-ups/${topUp.id}`)).json.status, 'succeeded');
     assert.equal((await shopper.get('/v1/store/wallet')).json.balance, 10_000_000);
@@ -142,19 +146,35 @@ describe('customer wallets on bitocard.com', () => {
     const activity = (await shopper.get('/v1/store/wallet/transactions')).json.data;
     assert.deepEqual(activity.map(item => [item.type, item.amount]), [['wallet_purchase', -bought.json.amount], ['customer_top_up', 10_000_000]]);
     assert.equal(activity[0].checkout_id, bought.json.id);
+
+    // Finance can record a chargeback from the order's page: paid from the wallet, the top-up it came in through is
+    // listed (never a Stripe one, which Stripe reports itself), and it is marked once a chargeback is recorded.
+    const dollars = await shopper.post('/v1/store/wallet/top-ups', { amount: 5_000, currency: 'USD', method: 'stripe', return_url: returnUrl });
+    const stripePaid = await prisma.payment.findUniqueOrThrow({ where: { id: dollars.json.id } });
+    Object.assign(stripe.state.sessions[stripePaid.providerTransactionId], { status: 'complete', payment_status: 'paid' });
+    await shopper.get(`/v1/store/wallet/top-ups/${dollars.json.id}`);
+    await prisma.payment.update({ where: { id: stripePaid.id }, data: { completedAt: new Date(Date.now() - 60_000) } });
+    const traced = await admin.get(`/v1/admin/orders/${bought.json.order.id}`);
+    assert.deepEqual(
+      traced.json.chargeable_payments.map(item => [item.id, item.gateway, item.purpose, item.amount, item.currency, item.disputed]),
+      [[topUp.id, 'flutterwave', 'customer_top_up', 10_000_000, 'NGN', false]],
+    );
+    const recorded = await admin.post('/v1/admin/chargebacks', { payment_id: topUp.id, provider_dispute_id: `FLW-${topUp.id}`, reason: 'From the order page' });
+    assert.equal(recorded.status, 201, JSON.stringify(recorded.json));
+    assert.equal((await admin.get(`/v1/admin/orders/${bought.json.order.id}`)).json.chargeable_payments[0].disputed, true);
     await ledgerOk();
   });
 
   test('a top-up the customer gave up on is cancelled: Stripe’s page expires and the wallet is not credited', async () => {
     const shopper = await customer();
-    const started = await shopper.post('/v1/store/wallet/top-ups', { amount: 75_000, method: 'stripe', return_url: returnUrl });
+    const started = await shopper.post('/v1/store/wallet/top-ups', { amount: 75_000, currency: 'USD', method: 'stripe', return_url: returnUrl });
     assert.equal(started.status, 201, JSON.stringify(started.json));
     const payment = await prisma.payment.findUniqueOrThrow({ where: { id: started.json.id } });
     const cancelled = await shopper.post(`/v1/store/wallet/top-ups/${started.json.id}/cancel`, {});
     assert.equal(cancelled.status, 200, JSON.stringify(cancelled.json));
     assert.deepEqual([cancelled.json.status, cancelled.json.failure_reason], ['failed', 'You cancelled this payment.']);
     assert.equal(stripe.state.sessions[payment.providerTransactionId].status, 'expired');
-    assert.equal((await shopper.get('/v1/store/wallet')).json.balance, 0);
+    assert.equal((await shopper.get('/v1/store/wallet?currency=USD')).json.balance, 0);
     const stranger = await customer();
     assert.equal((await stranger.post(`/v1/store/wallet/top-ups/${started.json.id}/cancel`, {})).status, 404);
   });
@@ -162,7 +182,7 @@ describe('customer wallets on bitocard.com', () => {
   test('the customer sees the price first: a preview pays nothing, and paying that quote charges exactly it, once', async () => {
     const product = await giftCard('Amazon Preview Card', ['PREVIEW-CODE-0001', 'PREVIEW-CODE-0002']);
     const shopper = await customer();
-    await topUpWithStripe(shopper, 10_000_000);
+    await topUpWithFlutterwave(shopper, 10_000_000);
     const preview = await shopper.post('/v1/store/checkouts', { product_id: product.id, face_value: 2500, country: 'NG', return_url: returnUrl, preview: true });
     assert.equal(preview.status, 201, JSON.stringify(preview.json));
     assert.equal(preview.json.object, 'checkout_preview');
@@ -187,7 +207,7 @@ describe('customer wallets on bitocard.com', () => {
   test('a refunded wallet purchase goes back to the wallet, never to a card', async () => {
     const product = await giftCard('Amazon Return Card', ['RETURN-CODE-0001']);
     const shopper = await customer();
-    await topUpWithStripe(shopper, 5_000_000);
+    await topUpWithFlutterwave(shopper, 5_000_000);
     const bought = await shopper.post('/v1/store/checkouts', { product_id: product.id, face_value: 2500, country: 'NG', return_url: returnUrl });
     assert.equal(bought.json.status, 'completed');
     const refundsBefore = Object.keys(stripe.state.refunds).length;
@@ -202,11 +222,11 @@ describe('customer wallets on bitocard.com', () => {
   test('purchases at the same moment cannot overspend the wallet', async () => {
     const product = await giftCard('Amazon Race Card', ['RACE-CODE-0001', 'RACE-CODE-0002', 'RACE-CODE-0003', 'RACE-CODE-0004']);
     const first = await customer();
-    await topUpWithStripe(first, 10_000_000);
+    await topUpWithFlutterwave(first, 10_000_000);
     const price = (await first.post('/v1/store/checkouts', { product_id: product.id, face_value: 2500, country: 'NG', return_url: returnUrl })).json.amount;
     // Enough for one more purchase, not two.
     const racer = await customer();
-    await topUpWithStripe(racer, price + Math.floor(price / 2));
+    await topUpWithFlutterwave(racer, price + Math.floor(price / 2));
     const results = await Promise.all([1, 2, 3].map(() => racer.post('/v1/store/checkouts', { product_id: product.id, face_value: 2500, country: 'NG', return_url: returnUrl })));
     assert.deepEqual(results.map(item => item.status).sort(), [201, 402, 402], JSON.stringify(results.map(item => item.json?.error?.code ?? item.json.status)));
     assert.ok(results.filter(item => item.status === 402).every(item => item.json.error.code === 'wallet_balance_low'));
@@ -242,17 +262,17 @@ describe('customer wallets on bitocard.com', () => {
   test('switched off for the market: customers pay at checkout again, and can still spend what is left', async () => {
     const product = await giftCard('Amazon Leftover Card', ['LEFT-CODE-0001']);
     const shopper = await customer();
-    await topUpWithStripe(shopper, 5_000_000);
+    await topUpWithFlutterwave(shopper, 5_000_000);
     const off = await admin.put('/v1/admin/switches/customer_wallets', { country_code: 'NG', enabled: false });
     assert.equal(off.status, 200, JSON.stringify(off.json));
     try {
       const methods = await fetch(`${server.base}/v1/store/payment-methods?country=NG`).then(res => res.json());
-      assert.deepEqual([methods.wallet_required, methods.data.map(item => item.id)], [false, ['stripe', 'flutterwave']]);
+      assert.deepEqual([methods.wallet_required, methods.data.map(item => item.id)], [false, ['flutterwave']], 'naira at checkout: the local gateway only');
       const refused = await shopper.post('/v1/store/wallet/top-ups', { amount: 100_000, return_url: returnUrl });
       assert.deepEqual([refused.status, refused.json.error.code], [409, 'wallets_not_enabled']);
       const card = await shopper.post('/v1/store/checkouts', { product_id: product.id, face_value: 2500, country: 'NG', return_url: returnUrl });
       assert.equal(card.status, 201, JSON.stringify(card.json));
-      assert.equal(card.json.method.id, 'stripe');
+      assert.equal(card.json.method.id, 'flutterwave');
       const leftover = await shopper.post('/v1/store/checkouts', { product_id: product.id, face_value: 2500, country: 'NG', method: 'wallet', return_url: returnUrl });
       assert.equal(leftover.status, 201, JSON.stringify(leftover.json));
       assert.equal(leftover.json.method.id, 'wallet');
@@ -310,6 +330,9 @@ describe("a customer's country", () => {
     assert.equal(signup.status, 201, JSON.stringify(signup.json));
     assert.deepEqual([signup.json.customer.country, signup.json.customer.currency], ['GH', 'GHS']);
     assert.equal((await shopper.post('/v1/store/account/email/verify', { code: await lastEmailCode(server.app, email) })).status, 200);
+    // Spending needs the transaction PIN, set with a code emailed to the confirmed address.
+    assert.equal((await shopper.post('/v1/store/account/transaction-pin/code')).status, 200);
+    assert.equal((await shopper.post('/v1/store/account/transaction-pin', { code: await lastEmailCode(server.app, email), pin: '246802' })).status, 200);
     assert.deepEqual([(await shopper.get('/v1/store/account')).json.country, (await shopper.get('/v1/store/wallet')).json.currency], ['GH', 'GHS']);
 
     const moved = await shopper.post('/v1/store/account/profile', { country: 'NG' });

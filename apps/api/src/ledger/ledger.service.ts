@@ -33,6 +33,7 @@ export type PreparedEntry = Omit<EntryInput, 'lines'> & { postings: Array<{ acco
 const debitNormal = new Set<AccountKind>(['reseller_owed', 'provider_balance', 'processing_fees', 'supplier_float', 'cost_of_sales', 'promotions', 'airtime_inventory']);
 const resellerKinds = new Set<AccountKind>([
   'reseller_funding',
+  'reseller_funding_held',
   'reseller_earnings',
   'reseller_earnings_held',
   'reseller_reserved',
@@ -44,7 +45,7 @@ const resellerKinds = new Set<AccountKind>([
   'reserve_fiat',
 ]);
 /** A store customer's own money: their wallets, withdrawable sales and what is locked or paying out, never below zero. */
-const customerKinds = new Set<AccountKind>(['customer_wallet', 'customer_wallet_locked', 'customer_withdrawable', 'customer_payouts_pending', 'spin_rewards']);
+const customerKinds = new Set<AccountKind>(['customer_wallet', 'customer_wallet_held', 'customer_wallet_locked', 'customer_withdrawable', 'customer_payouts_pending', 'spin_rewards']);
 export const insufficientFunds = () =>
   new ApiError(HttpStatus.PAYMENT_REQUIRED, 'invalid_request_error', 'insufficient_funds', 'The wallet balance is too low for this.');
 

@@ -848,6 +848,11 @@ enum LedgerMode {
 enum AccountKind {
   /// Topped-up money: pays wholesale cost, never withdrawn.
   reseller_funding
+  /// A reseller's US dollar top-up through a gateway, held for the funding hold (`USD_FUNDING_HOLD_HOURS`) before it
+  /// joins `reseller_funding`. Never spent while held.
+  reseller_funding_held
+  /// A customer's US dollar top-up through a gateway, held for the funding hold before it joins `customer_wallet`.
+  customer_wallet_held
   /// What a reseller owes BitoCard for usage their wallet could not pay when it happened (debit-normal: an asset of
   /// BitoCard's). Paid off by their next top-ups, oldest invoice first. Never below zero.
   reseller_owed
@@ -1190,6 +1195,10 @@ model Payment {
   failureReason           String?          @map("failure_reason")
   createdAt               DateTime         @default(now()) @map("created_at")
   completedAt             DateTime?        @map("completed_at")
+  /// A US dollar top-up held before it can be spent: released to the wallet at this time (null: credited at once).
+  heldUntil               DateTime?        @map("held_until")
+  /// When a held top-up was released to the wallet.
+  releasedAt              DateTime?        @map("released_at")
   /// Money the provider took that BitoCard cannot credit: paid after the payment was closed (`late`) or for another amount
   /// (`mismatch`). Admins are told and it is refunded in full through the same gateway.
   unmatchedReason         String?          @map("unmatched_reason")

@@ -195,6 +195,7 @@ export const configSchema = z.object({
    * minutes (10 to 1440). Money paid after that is refunded, never credited.
    */
   PAYMENT_TIMEOUT_MINUTES: z.coerce.number().int().min(10).max(1440).default(1440),
+  USD_FUNDING_HOLD_HOURS: z.coerce.number().int().min(0).max(720).default(48),
   /** on: customer checkout on bitocard.com runs in the sandbox (simulated payment pages and SANDBOX- codes), for testing before launch. */
   CHECKOUT_SANDBOX: flag.prefault('off'),
 

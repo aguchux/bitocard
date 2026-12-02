@@ -24,6 +24,9 @@ export type Wallet = {
   };
   /** Withdrawals on their way to the bank. */
   payouts_in_progress: number;
+  /** US dollar top-ups held before they can be spent (card and PayPal), and when the next joins `available`. */
+  funding_on_hold?: number;
+  funding_release_at?: string | null;
   /** The country's smallest withdrawal; null on the US dollar wallet (withdrawals are from the country wallet). */
   minimum_withdrawal: number | null;
   /** Both wallets: the country's currency first (`primary`), then US dollars. */

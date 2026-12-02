@@ -850,6 +850,7 @@ export class OrdersService {
             refunded_at: checkout.refundedAt?.toISOString() ?? null,
           }
         : null,
+      chargeable_payments: await this.chargeablePayments(order, checkout),
       attempts: order.attempts.map(a => ({ supplier: a.supplierCode, reference: a.reference, action: a.action, outcome: a.outcome, detail: a.detail, at: a.createdAt.toISOString() })),
       notifications: notifications.map(n => ({ id: n.id, supplier: n.supplierCode, event_type: n.eventType, status: n.status, received_at: n.receivedAt.toISOString() })),
       ledger: entries.map(e => ({
@@ -859,6 +860,39 @@ export class OrdersService {
         postings: e.postings.map(p => ({ account: p.account.kind, owner: p.account.ownerKey, currency: p.account.currency, amount: Number(p.amountMinor) })),
       })),
     };
+  }
+
+  /**
+   * The payments into BitoCard's gateways a chargeback about this order could be against, for finance to record one
+   * from the order's page: the checkout's own payment when the customer paid through a gateway; else (paid from a
+   * wallet) the buyer's top-ups of the 180 days before the order, newest first, since the money came in through one of
+   * them. Stripe's are left out (Stripe reports its own) and so are payments into a reseller's own gateway.
+   */
+  private async chargeablePayments(order: { customerId: string | null; resellerId: string; mode: LedgerMode; createdAt: Date }, checkout: { paymentId: string | null } | null) {
+    const gateway = { status: 'succeeded' as const, mode: order.mode, connectionId: null, provider: { not: 'stripe' } };
+    const payments = checkout?.paymentId
+      ? await this.prisma.payment.findMany({ where: { id: checkout.paymentId, ...gateway } })
+      : await this.prisma.payment.findMany({
+          where: {
+            ...gateway,
+            ...(order.customerId ? { customerId: order.customerId, purpose: 'customer_top_up' } : { resellerId: order.resellerId, customerId: null, purpose: 'wallet_top_up' }),
+            completedAt: { gte: new Date(order.createdAt.getTime() - 180 * 86_400_000), lte: order.createdAt },
+          },
+          orderBy: { completedAt: 'desc' },
+          take: 10,
+        });
+    const disputed = new Set((await this.prisma.chargeback.findMany({ where: { paymentId: { in: payments.map(p => p.id) } }, select: { paymentId: true } })).map(c => c.paymentId));
+    return payments.map(payment => ({
+      id: payment.id,
+      reference: payment.reference,
+      purpose: payment.purpose,
+      gateway: payment.provider,
+      amount: minor(payment.amountMinor),
+      currency: payment.currency,
+      paid_at: payment.completedAt?.toISOString() ?? null,
+      /** A chargeback is already recorded against it. */
+      disputed: disputed.has(payment.id),
+    }));
   }
 
   /**

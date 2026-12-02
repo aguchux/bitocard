@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useParams } from "next/navigation";
-import { CheckCircle2, Plus, RefreshCw, Trash2, Undo2, XCircle } from "lucide-react";
+import { CheckCircle2, Plus, RefreshCw, ShieldAlert, Trash2, Undo2, XCircle } from "lucide-react";
 import {
   ActionDialog,
   Button,
@@ -29,6 +29,7 @@ import {
 } from "@bitocard/admin-ui";
 import { AdminShell, AppLink, can, useAdmin } from "@bitocard/admin-ui/shell";
 import { useOrderQuery, useRefundOrderMutation, useRequeryOrderMutation, useResolveOrderMutation } from "@bitocard/api-client/admin";
+import { OrderChargeback } from "@/components/order-chargeback";
 
 type Delivery = { kind: "gift_card" | "licence_key" | "token" | "confirmation" | "vpn_account"; code: string; pin: string; serial: string };
 const emptyDelivery = (): Delivery => ({ kind: "gift_card", code: "", pin: "", serial: "" });
@@ -43,6 +44,7 @@ export default function OrderPage() {
   const [dialog, setDialog] = useState<"complete" | "fail" | "refund" | null>(null);
   const [deliveries, setDeliveries] = useState<Delivery[]>([]);
   const [supplierRefunded, setSupplierRefunded] = useState(false);
+  const [recordingChargeback, setRecordingChargeback] = useState(false);
 
   const title = order ? (order.receipt_number ?? `Order #${order.id.slice(0, 8)}`) : "Order";
   const money = (amount: number) => (order ? formatMoney(amount, order.currency) : "");
@@ -94,6 +96,11 @@ export default function OrderPage() {
                 {order.status === "completed" && can(admin, "finance") ? (
                   <Button variant="secondary" icon={<Undo2 className="size-4" aria-hidden />} onClick={() => setDialog("refund")}>
                     Refund
+                  </Button>
+                ) : null}
+                {order.mode === "live" && can(admin, "finance") ? (
+                  <Button variant="secondary" icon={<ShieldAlert className="size-4" aria-hidden />} onClick={() => setRecordingChargeback(true)}>
+                    Record chargeback
                   </Button>
                 ) : null}
               </>
@@ -338,6 +345,7 @@ export default function OrderPage() {
             onConfirm={reason => resolve({ id: order.id, outcome: "failed", reason }).unwrap()}
           />
 
+          <OrderChargeback open={recordingChargeback} onClose={() => setRecordingChargeback(false)} payments={order.chargeable_payments ?? []} />
           <ActionDialog
             open={dialog === "refund"}
             onClose={() => setDialog(null)}

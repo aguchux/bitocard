@@ -132,7 +132,7 @@ describe('PayPal through the API', () => {
   let admin;
 
   before(async () => {
-    server = await startApp({ env: paypal.env });
+    server = await startApp({ env: { ...paypal.env, USD_FUNDING_HOLD_HOURS: '0' } });
     admin = await adminClient(server, ['operations', 'finance']);
   });
 
@@ -140,7 +140,7 @@ describe('PayPal through the API', () => {
     await server?.close();
   });
 
-  test('a bitocard.com customer tops up in naira with PayPal: charged in US dollars, credited once captured on their return', async () => {
+  test('a bitocard.com customer tops up their US dollar wallet with PayPal (never naira): credited once captured on their return', async () => {
     const prisma = server.app.get((await import('../dist/database/prisma.service.js')).PrismaService);
     const fresh = new Date(Date.now() + 3600_000);
     for (const source of ['open_exchange_rates', 'flutterwave']) await prisma.exchangeRate.create({ data: { currency: 'NGN', source, unitsPerUsd: 1500, fetchedAt: fresh } });
@@ -164,21 +164,21 @@ describe('PayPal through the API', () => {
     assert.equal((await shopper('POST', '/v1/store/account/transaction-pin/code')).status, 200);
     assert.equal((await shopper('POST', '/v1/store/account/transaction-pin', { code: await lastEmailCode(server.app, email), pin: '246802' })).status, 200);
 
-    const started = await shopper('POST', '/v1/store/wallet/top-ups', { amount: 1_500_000, method: 'paypal', return_url: 'https://bitocard.com/account/wallet' });
+    const naira = await shopper('POST', '/v1/store/wallet/top-ups', { amount: 1_500_000, method: 'paypal', return_url: 'https://bitocard.com/account/wallet' });
+    assert.deepEqual([naira.status, naira.json.error?.code], [400, 'payment_method_unavailable'], 'a local currency never goes through PayPal');
+    const started = await shopper('POST', '/v1/store/wallet/top-ups', { amount: 1_000, currency: 'USD', method: 'paypal', return_url: 'https://bitocard.com/account/wallet' });
     assert.equal(started.status, 201, JSON.stringify(started.json));
     const payment = await prisma.payment.findUniqueOrThrow({ where: { id: started.json.id } });
-    // NGN 15,000 at 1,500 is US$10, plus BitoCard's exchange margin: never less than what is owed.
-    assert.deepEqual([payment.provider, payment.chargeCurrency], ['paypal', 'USD']);
-    assert.ok(payment.chargeAmountMinor >= 1_000n && payment.chargeAmountMinor < 1_100n, String(payment.chargeAmountMinor));
+    assert.deepEqual([payment.provider, payment.currency, payment.chargeCurrency], ['paypal', 'USD', null], 'charged in its own currency');
     const sent = paypal.state.orders[payment.providerTransactionId].body.purchase_units[0].amount;
-    assert.deepEqual([sent.currency_code, sent.value], ['USD', (Number(payment.chargeAmountMinor) / 100).toFixed(2)]);
+    assert.deepEqual([sent.currency_code, sent.value], ['USD', '10.00']);
 
-    // The payer approves on PayPal and comes back: reading the top-up captures it and credits the naira owed.
+    // The payer approves on PayPal and comes back: reading the top-up captures it and credits the dollars.
     paypal.state.orders[payment.providerTransactionId].status = 'APPROVED';
     const back = await shopper('GET', `/v1/store/wallet/top-ups/${started.json.id}`);
     assert.equal(back.json.status, 'succeeded', JSON.stringify(back.json));
-    const wallet = await shopper('GET', '/v1/store/wallet');
-    assert.equal(wallet.json.wallets.find(item => item.currency === 'NGN').balance, 1_500_000);
+    const wallet = await shopper('GET', '/v1/store/wallet?currency=USD');
+    assert.equal(wallet.json.wallets.find(item => item.currency === 'USD').balance, 1_000);
     assert.equal((await admin.get('/v1/admin/ledger/check')).json.ok, true);
   });
 

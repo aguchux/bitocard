@@ -5,9 +5,10 @@ import { PrismaService } from '../database/prisma.service.js';
 import { type Chargeback, type Payment, Prisma } from '../generated/prisma/client.js';
 import { LedgerService } from '../ledger/ledger.service.js';
 import { minor } from '../ledger/mode.js';
-import { WalletService } from '../ledger/wallet.service.js';
+import { WalletService, walletCurrencies } from '../ledger/wallet.service.js';
 import { InboxService } from '../notifications/inbox.service.js';
 import { formatMoney } from '../notifications/templates.js';
+import { releaseHeldPayment } from './funding-hold.js';
 import { PaymentProviders } from './payment-providers.js';
 import { inPaymentCurrency } from './payments.service.js';
 
@@ -218,13 +219,17 @@ export class ChargebacksService {
     const { currency } = await this.wallets.currencyOf(chargeback.resellerId);
     let held = 0n;
     let holdId: string | null = null;
-    if (currency === chargeback.currency) {
-      const wallet = await this.wallets.wallet(chargeback.resellerId, chargeback.mode);
+    // The country's wallet, or the US dollar one (Stripe and PayPal take only US dollars).
+    if (walletCurrencies(currency).includes(chargeback.currency)) {
+      // A reseller's US dollar top-up still inside its funding hold is released first, so the hold below can take it.
+      const payment = await this.prisma.payment.findUniqueOrThrow({ where: { id: chargeback.paymentId } });
+      if (!payment.customerId && payment.heldUntil && !payment.releasedAt) await releaseHeldPayment(this.prisma, this.ledger, payment, 'US dollar top-up released from its hold: disputed by the cardholder');
+      const wallet = await this.wallets.wallet(chargeback.resellerId, chargeback.mode, chargeback.currency);
       const available = BigInt(wallet.available);
       const amount = available < chargeback.amountMinor ? available : chargeback.amountMinor;
       if (amount > 0n) {
         try {
-          const hold = await this.wallets.hold({ resellerId: chargeback.resellerId, mode: chargeback.mode, amount, reference: `chargeback:${chargeback.id}`, description: 'Chargeback: held until decided' });
+          const hold = await this.wallets.hold({ resellerId: chargeback.resellerId, mode: chargeback.mode, amount, currency: chargeback.currency, reference: `chargeback:${chargeback.id}`, description: 'Chargeback: held until decided' });
           held = hold.amountMinor;
           holdId = hold.id;
         } catch (error) {

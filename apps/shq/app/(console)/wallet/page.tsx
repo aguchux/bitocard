@@ -134,7 +134,21 @@ function Wallets() {
           {wallet.error && !wallet.isFetching ? <RefreshFailed message={errorMessage(wallet.error, "Could not load your wallet.")} onRetry={wallet.refetch} /> : null}
           <WalletSwitch wallets={wallets} value={currency} onChange={choose} />
           {dollars ? (
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              <StatCard
+                label="Top-ups on hold"
+                value={money(data?.funding_on_hold ?? 0)}
+                icon={<Hourglass aria-hidden />}
+                tone="amber"
+                loading={loading}
+                footer={
+                  <p className="text-xs text-muted">
+                    {data?.funding_release_at
+                      ? `Joins your available dollars ${formatRelative(data.funding_release_at)} (${formatDateTime(data.funding_release_at)}).`
+                      : "Card and PayPal top-ups in dollars are held for a while before they can be spent."}
+                  </p>
+                }
+              />
               <StatCard
                 label={`Available in your ${walletName(currency)}`}
                 value={money(data?.available)}

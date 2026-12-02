@@ -18,12 +18,13 @@ let check;
 
 before(async () => {
   [stripe, flw] = await Promise.all([fakeStripe(), fakeFlutterwave()]);
-  server = await startApp({ env: { ...stripe.env, ...flw.env } });
+  // Stripe takes only US dollars, which wait 48 hours by default: credited at once here (the hold has its own tests).
+  server = await startApp({ env: { ...stripe.env, ...flw.env, USD_FUNDING_HOLD_HOURS: '0' } });
   prisma = server.app.get((await import('../dist/database/prisma.service.js')).PrismaService);
   wallets = server.app.get((await import('../dist/ledger/wallet.service.js')).WalletService);
   admin = await adminClient(server);
   check = await responseChecker(server.app);
-  // Stripe alone, so it takes naira top-ups (local gateways come first wherever one is on); Flutterwave's own test switches.
+  // Stripe for top-ups (it takes the US dollar wallet's); Flutterwave's own test switches.
   assert.equal((await admin.put('/v1/admin/countries/NG/payment-methods', { purpose: 'wallet_top_up', enabled: ['stripe'] })).status, 200);
 });
 
@@ -39,15 +40,17 @@ function stripeWebhook(body) {
 }
 
 const disputeEvent = (id, type = 'charge.dispute.created') => ({ type, data: { object: { id, object: 'dispute' } } });
-const wallet = async browser => (await browser.get('/v1/wallet')).json;
-const balance = async (kind, extra = {}) => (await prisma.ledgerAccount.findFirst({ where: { kind, mode: 'live', currency: 'NGN', ...extra } }))?.balanceMinor ?? 0n;
+/** The US dollar wallet, which Stripe top-ups fund; `ngnWallet` the country's. */
+const wallet = async browser => (await browser.get('/v1/wallet?currency=USD')).json;
+const ngnWallet = async browser => (await browser.get('/v1/wallet')).json;
+const balance = async (kind, extra = {}) => (await prisma.ledgerAccount.findFirst({ where: { kind, mode: 'live', currency: 'USD', ...extra } }))?.balanceMinor ?? 0n;
 const ledgerOk = async () => assert.equal((await admin.get('/v1/admin/ledger/check')).json.ok, true);
 
-/** A verified Nigerian reseller who topped up by card through Stripe. */
+/** A verified Nigerian reseller who topped up their US dollar wallet by card through Stripe. */
 async function toppedUp(amount = 500_000) {
   const reseller = await resellerClient(server);
   await prisma.reseller.update({ where: { id: reseller.resellerId }, data: { status: 'active', verifiedAt: new Date(), verifiedName: 'Ada Obi' } });
-  const created = await reseller.browser.post('/v1/wallet/top-ups', { amount, method: 'stripe' });
+  const created = await reseller.browser.post('/v1/wallet/top-ups', { amount, method: 'stripe', currency: 'USD' });
   assert.equal(created.status, 201, JSON.stringify(created.json));
   const payment = await prisma.payment.findUniqueOrThrow({ where: { id: created.json.id } });
   Object.assign(stripe.state.sessions[payment.providerTransactionId], { status: 'complete', payment_status: 'paid' });
@@ -59,7 +62,7 @@ async function toppedUp(amount = 500_000) {
 let disputes = 0;
 function stripeDispute(intent, amount, status = 'needs_response') {
   const id = `dp_${(disputes += 1)}_${Date.now()}`;
-  stripe.state.disputes[id] = { amount, currency: 'ngn', status, payment_intent: intent, reason: 'fraudulent' };
+  stripe.state.disputes[id] = { amount, currency: 'usd', status, payment_intent: intent, reason: 'fraudulent' };
   return id;
 }
 
@@ -77,7 +80,8 @@ describe('Stripe chargebacks', () => {
     const open = await prisma.chargeback.findFirstOrThrow({ where: { providerDisputeId: id } });
     assert.deepEqual([open.status, open.paymentId, open.heldMinor, open.shortfallMinor, open.protected], ['open', payment.id, 500_000n, 0n, false]);
     const held = await wallet(browser);
-    assert.deepEqual([held.available, held.reserved], [100_000, 500_000], 'the disputed amount cannot be spent or withdrawn');
+    assert.deepEqual([held.available, held.reserved], [0, 500_000], 'the disputed amount cannot be spent');
+    assert.equal((await ngnWallet(browser)).available, 100_000);
     const payout = await browser.post('/v1/payouts', { amount: 100_000, bank_account_id: account.id });
     assert.equal(payout.json.error.code, 'payouts_on_hold');
     // The reseller sees it (through the dashboard and the API), without the gateway's dispute ID.
@@ -96,7 +100,7 @@ describe('Stripe chargebacks', () => {
     const lost = await prisma.chargeback.findUniqueOrThrow({ where: { id: open.id } });
     assert.equal(lost.status, 'lost');
     const after = await wallet(browser);
-    assert.deepEqual([after.available, after.reserved], [100_000, 0]);
+    assert.deepEqual([after.available, after.reserved], [0, 0]);
     assert.equal(stripeBefore - (await balance('provider_balance', { ownerKey: 'provider:stripe' })), 500_000n, 'paid back from BitoCard’s Stripe balance');
     assert.notEqual((await browser.post('/v1/payouts', { amount: 100_000, bank_account_id: account.id })).json.error?.code, 'payouts_on_hold', 'covered in full: withdrawals no longer wait for it');
     await ledgerOk();
@@ -116,7 +120,7 @@ describe('Stripe chargebacks', () => {
 
   test('a wallet that cannot cover it: the rest is a shortfall BitoCard bears, and withdrawals wait until finance clears it', async () => {
     const { browser, intent, resellerId } = await toppedUp(500_000);
-    await wallets.hold({ resellerId, mode: 'live', amount: 300_000n, reference: `spent:${resellerId}`, description: 'Spent on an order' });
+    await wallets.hold({ resellerId, mode: 'live', amount: 300_000n, reference: `spent:${resellerId}`, description: 'Spent on an order', currency: 'USD' });
     const id = stripeDispute(intent, 500_000);
     await stripeWebhook(disputeEvent(id));
     const open = await prisma.chargeback.findFirstOrThrow({ where: { providerDisputeId: id } });
@@ -153,7 +157,7 @@ describe('chargebacks that stopped part way are completed', () => {
     const id = stripeDispute(intent, 250_000);
     // As if a run created the chargeback and then stopped: no hold, no shortfall.
     const row = await prisma.chargeback.create({
-      data: { paymentId: payment.id, resellerId: payment.resellerId, mode: 'live', provider: 'stripe', providerDisputeId: id, amountMinor: 250_000n, currency: 'NGN', protected: false, reason: 'fraudulent' },
+      data: { paymentId: payment.id, resellerId: payment.resellerId, mode: 'live', provider: 'stripe', providerDisputeId: id, amountMinor: 250_000n, currency: 'USD', protected: false, reason: 'fraudulent' },
     });
     assert.equal((await wallet(browser)).available, 250_000, 'nothing held yet');
     await stripeWebhook(disputeEvent(id, 'charge.dispute.updated'));
@@ -169,7 +173,7 @@ describe('chargebacks that stopped part way are completed', () => {
     const stripeBefore = await balance('provider_balance', { ownerKey: 'provider:stripe' });
     const id = stripeDispute(intent, 150_000, 'lost');
     await prisma.chargeback.create({
-      data: { paymentId: payment.id, resellerId: payment.resellerId, mode: 'live', provider: 'stripe', providerDisputeId: id, amountMinor: 150_000n, currency: 'NGN', protected: false, reason: 'fraudulent' },
+      data: { paymentId: payment.id, resellerId: payment.resellerId, mode: 'live', provider: 'stripe', providerDisputeId: id, amountMinor: 150_000n, currency: 'USD', protected: false, reason: 'fraudulent' },
     });
     await stripeWebhook(disputeEvent(id, 'charge.dispute.closed'));
     const lost = await prisma.chargeback.findFirstOrThrow({ where: { providerDisputeId: id } });
@@ -216,7 +220,7 @@ describe('chargebacks recorded by finance', () => {
     const reference = flw.calls.findLast(c => c.url === '/payments').body.tx_ref;
     flw.state.charges[reference] = { id: 7701, status: 'successful', amount: 2000, currency: 'NGN', app_fee: 0 };
     await reseller.browser.get(`/v1/wallet/top-ups/${created.json.id}`);
-    assert.equal((await wallet(reseller.browser)).available, 200_000);
+    assert.equal((await ngnWallet(reseller.browser)).available, 200_000);
 
     const support = await adminClient(server, ['support']);
     assert.equal((await support.post('/v1/admin/chargebacks', { payment_id: created.json.id, provider_dispute_id: 'FLW-CB-1', reason: 'Chargeback in the dashboard' })).status, 403);
@@ -225,7 +229,7 @@ describe('chargebacks recorded by finance', () => {
     assert.deepEqual([recorded.json.status, recorded.json.held, recorded.json.provider], ['open', 200_000, 'flutterwave']);
     const again = await admin.post('/v1/admin/chargebacks', { payment_id: created.json.id, provider_dispute_id: 'FLW-CB-1', reason: 'Recorded twice' });
     assert.equal(again.json.id, recorded.json.id, 'one per gateway dispute');
-    assert.equal((await wallet(reseller.browser)).available, 0);
+    assert.equal((await ngnWallet(reseller.browser)).available, 0);
 
     const listed = await admin.get(`/v1/admin/chargebacks?status=open&reseller_id=${reseller.resellerId}`);
     assert.deepEqual(listed.json.data.map(item => item.id), [recorded.json.id]);
@@ -233,7 +237,7 @@ describe('chargebacks recorded by finance', () => {
     assert.equal(won.json.status, 'won');
     const twice = await admin.post(`/v1/admin/chargebacks/${recorded.json.id}/resolve`, { outcome: 'lost', reason: 'Changed mind' });
     assert.equal(twice.json.error.code, 'chargeback_closed', 'decided once');
-    assert.equal((await wallet(reseller.browser)).available, 200_000);
+    assert.equal((await ngnWallet(reseller.browser)).available, 200_000);
     assert.ok(await prisma.auditLog.findFirst({ where: { action: 'chargeback.won', targetId: recorded.json.id } }));
     await ledgerOk();
   });

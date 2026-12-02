@@ -36,7 +36,7 @@ export const adminChargebacksApi = bitocardApi.injectEndpoints({
     }),
     recordChargeback: build.mutation<Chargeback, RecordChargebackInput>({
       query: body => ({ url: '/v1/admin/chargebacks', method: 'POST', body }),
-      invalidatesTags: ['Chargeback', 'Activity', 'Reseller'],
+      invalidatesTags: ['Chargeback', 'Activity', 'Reseller', 'Order'],
     }),
     resolveChargeback: build.mutation<Chargeback, { id: string; outcome: 'won' | 'lost'; reason: string }>({
       query: ({ id, ...body }) => ({ url: `/v1/admin/chargebacks/${id}/resolve`, method: 'POST', body }),

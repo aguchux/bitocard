@@ -17,7 +17,7 @@ let product;
 
 before(async () => {
   [stripe, flw] = await Promise.all([fakeStripe(), fakeFlutterwave()]);
-  server = await startApp({ env: { ...stripe.env, ...flw.env, CRON_SECRET: 'cron-secret' } });
+  server = await startApp({ env: { ...stripe.env, ...flw.env, CRON_SECRET: 'cron-secret', USD_FUNDING_HOLD_HOURS: '0' } });
   prisma = server.app.get((await import('../dist/database/prisma.service.js')).PrismaService);
   fx = server.app.get((await import('../dist/fx/fx.service.js')).FxService);
   admin = await adminClient(server);
@@ -34,7 +34,7 @@ before(async () => {
   const sandboxOff = await admin.put('/v1/admin/integrations/checkout', { values: { CHECKOUT_SANDBOX: false }, code: await adminCode(server, admin) });
   assert.equal(sandboxOff.status, 200, JSON.stringify(sandboxOff.json));
   for (const country of ['NG', 'KE']) {
-    assert.equal((await admin.put(`/v1/admin/countries/${country}/payment-methods`, { purpose: 'checkout', enabled: ['stripe'] })).status, 200);
+    assert.equal((await admin.put(`/v1/admin/countries/${country}/payment-methods`, { purpose: 'checkout', enabled: ['stripe', 'flutterwave'] })).status, 200);
   }
   const created = await admin.post('/v1/admin/stock', {
     category: 'gift_cards',
@@ -69,7 +69,7 @@ function storeServer() {
       method,
       headers: {
         ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
-        ...(token ? { 'bitocard-customer-session': token } : {}),
+        ...(token ? { 'bitocard-customer-session': token, 'bitocard-transaction-pin': '246802' } : {}),
         ...(method === 'POST' ? { 'idempotency-key': `store-${Date.now()}-${Math.random()}` } : {}),
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -89,6 +89,9 @@ async function customer() {
   const signup = await shopper.post('/v1/store/account/signup', { name: 'Ada Obi', email, password: 'correct horse battery', country: 'NG' });
   assert.equal(signup.status, 201, JSON.stringify(signup.json));
   assert.equal((await shopper.post('/v1/store/account/email/verify', { code: await lastEmailCode(server.app, email) })).status, 200);
+  // Spending needs the transaction PIN, set with a code emailed to the confirmed address.
+  assert.equal((await shopper.post('/v1/store/account/transaction-pin/code')).status, 200);
+  assert.equal((await shopper.post('/v1/store/account/transaction-pin', { code: await lastEmailCode(server.app, email), pin: '246802' })).status, 200);
   shopper.id = signup.json.customer.id;
   return shopper;
 }
@@ -128,13 +131,13 @@ describe('many wallets', () => {
     assert.equal((await shopper.post('/v1/store/wallet/wallets', { currency: 'NGN' })).json.error.code, 'wallet_exists');
     assert.deepEqual((await shopper.get('/v1/store/wallet/currencies')).json.data, [], 'a currency held is not offered again');
 
-    // Its top-ups use Kenya's own methods (Stripe switched on there).
+    // Its top-ups use Kenya's own local methods (never Stripe, which takes only US dollars).
     const kes = (await shopper.get('/v1/store/wallet?currency=KES')).json;
     assert.deepEqual([kes.currency, kes.reserved_accounts_available], ['KES', false], 'bank account numbers stay on the home wallet');
-    assert.ok(kes.top_up_methods.some(method => method.id === 'stripe'));
-    const started = await shopper.post('/v1/store/wallet/top-ups', { amount: 50_000, method: 'stripe', currency: 'KES', return_url: returnUrl });
+    assert.deepEqual(kes.top_up_methods.map(method => method.id), ['flutterwave']);
+    const started = await shopper.post('/v1/store/wallet/top-ups', { amount: 50_000, method: 'flutterwave', currency: 'KES', return_url: returnUrl });
     assert.equal(started.status, 201, JSON.stringify(started.json));
-    assert.deepEqual([started.json.currency, started.json.method.id], ['KES', 'stripe']);
+    assert.deepEqual([started.json.currency, started.json.method.id], ['KES', 'flutterwave']);
 
     // Admins see every wallet the customer holds, home first.
     const seen = await admin.get(`/v1/admin/storefront/customers/${shopper.id}`);

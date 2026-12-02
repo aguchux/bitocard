@@ -21,6 +21,7 @@ import { InboxService } from '../notifications/inbox.service.js';
 import { formatMoney } from '../notifications/templates.js';
 import type { ChargeResult, CheckoutProvider, PaymentRef, ReservedAccountProvider } from './providers.js';
 import { PaystackProvider } from './paystack.provider.js';
+import { releaseHeldPayment } from './funding-hold.js';
 
 /** What a payment record gives its provider to look it up: what the gateway charged (another currency, if it did). */
 export const paymentRef = (payment: Payment): PaymentRef => ({
@@ -524,12 +525,14 @@ export class PaymentsService {
     payment: Pick<Payment, 'resellerId' | 'currency' | 'provider' | 'amountMinor'> & { customerId?: string | null },
     fee: bigint,
     to: 'reseller_funding' | 'customer_payments' = 'reseller_funding',
+    held = false,
   ): Line[] {
     const safeFee = fee > 0n && fee < payment.amountMinor ? fee : 0n;
-    // A customer's top-up goes to their own wallet; the gateway's fee is still BitoCard's cost.
+    // A customer's top-up goes to their own wallet; the gateway's fee is still BitoCard's cost. Held (US dollars, the
+    // funding hold), it goes to the held account and is released to the wallet when the hold ends.
     const credited: Line = payment.customerId
-      ? { account: { kind: 'customer_wallet', currency: payment.currency, customerId: payment.customerId }, credit: payment.amountMinor }
-      : { account: { kind: to, currency: payment.currency, resellerId: payment.resellerId }, credit: payment.amountMinor };
+      ? { account: { kind: held ? 'customer_wallet_held' : 'customer_wallet', currency: payment.currency, customerId: payment.customerId }, credit: payment.amountMinor }
+      : { account: { kind: held ? 'reseller_funding_held' : to, currency: payment.currency, resellerId: payment.resellerId }, credit: payment.amountMinor };
     return [
       { account: { kind: 'provider_balance', currency: payment.currency, provider: payment.provider }, debit: payment.amountMinor - safeFee },
       ...(safeFee > 0n ? [{ account: { kind: 'processing_fees' as const, currency: payment.currency, provider: payment.provider }, debit: safeFee }] : []),
@@ -579,6 +582,69 @@ export class PaymentsService {
     });
   }
 
+  /**
+   * US dollar funding is held before it can be spent (the owner's rule, 2 December 2026): a live top-up in US dollars
+   * through a gateway (card or PayPal, disputable for weeks), a reseller's or a customer's, is credited to a held
+   * account until this time, then released to the wallet by the `payments` job. Null: credited at once (any other
+   * currency, the sandbox, a checkout, or the hold set to 0 in Settings > Integrations > Customer checkout).
+   */
+  private holdUntil(payment: Pick<Payment, 'currency' | 'mode' | 'purpose'>) {
+    const hours = this.config.USD_FUNDING_HOLD_HOURS;
+    if (payment.currency !== 'USD' || payment.mode !== 'live' || hours <= 0) return null;
+    if (payment.purpose !== 'wallet_top_up' && payment.purpose !== 'customer_top_up') return null;
+    return new Date(Date.now() + hours * 3_600_000);
+  }
+
+  /** Tells the payer their US dollar top-up arrived and when it can be spent. */
+  private async heldNotice(payment: Payment, until: Date) {
+    const when = until.toUTCString().replace(/:\d\d GMT$/, ' UTC');
+    const content = {
+      subject: payment.id,
+      title: `${formatMoney(payment.amountMinor, payment.currency)} received, on hold`,
+      body: `Your top-up has been confirmed. US dollar top-ups are held before they can be spent: it joins your wallet on ${when}.`,
+      mode: payment.mode,
+    };
+    if (payment.customerId) {
+      const customer = await this.prisma.customer.findUnique({ where: { id: payment.customerId }, select: { id: true, storeId: true } });
+      if (customer) await this.inbox.customer({ customerId: customer.id, storeId: customer.storeId }, 'customer.wallet.credited', { ...content, subject: `${payment.id}:held`, link: '/account/wallet' });
+    } else {
+      await this.inbox.reseller(payment.resellerId, 'top_up.credited', { ...content, subject: `${payment.id}:held`, link: '/wallet' });
+    }
+  }
+
+  /**
+   * Releases held US dollar top-ups whose hold has ended: one entry each from the held account to the wallet
+   * (`payment:<id>:release`, so twice is once), claimed on the payment's `released_at`. Run by the `payments` job.
+   */
+  async releaseHeldFunding(limit = 200) {
+    const due = await this.prisma.payment.findMany({
+      where: { heldUntil: { lte: new Date() }, releasedAt: null, status: 'succeeded' },
+      orderBy: { heldUntil: 'asc' },
+      take: limit,
+    });
+    let released = 0;
+    for (const payment of due) {
+      const customer = Boolean(payment.customerId);
+      // A customer's top-up disputed with their card stays held until the chargeback is won (a lost one is finance's).
+      if (customer && (await this.prisma.chargeback.count({ where: { paymentId: payment.id, status: { in: ['open', 'lost'] } } })) > 0) continue;
+      try {
+        const done = await releaseHeldPayment(this.prisma, this.ledger, payment);
+        if (!done) continue;
+        released += 1;
+        if (customer) {
+          await this.customerToppedUp(payment, 'US dollar top-up');
+          await this.walletFunded?.({ sourceId: payment.id, customerId: payment.customerId!, mode: payment.mode, currency: payment.currency, amountMinor: payment.amountMinor });
+        } else {
+          await this.toppedUp(payment, 'US dollar top-up');
+        }
+      } catch (error) {
+        // A chargeback or refund may have taken the held money: left for finance, retried next run.
+        this.logger.error({ err: error, paymentId: payment.id }, 'Could not release a held top-up');
+      }
+    }
+    return { released };
+  }
+
   private async credit(payment: Payment, charged: ChargeResult) {
     const checkout = payment.purpose === 'checkout';
     // The gateway's fee comes in what it charged; booked in the payment's own currency (proportionally).
@@ -594,6 +660,7 @@ export class PaymentsService {
       return;
     }
     const customerTopUp = payment.purpose === 'customer_top_up';
+    const heldUntil = this.holdUntil(payment);
     const entry = await this.ledger.prepare({
       mode: payment.mode,
       type: checkout ? 'checkout_payment' : customerTopUp ? 'customer_top_up' : 'top_up',
@@ -602,13 +669,13 @@ export class PaymentsService {
       resellerId: customerTopUp ? null : payment.resellerId,
       description: checkout ? 'Customer payment at checkout' : customerTopUp ? 'Customer wallet top-up' : 'Wallet top-up',
       metadata: { payment_id: payment.id, provider: payment.provider, provider_transaction_id: result.providerTransactionId },
-      lines: this.creditLines(payment, result.fee, checkout ? 'customer_payments' : 'reseller_funding'),
+      lines: this.creditLines(payment, result.fee, checkout ? 'customer_payments' : 'reseller_funding', Boolean(heldUntil)),
     });
     try {
       const credited = await this.prisma.$transaction(async tx => {
         const claimed = await tx.payment.updateMany({
           where: { id: payment.id, status: 'pending' },
-          data: { status: 'succeeded', providerTransactionId: result.providerTransactionId, feeMinor: result.fee, completedAt: new Date() },
+          data: { status: 'succeeded', providerTransactionId: result.providerTransactionId, feeMinor: result.fee, completedAt: new Date(), heldUntil },
         });
         if (claimed.count === 1) {
           await this.ledger.write(tx, entry);
@@ -618,13 +685,17 @@ export class PaymentsService {
       });
       if (credited && checkout) await this.tellCheckout('paid', payment.id);
       if (credited && customerTopUp) {
-        await this.customerToppedUp(payment, 'top-up');
-        await this.walletFunded?.({ sourceId: payment.id, customerId: payment.customerId!, mode: payment.mode, currency: payment.currency, amountMinor: payment.amountMinor });
+        if (heldUntil) await this.heldNotice(payment, heldUntil);
+        else {
+          await this.customerToppedUp(payment, 'top-up');
+          await this.walletFunded?.({ sourceId: payment.id, customerId: payment.customerId!, mode: payment.mode, currency: payment.currency, amountMinor: payment.amountMinor });
+        }
         await this.billDepositFee(payment, result.fee);
       }
       if (credited && payment.purpose === 'wallet_top_up') {
         this.events.committed();
-        await this.toppedUp(payment, 'top-up');
+        if (heldUntil) await this.heldNotice(payment, heldUntil);
+        else await this.toppedUp(payment, 'top-up');
       }
       if (!credited) await this.paidAfterClosing(payment.id, result);
     } catch (error) {

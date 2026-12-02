@@ -196,6 +196,7 @@ export class CustomerWalletsService {
       /** Wallets are on for this store: purchases are paid only from the wallet. */
       enabled: await this.enabled(context.seller, context.mode, context.store),
       balance: minor(await this.balance(customer.id, mode, currency)),
+      ...(await this.onHold(customer.id, mode, currency)),
       top_up_methods: await this.topUpMethods(context, currency),
       /** Transfers into these top the country wallet up (Flutterwave; where the market offers bank account numbers). */
       reserved_accounts: accounts.map(presentAccount),
@@ -210,6 +211,15 @@ export class CustomerWalletsService {
         }),
       ),
     };
+  }
+
+  /** US dollar top-ups inside the funding hold: how much, and when the next joins the wallet (null: none). */
+  private async onHold(customerId: string, mode: LedgerMode, currency: string) {
+    const [account, next] = await Promise.all([
+      this.prisma.ledgerAccount.findFirst({ where: { kind: 'customer_wallet_held', customerId, mode, currency }, select: { balanceMinor: true } }),
+      this.prisma.payment.findFirst({ where: { customerId, mode, currency, heldUntil: { not: null }, releasedAt: null, status: 'succeeded' }, orderBy: { heldUntil: 'asc' }, select: { heldUntil: true } }),
+    ]);
+    return { on_hold: minor(account?.balanceMinor ?? 0n), on_hold_until: next?.heldUntil?.toISOString() ?? null };
   }
 
   private requireConfirmed(customer: CustomerWithStore) {

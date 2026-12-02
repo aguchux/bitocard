@@ -98,11 +98,13 @@ export class CronController {
       'exchange-rates': () => fx.refresh(),
       /**
        * Every 10 minutes: settle top-ups, checkout payments and payouts the providers have not notified us about, and
-       * credit transfers into reserved accounts whose notification never came.
+       * credit transfers into reserved accounts whose notification never came, and release US dollar top-ups whose
+       * funding hold has ended.
        */
       payments: async () => ({
         top_ups: await payments.requeryPending(),
         reserved_deposits: await payments.sweepReservedDeposits(),
+        released_funding: await payments.releaseHeldFunding(),
         payouts: await payouts.refreshProcessing(),
         customer_payouts: await customerPayouts.job(),
       }),
