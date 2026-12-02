@@ -22,12 +22,12 @@ export const estimate = (offer: GiftCardSellOffer, amount: number) => Math.max(0
  * code of an e-code, its value, then the exact amount the customer gets, then Sell. Nothing is paid until the card is
  * accepted; the customer follows it under Orders > Sold gift cards.
  */
-export function SellForm({ offers, signedIn, back, sandbox = false }: { offers: GiftCardSellOffer[]; signedIn: boolean; back: string; sandbox?: boolean }) {
+export function SellForm({ offers, signedIn, back, sandbox = false, form }: { offers: GiftCardSellOffer[]; signedIn: boolean; back: string; sandbox?: boolean; form?: "physical" | "ecode" }) {
   const id = useId();
   const router = useRouter();
   const [offerId, setOfferId] = useState(offers[0]?.id ?? "");
   const offer = offers.find(item => item.id === offerId) ?? offers[0];
-  const [how, setHow] = useState<"photos" | "code">(offer?.form === "ecode" ? "code" : "photos");
+  const [how, setHow] = useState<"photos" | "code">(offer?.form === "ecode" || (offer?.form === "both" && form === "ecode") ? "code" : "photos");
   const [amount, setAmount] = useState("");
   const [code, setCode] = useState("");
   const [photos, setPhotos] = useState<File[]>([]);

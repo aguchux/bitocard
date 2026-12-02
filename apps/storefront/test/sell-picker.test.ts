@@ -33,6 +33,18 @@ const offers = [
   card("5", "Steam", "both", "CA", "Canada"),
 ];
 
+const { SellForm } = await import("@/components/store/sell-form");
+
+describe("sell form opened from the Sell screen", () => {
+  test("a card taking either form opens on its code when E-code was chosen, else on photos", () => {
+    const either = offers[2]!;
+    const asCode = renderToStaticMarkup(createElement(SellForm, { offers: [either], signedIn: true, back: "/account/sell", form: "ecode" }));
+    expect(asCode).toContain("The card’s code");
+    const asPhotos = renderToStaticMarkup(createElement(SellForm, { offers: [either], signedIn: true, back: "/account/sell" }));
+    expect(asPhotos).toContain("Photos of the card");
+  });
+});
+
 describe("sell choices", () => {
   test("categories once each, in reading order, with their cards", () => {
     expect(sellCategories(offers)).toEqual([

@@ -107,7 +107,7 @@ export function SellPicker({ offers, signedIn, sandbox = false, back = "/account
 
       {offer ? (
         <div className="border-t border-slate-100 pt-1">
-          <SellForm key={offer.id} offers={[offer]} signedIn={signedIn} back={back} sandbox={sandbox} />
+          <SellForm key={`${offer.id}-${form}`} offers={[offer]} signedIn={signedIn} back={back} sandbox={sandbox} form={form || undefined} />
         </div>
       ) : null}
     </div>
