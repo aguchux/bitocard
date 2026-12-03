@@ -7,6 +7,9 @@ type RawAccount = {
   id?: number | string;
   username?: string;
   status?: string;
+  /** The account's end date (`2027-01-03T00:00:00.000000Z`), null when it renews itself. */
+  expire_at?: string | null;
+  /** Read too, in case an older reply names it this way. */
   expired_at?: string | null;
   created?: string;
   updated?: string;
@@ -79,7 +82,7 @@ function account(value: RawAccount | null | undefined): VpnresellersAccount {
     username,
     status: vpnresellersStatus(value?.status),
     supplierStatus: value?.status?.trim() || null,
-    expiresAt: date(value?.expired_at),
+    expiresAt: date(value?.expire_at ?? value?.expired_at),
   };
 }
 

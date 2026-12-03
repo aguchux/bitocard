@@ -36,7 +36,7 @@ before(async () => {
       return;
     }
     if ((req.url?.startsWith('/accounts?') || req.url?.startsWith('/projects/7/accounts?')) && req.method === 'GET') {
-      res.end(JSON.stringify({ data: provisioned.account ? [{ id: 77, username: provisioned.account, status: provisioned.status, expired_at: provisioned.expiry }] : [], meta: { current_page: 1, last_page: 1, total: provisioned.account ? 1 : 0 }, code: 200 }));
+      res.end(JSON.stringify({ data: provisioned.account ? [{ id: 77, username: provisioned.account, status: provisioned.status, expire_at: provisioned.expiry }] : [], meta: { current_page: 1, last_page: 1, total: provisioned.account ? 1 : 0 }, code: 200 }));
       return;
     }
     if (req.url === '/accounts' && req.method === 'POST') {
@@ -54,7 +54,7 @@ before(async () => {
         return;
       }
       if (id === 77) provisioned.account = parsed.username;
-      res.end(JSON.stringify({ data: { id, username: parsed.username, status: 'Active', expired_at: null }, code: 200 }));
+      res.end(JSON.stringify({ data: { id, username: parsed.username, status: 'Active', expire_at: null }, code: 200 }));
       return;
     }
     if (req.url === '/accounts/402') {
@@ -63,11 +63,11 @@ before(async () => {
       return;
     }
     if (req.url === '/accounts/41') {
-      res.end(JSON.stringify({ data: { id: 41, username: 'bc-order-41', status: 'Disabled', expired_at: '2026-11-17T00:00:00.000000Z' }, code: 200 }));
+      res.end(JSON.stringify({ data: { id: 41, username: 'bc-order-41', status: 'Disabled', expire_at: '2026-11-17T00:00:00.000000Z' }, code: 200 }));
       return;
     }
     if (req.url === '/accounts/77') {
-      res.end(JSON.stringify({ data: { id: 77, username: provisioned.account, status: provisioned.status, expired_at: provisioned.expiry }, code: 200 }));
+      res.end(JSON.stringify({ data: { id: 77, username: provisioned.account, status: provisioned.status, expire_at: provisioned.expiry }, code: 200 }));
       return;
     }
     const stage6Action = req.url?.match(/^\/accounts\/77\/(enable|disable|change_password|expire)$/)?.[1];
@@ -75,14 +75,14 @@ before(async () => {
       if (stage6Action === 'disable') provisioned.status = 'Disabled';
       if (stage6Action === 'enable') provisioned.status = 'Active';
       if (stage6Action === 'expire' && fake.expire === 'ok') provisioned.expiry = parsed.expire_at ? `${parsed.expire_at}T00:00:00.000000Z` : null;
-      res.end(JSON.stringify({ data: { id: 77, username: provisioned.account, status: provisioned.status, expired_at: provisioned.expiry }, code: 200 }));
+      res.end(JSON.stringify({ data: { id: 77, username: provisioned.account, status: provisioned.status, expire_at: provisioned.expiry }, code: 200 }));
       return;
     }
     const action = req.url?.match(/^\/accounts\/41\/(enable|disable|change_password|expire)$/)?.[1];
     if (action) {
       const status = action === 'disable' ? 'Disabled' : 'Active';
-      const expired_at = action === 'expire' ? `${parsed.expire_at}T00:00:00.000000Z` : null;
-      res.end(JSON.stringify({ data: { id: 41, username: 'bc-order-41', status, expired_at }, code: 200 }));
+      const expire_at = action === 'expire' ? `${parsed.expire_at}T00:00:00.000000Z` : null;
+      res.end(JSON.stringify({ data: { id: 41, username: 'bc-order-41', status, expire_at }, code: 200 }));
       return;
     }
     res.statusCode = 404;
