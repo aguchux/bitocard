@@ -1,6 +1,5 @@
 """Generates every logo file from each brand's master artwork: BitoCard's assets/logo.png (the lowercase "b" mark) for
-BitoCard's apps, and Udozo's logo (assets/udozo/logo.png: the "u" cut out of a blue disc, one colour on transparency) for
-its apps.
+BitoCard's apps (Udozo's logo and apps have their own repository, aguchux/udozo, with this script).
 
 Run from the repository root after the logo changes: python scripts/brand-assets.py (needs Pillow and NumPy).
 
@@ -30,20 +29,20 @@ ROOT = Path(__file__).resolve().parent.parent
 # Each brand: its master artwork and the apps that wear it.
 BRANDS = [
     ("bitocard", ROOT / "assets" / "logo.png", ["storefront", "docs", "legals", "admin", "shq", "verify"]),
-    ("udozo", ROOT / "assets" / "udozo" / "logo.png", ["udozo", "udozo-shq", "udozo-admin", "udozo-connect", "udozo-pos"]),
 ]
 
 # Apps deployed a second time in another brand: that brand's whole set (marks, favicons, app and manifest icons) goes in
 # one folder of the app's public/, served at the usual addresses by that deployment (apps/verify/next.config.ts).
-SECOND_BRAND = {"udozo": [ROOT / "apps" / "verify" / "public" / "udozo"]}
+# (Udozo writes Verify's public/udozo set from its own repository, aguchux/udozo.)
+SECOND_BRAND: dict = {}
 
 # Desktop apps of a brand (Tauri shells): the executable's and window's icons in src-tauri/icons, and the tiles their
 # Microsoft Store package (MSIX) shows in msix/Assets.
-DESKTOP = {"udozo": [ROOT / "apps" / "udozo-pos-windows"]}
+DESKTOP: dict = {}
 
 # Phone apps of a brand (Expo, docs/UDOZO_MOBILE_APP_PLAN.md): the store icon, Android's adaptive icon layers and the
 # splash picture in assets/images.
-MOBILE = {"bitocard": [ROOT / "mobile" / "bitocard"], "udozo": [ROOT / "mobile" / "udozo"]}
+MOBILE = {"bitocard": [ROOT / "mobile" / "bitocard"]}
 
 WHITE = np.array([255, 255, 255])
 
@@ -79,7 +78,7 @@ def load_clean(source):
 # Brands whose artwork is one colour on transparency (7 November 2026: Udozo's "u" cut out of a blue disc, #185174):
 # every pixel is set to that colour, and the light files are the same shape in white, so on navy and dark backgrounds
 # the disc is white and the "u" shows the background through it.
-MONO = {"udozo"}
+MONO: set = set()  # Udozo, the one such brand, has its own repository
 
 
 def load_mono(source):

@@ -1,6 +1,6 @@
-// Writes the Kubernetes manifests of BitoCard and Udozo from one list, so every app is set up the same way: each
-// product in its own directory (deploy/k8s/bitocard, deploy/k8s/udozo: its API, scheduler, frontends, routes,
-// and kustomization), and what both use in deploy/k8s/shared. Run after changing an app, a host or a size,
+// Writes BitoCard's Kubernetes manifests from one list, so every app is set up the same way: its API, scheduler,
+// frontends, routes and kustomization in deploy/k8s/bitocard (Udozo has its own repository, aguchux/udozo, writing
+// deploy/k8s/udozo there), and what both use in deploy/k8s/shared. Run after changing an app, a host or a size,
 // then commit what it wrote:
 //   node deploy/k8s/generate.mjs
 // Secrets and settings are never here: they are kustomize generators over each directory's env/*.env (never
@@ -8,7 +8,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-/** Docker Hub: every image is golojan/bitocard_<app> (bitocard_storefront, bitocard_udozo_api…). */
+/** Docker Hub: every image is golojan/bitocard_<app> (bitocard_storefront, bitocard_api…). */
 const registry = 'golojan';
 export const namespace = 'bitocard';
 
@@ -24,29 +24,20 @@ export const frontends = [
   { name: 'shq', dir: 'apps/shq', pkg: '@bitocard/shq', product: 'bitocard', hosts: ['shq.bitocard.com'], site: 'https://shq.bitocard.com' },
   { name: 'admin', dir: 'apps/admin', pkg: '@bitocard/admin', product: 'bitocard', hosts: ['admin.bitocard.com'], site: 'https://admin.bitocard.com' },
   { name: 'verify', dir: 'apps/verify', pkg: '@bitocard/verify', product: 'bitocard', hosts: ['verify.bitocard.com'], site: 'https://verify.bitocard.com' },
-  { name: 'udozo', dir: 'apps/udozo', pkg: '@udozo/web', product: 'udozo', hosts: ['udozo.com', 'www.udozo.com'], wildcard: '*.udozo.com', site: 'https://udozo.com', storeSecret: true, catchAll: true },
-  { name: 'udozo-shq', dir: 'apps/udozo-shq', pkg: '@udozo/shq', product: 'udozo', hosts: ['shq.udozo.com'], site: 'https://shq.udozo.com' },
-  { name: 'udozo-admin', dir: 'apps/udozo-admin', pkg: '@udozo/admin', product: 'udozo', hosts: ['admin.udozo.com'], site: 'https://admin.udozo.com' },
-  { name: 'udozo-connect', dir: 'apps/udozo-connect', pkg: '@udozo/connect', product: 'udozo', hosts: ['connect.udozo.com'], site: 'https://connect.udozo.com', storeSecret: true },
-  { name: 'udozo-pos', dir: 'apps/udozo-pos', pkg: '@udozo/pos', product: 'udozo', hosts: ['pos.udozo.com'], site: 'https://pos.udozo.com', storeSecret: true },
-  { name: 'udozo-verify', dir: 'apps/verify', pkg: '@bitocard/verify', product: 'udozo', hosts: ['verify.udozo.com'], site: 'https://verify.udozo.com', build: { NEXT_PUBLIC_VERIFY_BRAND: 'udozo' } },
 ];
 
-/** Both APIs: their image, port and host. Each keeps its own Upstash Redis (UPSTASH_REDIS_REST_* in its secrets). */
+/** BitoCard's API: its image, port and host. It keeps its own Upstash Redis (UPSTASH_REDIS_REST_* in its secrets). */
 export const apis = [
   { name: 'bitocard-api', dir: 'apps/api', pkg: '@bitocard/api', product: 'bitocard', port: 3001, host: 'api.bitocard.com', dockerfile: 'apps/api/Dockerfile' },
-  { name: 'udozo-api', dir: 'apps/udozo-api', pkg: '@udozo/api', product: 'udozo', port: 3010, host: 'api.udozo.com', dockerfile: 'apps/udozo-api/Dockerfile' },
 ];
 
 export const products = [
   { key: 'bitocard', label: 'BitoCard', domain: 'bitocard.com' },
-  { key: 'udozo', label: 'Udozo', domain: 'udozo.com' },
 ];
 
 /** The addresses a product's frontends are built with (their server-side defaults are Vercel's only). */
 export const buildAddresses = {
   bitocard: { API_URL: 'https://api.bitocard.com', STOREFRONT_URL: 'https://bitocard.com', LEGALS_URL: 'https://legals.bitocard.com', SHQ_URL: 'https://shq.bitocard.com' },
-  udozo: { API_URL: 'https://api.udozo.com', UDOZO_URL: 'https://udozo.com', CONNECT_URL: 'https://connect.udozo.com', POS_URL: 'https://pos.udozo.com' },
 };
 
 /**
@@ -66,7 +57,7 @@ export const sizes = {
 const rollout = kind =>
   kind === 'surge' ? 'rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }' : 'rollingUpdate: { maxSurge: 0, maxUnavailable: 1 }';
 
-/** Each app's Docker Hub repository, `bitocard_` and its name: bitocard_api, bitocard_storefront, bitocard_udozo_shq. */
+/** Each app's Docker Hub repository, `bitocard_` and its name: bitocard_api, bitocard_storefront, bitocard_shq. */
 export const repoOf = app => `bitocard_${app.name.replace(/^bitocard-/, '').replace(/-/g, '_')}`;
 
 /** Each app's image: `golojan/bitocard_storefront`. */
@@ -246,7 +237,7 @@ spec:
 `;
 }
 
-/** Host routing: exact hosts first, the wildcard (resellers' stores) below them, then Udozo's own-domain stores. */
+/** Host routing: exact hosts first, the wildcard (resellers' stores) below them, then any own-domain catch-all (none on BitoCard). */
 function ingresses(product) {
   const rule = (host, service) => `    - host: "${host}"
       http:
@@ -376,5 +367,5 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     write(new URL('kustomization.yaml', dir), kustomization(product));
   }
   write(new URL('images.json', here), `${JSON.stringify(imageBuilds(), null, 2)}\n`);
-  console.log('Wrote deploy/k8s/bitocard, deploy/k8s/udozo and deploy/k8s/images.json');
+  console.log('Wrote deploy/k8s/bitocard and deploy/k8s/images.json');
 }

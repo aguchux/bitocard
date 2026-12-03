@@ -1,4 +1,4 @@
-// Runs the local copy of BitoCard and Udozo inside one container (docs/LOCAL_TESTING.md).
+// Runs the local copy of BitoCard inside one container (docs/LOCAL_TESTING.md).
 //   node docker/local/run.mjs write-public   (image build) writes each Next.js app's NEXT_PUBLIC_* values
 //   node docker/local/run.mjs                (container start) migrates both databases, then starts every app
 // Each app's output is prefixed with its name; an app that stops is started again after five seconds.
@@ -19,7 +19,7 @@ if (process.argv[2] === 'write-public') {
 }
 
 const apps = localApps();
-const missing = ['BITOCARD_ENCRYPTION_KEY', 'UDOZO_ENCRYPTION_KEY', 'LOCAL_CRON_SECRET', 'BITOCARD_STORE_SERVER_SECRET', 'UDOZO_STORE_SERVER_SECRET'].filter(key => !process.env[key]);
+const missing = ['BITOCARD_ENCRYPTION_KEY', 'LOCAL_CRON_SECRET', 'BITOCARD_STORE_SERVER_SECRET'].filter(key => !process.env[key]);
 if (missing.length) {
   console.error(`[local] Missing in .env.docker: ${missing.join(', ')}. Run "npm run local:setup" first.`);
   process.exit(1);

@@ -1,6 +1,6 @@
 # EAS Build archives this whole repository (its root is the git root) and reads only this file, never an app's own
-# .easignore. Only the two mobile apps belong in a build: they need nothing outside their own folders (mobile/bitocard,
-# mobile/udozo: outside the npm workspaces). The root package.json and lockfile stay, as every successful build so far
+# .easignore. Only the mobile app belongs in a build: it needs nothing outside its own folder (mobile/bitocard, outside the npm
+# workspaces). The root package.json and lockfile stay, as every successful build so far
 # had them. EAS's matcher does not take a folder back after `/*`, so each top-level folder is named here: a new one
 # must be added. Never upload the websites, the APIs, deploy/ or terraform/ (secrets live there).
 /.claude/

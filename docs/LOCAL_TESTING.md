@@ -1,6 +1,6 @@
 # Local testing with a copy of the live data
 
-BitoCard and Udozo run on your computer in Docker, with a copy of each product's live database. Nothing you do there reaches production: the copy is scrubbed of every provider key, so no email, text, payment, supplier order, push or webhook leaves your machine.
+BitoCard runs on your computer in Docker, with a copy of its live database (Udozo has its own copy in its own repository, aguchux/udozo). Nothing you do there reaches production: the copy is scrubbed of every provider key, so no email, text, payment, supplier order, push or webhook leaves your machine.
 
 ## What runs
 
@@ -13,24 +13,18 @@ BitoCard and Udozo run on your computer in Docker, with a copy of each product's
 | | SHQ | http://localhost:3004 |
 | | Legals | http://localhost:3005 |
 | | Verify | http://localhost:3006 |
-| Udozo | udozo.com | http://localhost:3007 |
-| | API | http://localhost:3010 |
-| | Seller HQ | http://localhost:3011 |
-| | Admin | http://localhost:3012 |
-| | Connect | http://localhost:3013 |
-| | POS | http://localhost:3014 |
 
-A reseller's store opens at `http://<subdomain>.localhost:3000`, and an Udozo store's at `http://<subdomain>.localhost:3007`.
+A reseller's store opens at `http://<subdomain>.localhost:3000`.
 
-The local Postgres is on `localhost:5433` (user `local`, password `local`), with the databases `bitocard` and `udozo`.
+The local Postgres is on `localhost:5433` (user `local`, password `local`), with the database `bitocard`.
 
 ## First time
 
 1. Install Docker Desktop and start it.
 2. Run `npm run local:setup`. This creates `.env.docker`, which git ignores and which is never copied into an image.
 3. Fill in `.env.docker`:
-   - `SOURCE_BITOCARD_DATABASE_URL` and `SOURCE_UDOZO_DATABASE_URL`: each product's live database address (Neon). They are only read, by `pg_dump`, and the apps never see them.
-   - `BITOCARD_ENCRYPTION_KEY` and `UDOZO_ENCRYPTION_KEY`: each product's live `ENCRYPTION_KEY`. They let the copy's encrypted fields (phone numbers, sealed codes) be read. Without them the apps still run, but those fields cannot be read.
+   - `SOURCE_BITOCARD_DATABASE_URL`: the live database address (Neon). They are only read, by `pg_dump`, and the apps never see them.
+   - `BITOCARD_ENCRYPTION_KEY`: the live `ENCRYPTION_KEY`. They let the copy's encrypted fields (phone numbers, sealed codes) be read. Without them the apps still run, but those fields cannot be read.
 4. Run `npm run local:refresh` to copy the live data in.
 5. Run `npm run local:up`. The first build compiles every app and takes a while; later builds redo only what changed.
 
@@ -41,7 +35,7 @@ Then sign in with your usual accounts and passwords: they are copied too.
 | Command | What it does |
 |---|---|
 | `npm run local:up` | Builds what changed in your code, then starts everything |
-| `npm run local:refresh` | Copies the live data again, replacing the local copy (`npm run local:refresh -- udozo` copies one product) |
+| `npm run local:refresh` | Copies the live data again, replacing the local copy |
 | `npm run local:logs` | Follows every app's output, each line labelled with the app |
 | `npm run local:down` | Stops everything, keeping the local data |
 

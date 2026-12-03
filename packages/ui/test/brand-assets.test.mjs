@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { describe, test } from 'node:test';
 
 const root = new URL('../../../', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
-const apps = ['storefront', 'docs', 'legals', 'admin', 'shq', 'verify', 'udozo', 'udozo-shq', 'udozo-admin', 'udozo-connect', 'udozo-pos'];
+const apps = ['storefront', 'docs', 'legals', 'admin', 'shq', 'verify'];
 /** Udozo's apps wear its own mark; every other app BitoCard's. */
 const brandOf = app => (app.startsWith('udozo') ? 'udozo' : 'bitocard');
 

@@ -1,5 +1,5 @@
-# CI/CD for the Kubernetes cluster (deploy/k8s): builds the images of BitoCard's and Udozo's APIs and frontends and
-# pushes them to Docker Hub as golojan/bitocard_<app>:<commit> and :latest (the list is deploy/k8s/images.json, written
+# CI/CD for the Kubernetes cluster (deploy/k8s): builds the images of BitoCard's API and frontends and pushes
+# them to Docker Hub as golojan/bitocard_<app>:<commit> and :latest (the list is deploy/k8s/images.json, written
 # by deploy/k8s/generate.mjs), then, once switched on, rolls the cluster onto them.
 #
 # - On every push to main: only the images the push affects (deploy/k8s/affected.mjs: each app's package and the
@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: Build only these images, comma separated (for example bitocard_storefront,bitocard_udozo_api); empty builds all
+        description: Build only these images, comma separated (for example bitocard_storefront,bitocard_api); empty builds all
         required: false
       deploy:
         description: Roll the cluster onto the images built

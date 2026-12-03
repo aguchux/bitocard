@@ -1,8 +1,8 @@
 #!/bin/sh
-# Copies the live BitoCard and Udozo databases into the local Postgres, then scrubs the copies (scrub.sql) so nothing
+# Copies the live BitoCard database into the local Postgres, then scrubs the copy (scrub.sql) so nothing
 # done locally reaches a real person or provider. Read only on the live side: pg_dump never writes to the source.
 # Run by `npm run local:refresh` in the `refresh` service (postgres:17-alpine), with the source addresses from
-# .env.docker. Usage: refresh.sh [bitocard|udozo]... (both when none is named).
+# .env.docker. Usage: refresh.sh [bitocard] (the default).
 set -eu
 
 direct() {
@@ -34,11 +34,10 @@ copy() {
   echo "[refresh] $name: done ($(psql -tA -d "$name" -c 'SELECT count(*) FROM _prisma_migrations') migrations applied on live)"
 }
 
-targets="${*:-bitocard udozo}"
+targets="${*:-bitocard}"
 for target in $targets; do
   case "$target" in
     bitocard) copy bitocard "${SOURCE_BITOCARD_DATABASE_URL:-}" ;;
-    udozo) copy udozo "${SOURCE_UDOZO_DATABASE_URL:-}" ;;
-    *) echo "[refresh] unknown database: $target (bitocard or udozo)"; exit 1 ;;
+    *) echo "[refresh] unknown database: $target (only bitocard)"; exit 1 ;;
   esac
 done

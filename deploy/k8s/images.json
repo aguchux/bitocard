@@ -8,14 +8,6 @@
     "args": ""
   },
   {
-    "name": "bitocard_udozo_api",
-    "image": "golojan/bitocard_udozo_api",
-    "deployment": "udozo-api",
-    "pkg": "@udozo/api",
-    "dockerfile": "apps/udozo-api/Dockerfile",
-    "args": ""
-  },
-  {
     "name": "bitocard_storefront",
     "image": "golojan/bitocard_storefront",
     "deployment": "storefront",
@@ -46,53 +38,5 @@
     "pkg": "@bitocard/verify",
     "dockerfile": "deploy/k8s/web.Dockerfile",
     "args": "APP=@bitocard/verify\nAPP_DIR=apps/verify\nSITE_URL=https://verify.bitocard.com\nAPI_URL=https://api.bitocard.com\nSTOREFRONT_URL=https://bitocard.com\nLEGALS_URL=https://legals.bitocard.com\nSHQ_URL=https://shq.bitocard.com"
-  },
-  {
-    "name": "bitocard_udozo",
-    "image": "golojan/bitocard_udozo",
-    "deployment": "udozo",
-    "pkg": "@udozo/web",
-    "dockerfile": "deploy/k8s/web.Dockerfile",
-    "args": "APP=@udozo/web\nAPP_DIR=apps/udozo\nSITE_URL=https://udozo.com\nAPI_URL=https://api.udozo.com\nUDOZO_URL=https://udozo.com\nCONNECT_URL=https://connect.udozo.com\nPOS_URL=https://pos.udozo.com"
-  },
-  {
-    "name": "bitocard_udozo_shq",
-    "image": "golojan/bitocard_udozo_shq",
-    "deployment": "udozo-shq",
-    "pkg": "@udozo/shq",
-    "dockerfile": "deploy/k8s/web.Dockerfile",
-    "args": "APP=@udozo/shq\nAPP_DIR=apps/udozo-shq\nSITE_URL=https://shq.udozo.com\nAPI_URL=https://api.udozo.com\nUDOZO_URL=https://udozo.com\nCONNECT_URL=https://connect.udozo.com\nPOS_URL=https://pos.udozo.com"
-  },
-  {
-    "name": "bitocard_udozo_admin",
-    "image": "golojan/bitocard_udozo_admin",
-    "deployment": "udozo-admin",
-    "pkg": "@udozo/admin",
-    "dockerfile": "deploy/k8s/web.Dockerfile",
-    "args": "APP=@udozo/admin\nAPP_DIR=apps/udozo-admin\nSITE_URL=https://admin.udozo.com\nAPI_URL=https://api.udozo.com\nUDOZO_URL=https://udozo.com\nCONNECT_URL=https://connect.udozo.com\nPOS_URL=https://pos.udozo.com"
-  },
-  {
-    "name": "bitocard_udozo_connect",
-    "image": "golojan/bitocard_udozo_connect",
-    "deployment": "udozo-connect",
-    "pkg": "@udozo/connect",
-    "dockerfile": "deploy/k8s/web.Dockerfile",
-    "args": "APP=@udozo/connect\nAPP_DIR=apps/udozo-connect\nSITE_URL=https://connect.udozo.com\nAPI_URL=https://api.udozo.com\nUDOZO_URL=https://udozo.com\nCONNECT_URL=https://connect.udozo.com\nPOS_URL=https://pos.udozo.com"
-  },
-  {
-    "name": "bitocard_udozo_pos",
-    "image": "golojan/bitocard_udozo_pos",
-    "deployment": "udozo-pos",
-    "pkg": "@udozo/pos",
-    "dockerfile": "deploy/k8s/web.Dockerfile",
-    "args": "APP=@udozo/pos\nAPP_DIR=apps/udozo-pos\nSITE_URL=https://pos.udozo.com\nAPI_URL=https://api.udozo.com\nUDOZO_URL=https://udozo.com\nCONNECT_URL=https://connect.udozo.com\nPOS_URL=https://pos.udozo.com"
-  },
-  {
-    "name": "bitocard_udozo_verify",
-    "image": "golojan/bitocard_udozo_verify",
-    "deployment": "udozo-verify",
-    "pkg": "@bitocard/verify",
-    "dockerfile": "deploy/k8s/web.Dockerfile",
-    "args": "APP=@bitocard/verify\nAPP_DIR=apps/verify\nSITE_URL=https://verify.udozo.com\nAPI_URL=https://api.udozo.com\nUDOZO_URL=https://udozo.com\nCONNECT_URL=https://connect.udozo.com\nPOS_URL=https://pos.udozo.com\nNEXT_PUBLIC_VERIFY_BRAND=udozo"
   }
 ]

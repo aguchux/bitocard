@@ -1,15 +1,16 @@
-# BitoCard and Udozo on Kubernetes
+# BitoCard on Kubernetes
 
-Both products' APIs (each with its scheduler beside it) and frontends run on DigitalOcean Kubernetes (the
-`golojancluster`, NYC3: one node, 2 vCPUs and 4 GiB), in the namespace `bitocard`. Each product has its own directory.
+BitoCard's API (with its scheduler beside it) and frontends run on DigitalOcean Kubernetes (the `golojancluster`,
+NYC3: one node, 2 vCPUs and 4 GiB), in the namespace `bitocard`. **Udozo shares the cluster, the namespace and
+`shared/`** (the tunnel, the pull secret, the network policy) but has its own repository since 3 December 2026
+(aguchux/udozo): its manifests, images and deploys are `deploy/k8s/udozo` and its workflows there, never here.
 The databases stay on Neon and Redis on Upstash, as today.
 
 ```
 deploy/k8s/
-  kustomization.yaml   everything: shared, bitocard, udozo
+  kustomization.yaml   everything: shared, bitocard
   shared/              the namespace, the Cloudflare Tunnel, the image pull secret, the apps' network policy
   bitocard/            api.bitocard.com, bitocard.com (and resellers' store subdomains), shq, admin, verify
-  udozo/               api.udozo.com, udozo.com (store subdomains and own domains), shq, admin, connect, pos, verify
   bootstrap/           Traefik (and its small size), once per cluster
   */env/               settings and secrets: *.env never committed, *.env.example committed
   generate.mjs         writes every product's manifests and images.json from one list
@@ -25,7 +26,7 @@ commit what it wrote.
 
 ## Settings and secrets
 
-Every value comes from kustomize generators over `<shared|bitocard|udozo>/env/*.env`:
+Every value comes from kustomize generators over `<shared|bitocard>/env/*.env`:
 
 | File | Becomes | Holds |
 |---|---|---|
@@ -42,7 +43,6 @@ Every value comes from kustomize generators over `<shared|bitocard|udozo>/env/*.
   that use it. The shared ones keep their exact names, because the pods find them by name.
 - **Where the values come from:**
   - BitoCard's API: the droplet's `/etc/bitocard/api.env`, value for value.
-  - Udozo's API: the Vercel project `udozo-api` (`vercel env pull`).
   - Never generate a new `ENCRYPTION_KEY`: it decrypts everything already stored.
   - `deploy.sh` refuses while any file is missing or blank (commented lines are fine).
 
@@ -77,15 +77,14 @@ Settings and secrets changes are also `deploy.sh`'s, never CI's. Run by hand, th
 
 | App | Image |
 |---|---|
-| BitoCard's API, Udozo's API | `golojan/bitocard_api`, `golojan/bitocard_udozo_api` |
+| BitoCard's API | `golojan/bitocard_api` |
 | BitoCard: storefront, shq, admin, verify | `golojan/bitocard_storefront` … `golojan/bitocard_verify` |
-| Udozo: udozo.com, shq, admin, connect, pos, verify | `golojan/bitocard_udozo`, `golojan/bitocard_udozo_shq` … `golojan/bitocard_udozo_verify` |
 
 ## Deploying
 
 ```
 KUBECONFIG=terraform/golojancluster-kubeconfig.yaml sh deploy/k8s/deploy.sh <commit>            # everything
-KUBECONFIG=terraform/golojancluster-kubeconfig.yaml sh deploy/k8s/deploy.sh <commit> udozo      # one product
+KUBECONFIG=terraform/golojancluster-kubeconfig.yaml sh deploy/k8s/deploy.sh <commit> bitocard   # one part
 kubectl -n bitocard get pods
 ```
 
