@@ -88,7 +88,7 @@ export class PaystackProvider implements CheckoutProvider {
 
   /**
    * Multi-step assignment. The caller binds the Paystack customer to one wallet before we can create an account. In
-   * Nigeria a customer Paystack has not validated is first validated (`POST /customer/:code/identification`, the BVN and
+   * Nigeria, where admins switched validation on (a bank account given), a customer Paystack has not validated is first validated (`POST /customer/:code/identification`, the BVN and
    * a bank account linked to it), which Paystack answers later: `PaystackValidationPending` until then. With
    * `validationSent`, a validation already asked for is waited on, never asked again.
    */
@@ -131,10 +131,13 @@ export class PaystackProvider implements CheckoutProvider {
     }
     if (recoverOnly) throw new ProviderError(this.name, 'Paystack has not confirmed the dedicated account assignment', false);
     await bind(customer.customer_code);
-    if (input.currency === 'NGN' && customer.identified !== true) await this.validate(customer.customer_code, input, validationSent);
+    // Validation (a bank account linked to the BVN) only where admins switched it on, which is when a bank account is
+    // given; otherwise Paystack takes the BVN with the account request.
+    if (input.currency === 'NGN' && customer.identified !== true && input.bankCode) await this.validate(customer.customer_code, input, validationSent);
     const account = await this.call<PaystackDva>('/dedicated_account', {
       method: 'POST',
       body: { customer: customer.customer_code, first_name: details.first_name, last_name: details.last_name, phone: details.phone,
+        ...(input.currency === 'NGN' && input.bvn ? { bvn: input.bvn } : {}),
         ...(this.secretKey.startsWith('sk_test_')
           ? { preferred_bank: 'test-bank' }
           : input.currency === 'NGN' ? { preferred_bank: 'wema-bank' } : {}) },

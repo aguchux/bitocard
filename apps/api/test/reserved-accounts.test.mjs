@@ -279,7 +279,7 @@ describe('dedicated account provider priority', () => {
     assert.match(request.providerCustomerId, /^CUS_/);
     assert.equal(saves().at(-1).body.phone, '+2348031234567');
     assert.equal(saves().at(-1).body.preferred_bank, 'wema-bank', 'live Nigerian accounts explicitly prefer Wema Bank');
-    assert.equal(saves().at(-1).body.bvn, undefined);
+    assert.equal(saves().at(-1).body.bvn, '22222222222', 'Paystack takes the BVN with the account request (validation off)');
     const calls = saves().length;
     const again = await reserve(browser);
     assert.equal(again.json.data[0].account_number, account.accountNumber);
@@ -400,55 +400,76 @@ describe('dedicated account provider priority', () => {
     }
   });
 
-  test('Paystack validates a new owner first: BVN and linked bank account, then the account opens on its success notice', async () => {
+  test('validation off (the default): only the BVN goes to Paystack, no bank account is asked and the account opens at once', async () => {
     identifyNew = false;
     try {
       const { browser, resellerId } = await liveReseller({ bvn: false });
-      const missing = await browser.post('/v1/wallet/reserved-accounts', { phone: '+2348031234567', bvn: '22222222222', date_of_birth: '1985-07-14' });
-      assert.deepEqual([missing.status, missing.json.error.param], [400, 'bank_code']);
       const asks = identifications.length;
-      const first = await reserve(browser);
-      assert.deepEqual([first.status, first.json.error.code], [409, 'reserved_account_validating']);
-      assert.equal(identifications.length, asks + 1);
-      assert.deepEqual(identifications.at(-1).body, { country: 'NG', type: 'bank_account', account_number: '0123456789', bvn: '22222222222', bank_code: '058', first_name: 'Ada', last_name: 'Obi' });
-      assert.deepEqual((await browser.get('/v1/wallet/reserved-accounts')).json.validation, { status: 'checking' });
-      // Asking again while Paystack checks never asks it twice.
-      assert.equal((await reserve(browser)).json.error.code, 'reserved_account_validating');
-      assert.equal(identifications.length, asks + 1);
-      // A success notice is believed only once Paystack says the customer is identified.
-      const code = identifications.at(-1).code;
-      assert.equal((await paystackEvent({ event: 'customeridentification.success', data: { customer_code: code } })).json.handled, 0);
-      [...paystackCustomers.values()].find(row => row.customer_code === code).identified = true;
-      assert.equal((await paystackEvent({ event: 'customeridentification.success', data: { customer_code: code } })).json.handled, 1);
-      const list = (await browser.get('/v1/wallet/reserved-accounts')).json;
-      assert.deepEqual([list.data.length, list.validation], [1, null]);
+      const opened = await browser.post('/v1/wallet/reserved-accounts', { phone: '+2348031234567', bvn: '22222222222', date_of_birth: '1985-07-14' });
+      assert.equal(opened.status, 201, JSON.stringify(opened.json));
+      assert.equal(identifications.length, asks, 'Paystack is not asked to validate');
+      assert.equal(saves().at(-1).body.bvn, '22222222222');
       assert.equal((await prisma.reservedAccount.findFirstOrThrow({ where: { resellerId } })).provider, 'paystack');
-      assert.ok(await prisma.notification.findFirst({ where: { type: 'reserved_account.opened' } }));
+      assert.equal((await browser.get('/v1/account/bvn')).json.bank_account, false);
     } finally {
       identifyNew = true;
     }
   });
 
-  test('a refused validation says why, and new details are validated again; the payments job opens one whose notice was missed', async () => {
-    identifyNew = false;
-    try {
-      const { browser } = await liveReseller({ bvn: false });
-      assert.equal((await reserve(browser)).json.error.code, 'reserved_account_validating');
-      const code = identifications.at(-1).code;
-      await paystackEvent({ event: 'customeridentification.failed', data: { customer_code: code, reason: 'Account number or BVN is incorrect' } });
-      assert.deepEqual((await browser.get('/v1/wallet/reserved-accounts')).json.validation, { status: 'failed', reason: 'Account number or BVN is incorrect' });
-      assert.ok(await prisma.notification.findFirst({ where: { type: 'reserved_account.validation_failed' } }));
-      const asks = identifications.length;
-      assert.equal((await reserve(browser)).json.error.code, 'reserved_account_validating');
-      assert.equal(identifications.length, asks + 1, 'validated again with the new details');
-      // No notice this time: the job asks Paystack.
-      [...paystackCustomers.values()].find(row => row.customer_code === code).identified = true;
-      await prisma.reservedAccountRequest.updateMany({ where: { providerCustomerId: code }, data: { updatedAt: new Date(Date.now() - 5 * 60_000) } });
-      assert.equal((await cron('payments')).paystack_validations.opened, 1);
-      assert.equal((await browser.get('/v1/wallet/reserved-accounts')).json.data.length, 1);
-    } finally {
-      identifyNew = true;
-    }
+  describe('with Paystack validation switched on', () => {
+    before(() => prisma.featureSwitch.create({ data: { key: 'paystack_bank_validation', countryCode: 'NG', enabled: true } }));
+    after(() => prisma.featureSwitch.deleteMany({ where: { key: 'paystack_bank_validation' } }));
+
+    test('Paystack validates a new owner first: BVN and linked bank account, then the account opens on its success notice', async () => {
+      identifyNew = false;
+      try {
+        const { browser, resellerId } = await liveReseller({ bvn: false });
+        const missing = await browser.post('/v1/wallet/reserved-accounts', { phone: '+2348031234567', bvn: '22222222222', date_of_birth: '1985-07-14' });
+        assert.deepEqual([missing.status, missing.json.error.param], [400, 'bank_code']);
+        const asks = identifications.length;
+        const first = await reserve(browser);
+        assert.deepEqual([first.status, first.json.error.code], [409, 'reserved_account_validating']);
+        assert.equal(identifications.length, asks + 1);
+        assert.deepEqual(identifications.at(-1).body, { country: 'NG', type: 'bank_account', account_number: '0123456789', bvn: '22222222222', bank_code: '058', first_name: 'Ada', last_name: 'Obi' });
+        assert.deepEqual((await browser.get('/v1/wallet/reserved-accounts')).json.validation, { status: 'checking' });
+        // Asking again while Paystack checks never asks it twice.
+        assert.equal((await reserve(browser)).json.error.code, 'reserved_account_validating');
+        assert.equal(identifications.length, asks + 1);
+        // A success notice is believed only once Paystack says the customer is identified.
+        const code = identifications.at(-1).code;
+        assert.equal((await paystackEvent({ event: 'customeridentification.success', data: { customer_code: code } })).json.handled, 0);
+        [...paystackCustomers.values()].find(row => row.customer_code === code).identified = true;
+        assert.equal((await paystackEvent({ event: 'customeridentification.success', data: { customer_code: code } })).json.handled, 1);
+        const list = (await browser.get('/v1/wallet/reserved-accounts')).json;
+        assert.deepEqual([list.data.length, list.validation], [1, null]);
+        assert.equal((await prisma.reservedAccount.findFirstOrThrow({ where: { resellerId } })).provider, 'paystack');
+        assert.ok(await prisma.notification.findFirst({ where: { type: 'reserved_account.opened' } }));
+      } finally {
+        identifyNew = true;
+      }
+    });
+
+    test('a refused validation says why, and new details are validated again; the payments job opens one whose notice was missed', async () => {
+      identifyNew = false;
+      try {
+        const { browser } = await liveReseller({ bvn: false });
+        assert.equal((await reserve(browser)).json.error.code, 'reserved_account_validating');
+        const code = identifications.at(-1).code;
+        await paystackEvent({ event: 'customeridentification.failed', data: { customer_code: code, reason: 'Account number or BVN is incorrect' } });
+        assert.deepEqual((await browser.get('/v1/wallet/reserved-accounts')).json.validation, { status: 'failed', reason: 'Account number or BVN is incorrect' });
+        assert.ok(await prisma.notification.findFirst({ where: { type: 'reserved_account.validation_failed' } }));
+        const asks = identifications.length;
+        assert.equal((await reserve(browser)).json.error.code, 'reserved_account_validating');
+        assert.equal(identifications.length, asks + 1, 'validated again with the new details');
+        // No notice this time: the job asks Paystack.
+        [...paystackCustomers.values()].find(row => row.customer_code === code).identified = true;
+        await prisma.reservedAccountRequest.updateMany({ where: { providerCustomerId: code }, data: { updatedAt: new Date(Date.now() - 5 * 60_000) } });
+        assert.equal((await cron('payments')).paystack_validations.opened, 1);
+        assert.equal((await browser.get('/v1/wallet/reserved-accounts')).json.data.length, 1);
+      } finally {
+        identifyNew = true;
+      }
+    });
   });
 
   test('the banks to choose from: Paystack\'s active ones live, a short list in the sandbox', async () => {

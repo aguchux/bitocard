@@ -82,6 +82,11 @@ export const switchDefinitions = {
     description:
       "Funding in the market's own currency only by bank transfer to each customer's and reseller's own account number: card, Paystack and other gateway top-ups are not offered for it (US dollar wallets keep theirs). Opening the account asks for the BVN and date of birth in Nigeria, a Ghanaian phone and date of birth in Ghana. On for Nigeria and Ghana.",
   },
+  paystack_bank_validation: {
+    scopes: ['global', 'country'],
+    description:
+      "Paystack validates people with a bank account linked to their BVN before opening their account number (Nigeria, where Paystack is in the market's gateway order): the forms then also ask for the bank and account number, and the account opens only once Paystack's validation passes, which can take a while. Off: only the BVN is sent and the account opens at once.",
+  },
   spin_rewards: {
     scopes: ['global', 'country', 'reseller'],
     description: "Spin and win: each store customer (one per person across every store) wins $1 in all, a random amount each spin and a few spins a day (admins may reset those who reached it), paid by BitoCard into their spin rewards and moved into their store wallet in US dollars or their own currency. Off until the promotion's terms are cleared.",

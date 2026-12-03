@@ -861,7 +861,7 @@ export class PaymentsService {
         }
       } else if (country.code === 'NG') bvn = await this.verifiedBvn(resellerId);
     }
-    const bank = linkedBank(input, mode === 'live' && country.code === 'NG' && routeHasPaystack(country.dvaGatewayPriority));
+    const bank = linkedBank(input, mode === 'live' && (await this.paystackValidates(country)));
     // Ghana: no BVN, but the bank needs the holder's names (the owner's, as their identity check verified) and phone.
     let holder: { firstName: string; lastName: string; phone: string } | undefined;
     if (mode === 'live' && country.code === 'GH') {
@@ -933,7 +933,7 @@ export class PaymentsService {
     }
     const phone = input.holder?.phone ?? customer.phone ?? undefined;
     const holder = { ...splitName(input.holder?.name ?? customer.name), phone: mode === 'live' && country.code === 'GH' ? ghanaPhone(phone) : phone };
-    const bank = linkedBank(input.bank ?? {}, mode === 'live' && country.code === 'NG' && routeHasPaystack(country.dvaGatewayPriority));
+    const bank = linkedBank(input.bank ?? {}, mode === 'live' && (await this.paystackValidates(country)));
     const providers = this.providers.reservedAccounts(mode, country.code, country.currency, country.dvaGatewayPriority, true);
     const outcome = await this.openReservedAccounts(providers, {
       reference: `bc_rc_${mode}_${customer.id.replaceAll('-', '')}`,
@@ -961,6 +961,15 @@ export class PaymentsService {
       throw new ApiError(HttpStatus.BAD_REQUEST, 'invalid_request_error', 'reserved_account_refused', 'The bank could not open your account number. Check your BVN and name, then try again.', 'bvn');
     }
     throw new ApiError(HttpStatus.BAD_GATEWAY, 'api_error', 'provider_error', 'Bank account numbers are unavailable right now. Try again shortly.');
+  }
+
+  /**
+   * Nigeria: whether Paystack validates people with a bank account linked to their BVN before opening their account
+   * number (Paystack in the market's gateway order and the `paystack_bank_validation` switch on; off by default, when
+   * only the BVN is sent).
+   */
+  async paystackValidates(country: { code: string; dvaGatewayPriority: readonly string[] }) {
+    return country.code === 'NG' && routeHasPaystack(country.dvaGatewayPriority) && (await this.settings.isOnForCountry('paystack_bank_validation', country.code));
   }
 
   /**

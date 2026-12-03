@@ -9,6 +9,7 @@ import type { IdentityVerification, LedgerMode, VerificationStatus } from '../ge
 import { EmailService } from '../notifications/email.service.js';
 import { resellerVerificationEmail } from '../notifications/templates.js';
 import { PaymentProviders, routeHasPaystack, routeNeedsBvn } from '../payments/payment-providers.js';
+import { SettingsService } from '../settings/settings.service.js';
 import { resellerNotVerified, testModeOnly } from '../payments/payments.service.js';
 import { ProviderError } from '../payments/provider-error.js';
 import { EventsService } from '../webhooks/events.service.js';
@@ -138,6 +139,7 @@ export class IdentityService {
     private readonly email: EmailService,
     private readonly inbox: InboxService,
     private readonly verify: VerifyLinks,
+    private readonly settings: SettingsService,
   ) {
     this.diditClient = integrations.derive(config =>
       config.DIDIT_API_KEY && config.DIDIT_WORKFLOW_ID ? new DiditProvider(config.DIDIT_API_KEY, config.DIDIT_WORKFLOW_ID, config.DIDIT_API_URL, config.DIDIT_WEBHOOK_SECRET) : null,
@@ -350,12 +352,14 @@ export class IdentityService {
     return (await this.bvnRoute(country)).required;
   }
 
-  /** Nigeria: whether the owner's BVN check is asked (Flutterwave first), and whether Paystack also needs a linked bank account. */
+  /** Nigeria: whether the owner's BVN check is asked (Flutterwave first), and whether Paystack also validates with a linked bank account. */
   private async bvnRoute(country: string | null) {
     if (country !== 'NG') return { required: false, bankAccount: false };
     const market = await this.prisma.country.findUnique({ where: { code: country }, select: { dvaGatewayPriority: true } });
     const priority = market?.dvaGatewayPriority ?? [];
-    return { required: routeNeedsBvn(priority), bankAccount: routeHasPaystack(priority) };
+    // A linked bank account only where admins switched Paystack's validation on (`paystack_bank_validation`).
+    const bankAccount = routeHasPaystack(priority) && (await this.settings.isOnForCountry('paystack_bank_validation', country));
+    return { required: routeNeedsBvn(priority), bankAccount };
   }
 
   /** The owner's BVN check; an open one is re-read from Flutterwave first (they return from the consent page to SHQ). */

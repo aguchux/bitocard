@@ -20,7 +20,7 @@ import { LedgerService } from '../ledger/ledger.service.js';
 import { currencyNotHeld, usd } from '../ledger/wallet.service.js';
 import { PaymentMethodsService } from '../payments/payment-methods.service.js';
 import { bankAccountRequired, birthDateOf } from '../payments/payments.service.js';
-import { isPaymentGateway, paymentGateways, routeHasPaystack } from '../payments/payment-providers.js';
+import { isPaymentGateway, paymentGateways } from '../payments/payment-providers.js';
 import { PaymentsService, testModeOnly } from '../payments/payments.service.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { StoreSellers } from './store-sellers.js';
@@ -212,8 +212,8 @@ export class CustomerWalletsService {
       /** Opening the account number asks for the date of birth (and in Ghana a Ghanaian phone). */
       reserved_account_needs_birth_date: staticOnly && mode === 'live',
       reserved_account_needs_phone: staticOnly && mode === 'live' && market.code === 'GH',
-      /** Nigeria through Paystack: a bank account linked to the BVN, which Paystack validates the customer with first. */
-      reserved_account_needs_bank_account: mode === 'live' && market.code === 'NG' && routeHasPaystack(market.dvaGatewayPriority),
+      /** Nigeria through Paystack, where admins switched validation on: a bank account linked to the BVN, which Paystack validates the customer with first. */
+      reserved_account_needs_bank_account: mode === 'live' && (await this.payments.paystackValidates(market)),
       /** Paystack's validation, while it is checked (`checking`) or after it was refused (`failed`, with its reason). */
       reserved_account_validation: accounts.length ? null : await this.payments.accountValidation(`bc_rc_${mode}_${customer.id.replaceAll('-', '')}`),
       /** Every wallet: the country's currency first (`primary`), then US dollars, then the ones added. */
