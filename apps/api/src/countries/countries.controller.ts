@@ -31,7 +31,7 @@ class UpdateCountryDto {
   @IsOptional() @IsString() @Length(2, 80) name?: string;
   @IsOptional() @IsBoolean() reseller_signup?: boolean;
   @IsOptional() @IsBoolean() reserved_accounts?: boolean;
-  @ValidateIf((_object, value) => value !== undefined) @IsArray() @ArrayMinSize(2) @ArrayMaxSize(2) @ArrayUnique() @IsIn(['paystack', 'flutterwave'], { each: true })
+  @ValidateIf((_object, value) => value !== undefined) @IsArray() @ArrayMinSize(1) @ArrayMaxSize(2) @ArrayUnique() @IsIn(['paystack', 'flutterwave'], { each: true })
   dva_gateway_priority?: Array<'paystack' | 'flutterwave'>;
   @IsOptional() @IsIn(['bitocard', 'didit']) identity_provider?: 'bitocard' | 'didit';
   @ValidateIf((_object, value) => value !== null) @IsOptional() @IsIn(['termii', 'africas_talking']) sms_provider?: 'termii' | 'africas_talking' | null;

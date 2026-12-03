@@ -171,14 +171,21 @@ function CreateAccounts({ nigeria, sandbox, staticOnly }: { nigeria: boolean; sa
   const birthId = useId();
   const [phone, setPhone] = useState("");
   const [birthDate, setBirthDate] = useState("");
+  const [enteredBvn, setEnteredBvn] = useState("");
+  const bvnId = useId();
   // Live accounts are switched on by BitoCard per reseller, except where the wallet is funded only through its account
   // number (Nigeria and Ghana), which every reseller may open; the sandbox always offers them.
   const settings = useResellerSettingsQuery(undefined, { skip: sandbox || staticOnly });
   const switchedOn = sandbox || staticOnly || Boolean(settings.data?.features.reserved_accounts);
-  const needsBirthDate = !sandbox && staticOnly;
   const ghana = membership.reseller.country === "GH";
-  const needsBvn = !sandbox && nigeria && switchedOn;
-  const bvn = useBvnCheckQuery(undefined, { skip: !needsBvn });
+  // Nigeria: where Flutterwave comes first the owner's BVN check comes before the account; where Paystack comes first the
+  // BVN and date of birth are entered on this form instead, as customers do (`required: false`).
+  const asksBvn = !sandbox && nigeria && switchedOn;
+  const bvn = useBvnCheckQuery(undefined, { skip: !asksBvn });
+  const needsBvn = asksBvn && bvn.data?.required !== false;
+  const bvnOnForm = asksBvn && bvn.data?.required === false;
+  const bvnValid = /^\d{11}$/.test(enteredBvn);
+  const needsBirthDate = !sandbox && (staticOnly || (nigeria && switchedOn && bvn.data?.required === false));
   const [create, state] = useCreateReservedAccountsMutation();
 
   const body = (() => {
@@ -186,6 +193,7 @@ function CreateAccounts({ nigeria, sandbox, staticOnly }: { nigeria: boolean; sa
     if (!switchedOn) {
       return <Notice tone="grey" title="Not switched on for your account yet">BitoCard needs to enable virtual accounts for your business. Contact support or use a payment gateway to top up.</Notice>;
     }
+    if (asksBvn && bvn.isLoading) return <Skeleton className="mx-auto h-24 w-full max-w-md" />;
     if (needsBvn && !bvn.data?.verified) {
       if (bvn.isLoading) return <Skeleton className="mx-auto h-24 w-full max-w-md" />;
       return <BvnStep check={bvn.data} owner={membership.role === "owner"} onRefresh={bvn.refetch} refreshing={bvn.isFetching} />;
@@ -194,6 +202,19 @@ function CreateAccounts({ nigeria, sandbox, staticOnly }: { nigeria: boolean; sa
       <div className="mx-auto max-w-md space-y-4">
         {needsBvn ? <Notice tone="green">Your BVN is verified.</Notice> : null}
         {state.error ? <Notice tone="red">{errorMessage(state.error)}</Notice> : null}
+        {bvnOnForm ? (
+          <Field label="Business owner's BVN" htmlFor={bvnId} hint="The bank needs it to open your account number. BitoCard does not keep it.">
+            <Input
+              id={bvnId}
+              inputMode="numeric"
+              autoComplete="off"
+              maxLength={11}
+              value={enteredBvn}
+              onChange={event => setEnteredBvn(event.target.value.replace(/\D/g, ""))}
+              aria-invalid={enteredBvn && !bvnValid ? true : undefined}
+            />
+          </Field>
+        ) : null}
         {needsBirthDate ? (
           <Field label="Owner's date of birth" htmlFor={birthId} hint="The business owner's, as on their ID. They must be 18 or older.">
             <Input id={birthId} type="date" max={adultBirthDateMax()} value={birthDate} onChange={event => setBirthDate(event.target.value)} />
@@ -207,9 +228,13 @@ function CreateAccounts({ nigeria, sandbox, staticOnly }: { nigeria: boolean; sa
         <Button
           className="w-full"
           loading={state.isLoading}
-          disabled={needsBirthDate && !birthDate}
+          disabled={(needsBirthDate && !birthDate) || (bvnOnForm && !bvnValid)}
           onClick={() => {
-            const body = { ...(phone.trim() ? { phone: phone.trim() } : {}), ...(needsBirthDate && birthDate ? { date_of_birth: birthDate } : {}) };
+            const body = {
+              ...(phone.trim() ? { phone: phone.trim() } : {}),
+              ...(needsBirthDate && birthDate ? { date_of_birth: birthDate } : {}),
+              ...(bvnOnForm ? { bvn: enteredBvn } : {}),
+            };
             void create(Object.keys(body).length ? body : undefined);
           }}
         >

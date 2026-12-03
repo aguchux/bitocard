@@ -79,14 +79,17 @@ async function liveReseller(options = {}) {
   const reseller = await resellerClient(server, options);
   await prisma.reseller.update({ where: { id: reseller.resellerId }, data: { status: 'active', verifiedAt: new Date(), verifiedName: options.verifiedName ?? 'Ada Obi' } });
   await prisma.featureSwitch.create({ data: { key: 'reserved_accounts', resellerId: reseller.resellerId, enabled: true } });
-  if ((options.country ?? 'NG') === 'NG') {
-    flw.state.bvns['22222222222'] = 'ADA OBI';
-    assert.equal((await reseller.browser.post('/v1/account/bvn', { bvn: '22222222222', consent: true })).status, 201);
-    const check = await prisma.identityVerification.findFirstOrThrow({ where: { resellerId: reseller.resellerId, method: 'bvn' }, orderBy: { createdAt: 'desc' } });
-    flw.state.bvnChecks[check.providerReference].status = 'COMPLETED';
-    assert.equal((await reseller.browser.get('/v1/account/bvn')).json.status, 'approved');
-  }
+  if ((options.country ?? 'NG') === 'NG' && options.bvn !== false) await checkBvn(reseller);
   return reseller;
+}
+
+/** The owner's BVN check with Flutterwave, passed (Nigeria, where Flutterwave comes first). */
+async function checkBvn(reseller) {
+  flw.state.bvns['22222222222'] = 'ADA OBI';
+  assert.equal((await reseller.browser.post('/v1/account/bvn', { bvn: '22222222222', consent: true })).status, 201);
+  const check = await prisma.identityVerification.findFirstOrThrow({ where: { resellerId: reseller.resellerId, method: 'bvn' }, orderBy: { createdAt: 'desc' } });
+  flw.state.bvnChecks[check.providerReference].status = 'COMPLETED';
+  assert.equal((await reseller.browser.get('/v1/account/bvn')).json.status, 'approved');
 }
 
 describe('opening static accounts live', () => {
@@ -234,7 +237,8 @@ describe('admins', () => {
 describe('dedicated account provider priority', () => {
   let operations;
   const paystackFirst = ['paystack', 'flutterwave'];
-  const reserve = browser => browser.post('/v1/wallet/reserved-accounts', { phone: '+2348031234567' });
+  // With Paystack first, the owner's BVN and date of birth come with the request (as customers' do).
+  const reserve = browser => browser.post('/v1/wallet/reserved-accounts', { phone: '+2348031234567', bvn: '22222222222', date_of_birth: '1985-07-14' });
   const saves = () => paystack.calls.filter(call => call.method === 'POST' && call.url === '/dedicated_account');
   const notify = async (reference, valid = true) => {
     const body = JSON.stringify({ event: 'charge.success', data: { reference, amount: 1, authorization: { channel: 'dedicated_nuban' } } });
@@ -252,7 +256,7 @@ describe('dedicated account provider priority', () => {
   });
 
   test('Paystack issues once and its verified deposit credits the correct wallet once', async () => {
-    const { browser, resellerId } = await liveReseller();
+    const { browser, resellerId } = await liveReseller({ bvn: false });
     const created = await reserve(browser);
     assert.equal(created.status, 201, JSON.stringify(created.json));
     const account = await prisma.reservedAccount.findFirstOrThrow({ where: { resellerId } });
@@ -286,7 +290,7 @@ describe('dedicated account provider priority', () => {
   });
 
   test('falls back on a definite refusal, and uses the new order the next time', async () => {
-    const { browser, resellerId } = await liveReseller();
+    const { browser, resellerId } = await liveReseller({ bvn: false });
     paystackReply = 'refused';
     try {
       assert.equal((await reserve(browser)).status, 201);
@@ -331,7 +335,8 @@ describe('dedicated account provider priority', () => {
   });
 
   test('looks up a lost Paystack assignment before trying another provider', async () => {
-    const { browser, resellerId } = await liveReseller();
+    const reseller = await liveReseller({ bvn: false });
+    const { browser, resellerId } = reseller;
     const path = '/v1/admin/countries/NG';
     paystackReply = 'lost';
     try {
@@ -339,12 +344,44 @@ describe('dedicated account provider priority', () => {
       assert.deepEqual([pending.status, pending.json.error.code], [409, 'reserved_account_in_progress']);
       assert.equal(await prisma.reservedAccountRequest.count({ where: { resellerId, provider: 'flutterwave' } }), 0);
       assert.equal((await operations.patch(path, { dva_gateway_priority: ['flutterwave', 'paystack'] })).status, 200);
+      await checkBvn(reseller);
       const calls = saves().length;
       assert.equal((await reserve(browser)).status, 201);
       assert.equal(saves().length, calls);
       assert.equal((await prisma.reservedAccount.findFirstOrThrow({ where: { resellerId } })).provider, 'paystack');
     } finally {
       paystackReply = 'success';
+      await operations.patch(path, { dva_gateway_priority: paystackFirst });
+    }
+  });
+
+  test('with Paystack first, no BVN check: the owner enters the BVN and date of birth with the request, and the BVN is not kept', async () => {
+    const { browser, resellerId } = await liveReseller({ bvn: false });
+    const check = await browser.get('/v1/account/bvn');
+    assert.deepEqual([check.status, check.json.required, check.json.verified], [200, false, false]);
+    const start = await browser.post('/v1/account/bvn', { bvn: '22222222222', consent: true });
+    assert.deepEqual([start.status, start.json.error.code], [400, 'bvn_not_needed']);
+    const noBvn = await browser.post('/v1/wallet/reserved-accounts', { phone: '+2348031234567', date_of_birth: '1985-07-14' });
+    assert.deepEqual([noBvn.status, noBvn.json.error.code, noBvn.json.error.param], [400, 'parameter_missing', 'bvn']);
+    const noBirth = await browser.post('/v1/wallet/reserved-accounts', { phone: '+2348031234567', bvn: '22222222222' });
+    assert.deepEqual([noBirth.status, noBirth.json.error.param], [400, 'date_of_birth']);
+    const created = await reserve(browser);
+    assert.equal(created.status, 201, JSON.stringify(created.json));
+    assert.equal((await prisma.reservedAccount.findFirstOrThrow({ where: { resellerId } })).provider, 'paystack');
+    assert.deepEqual([saves().at(-1).body.first_name, saves().at(-1).body.last_name], ['Ada', 'Obi']);
+    const reseller = await prisma.reseller.findUniqueOrThrow({ where: { id: resellerId } });
+    assert.equal(reseller.ownerBirthDate?.toISOString().slice(0, 10), '1985-07-14');
+    assert.equal(await prisma.identityVerification.count({ where: { resellerId, method: 'bvn' } }), 0, 'no BVN is kept');
+  });
+
+  test('Paystack alone can be saved; with Flutterwave first, or no order, the BVN check is asked again', async () => {
+    const path = '/v1/admin/countries/NG';
+    try {
+      assert.equal((await operations.patch(path, { dva_gateway_priority: ['paystack'] })).status, 200);
+      assert.equal((await (await liveReseller({ bvn: false })).browser.get('/v1/account/bvn')).json.required, false);
+      assert.equal((await operations.patch(path, { dva_gateway_priority: ['flutterwave', 'paystack'] })).status, 200);
+      assert.equal((await (await liveReseller({ bvn: false })).browser.get('/v1/account/bvn')).json.required, true);
+    } finally {
       await operations.patch(path, { dva_gateway_priority: paystackFirst });
     }
   });

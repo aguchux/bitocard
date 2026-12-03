@@ -208,7 +208,7 @@ export const resellerWalletApi = bitocardApi.injectEndpoints({
     /** Where the country offers them. Nigeria needs the owner's BVN, passed to the bank and never stored. Asking again returns the existing accounts. */
     /** Live accounts need BitoCard's switch, and in Nigeria a passed BVN check (see `useStartBvnCheckMutation`). */
     /** Where the wallet is funded only through its account number (Nigeria and Ghana), live needs the owner's `date_of_birth` (YYYY-MM-DD). */
-    createReservedAccounts: build.mutation<List<ReservedAccount>, { phone?: string; date_of_birth?: string } | void>({
+    createReservedAccounts: build.mutation<List<ReservedAccount>, { phone?: string; date_of_birth?: string; bvn?: string } | void>({
       query: body => ({ url: '/v1/wallet/reserved-accounts', method: 'POST', body: body || undefined }),
       invalidatesTags: ['ReservedAccount'],
     }),

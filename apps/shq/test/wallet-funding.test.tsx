@@ -12,6 +12,7 @@ let staticOnly: boolean;
 let mode: "test" | "live";
 let country: string;
 let opened: unknown;
+let bvnRequired: boolean;
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: () => undefined }),
@@ -31,6 +32,7 @@ beforeEach(() => {
   mode = "test";
   country = "NG";
   opened = undefined;
+  bvnRequired = true;
   vi.stubEnv("NEXT_PUBLIC_API_URL", "http://api.test");
   vi.stubGlobal("fetch", vi.fn(async (request: Request) => {
     switch (new URL(request.url).pathname) {
@@ -38,6 +40,8 @@ beforeEach(() => {
         return Response.json({ currency: country === "GH" ? "GHS" : "NGN", static_account_only: staticOnly, wallets: [{ currency: country === "GH" ? "GHS" : "NGN", primary: true, available: 0 }, { currency: "USD", primary: false, available: 0 }] });
       case "/v1/countries/NG":
         return Response.json({ reserved_accounts: true });
+      case "/v1/account/bvn":
+        return Response.json({ object: "bvn_check", required: bvnRequired, verified: false, verified_at: null, status: "not_started", url: null, reason: null, started_at: null });
       case "/v1/countries/GH":
         return Response.json({ reserved_accounts: false });
       case "/v1/wallet/reserved-accounts":
@@ -127,4 +131,26 @@ it("Ghana live: the owner's date of birth opens the account, with no switch per 
   expect(await screen.findByText("1000000000")).toBeTruthy();
   expect(opened).toEqual({ phone: "+233241234567", date_of_birth: "1985-07-14" });
   expect(screen.queryByText(/Prefer to pay by card/)).toBeNull();
+});
+
+it("Nigeria live with Paystack first: the owner types the BVN and date of birth, with no BVN check; with Flutterwave first the check comes first", async () => {
+  staticOnly = true;
+  mode = "live";
+  bvnRequired = false;
+  const { unmount } = render(<AdminProviders><ReservedAccountsPage /></AdminProviders>);
+  const button = (await screen.findByRole("button", { name: "Get my account number" })) as HTMLButtonElement;
+  expect(screen.queryByRole("button", { name: "Check my BVN" })).toBeNull();
+  expect(button.disabled).toBe(true);
+  fireEvent.change(screen.getByLabelText("Business owner's BVN"), { target: { value: "2222 2222 222" } });
+  fireEvent.change(screen.getByLabelText("Owner's date of birth"), { target: { value: "1985-07-14" } });
+  expect(button.disabled).toBe(false);
+  fireEvent.click(button);
+  expect(await screen.findByText("1000000000")).toBeTruthy();
+  expect(opened).toEqual({ date_of_birth: "1985-07-14", bvn: "22222222222" });
+  unmount();
+  hasAccount = false;
+  bvnRequired = true;
+  render(<AdminProviders><ReservedAccountsPage /></AdminProviders>);
+  expect(await screen.findByRole("button", { name: "Check my BVN" })).toBeTruthy();
+  expect(screen.queryByLabelText("Business owner's BVN")).toBeNull();
 });

@@ -29,6 +29,13 @@ export const providerUnavailable = (what: string) =>
   new ApiError(HttpStatus.SERVICE_UNAVAILABLE, 'api_error', 'provider_unavailable', `${what} is not available in your country yet.`);
 
 /**
+ * Whether a Nigerian reseller's account numbers wait for the owner's BVN check with Flutterwave (consent, then the name
+ * matched): where Flutterwave comes first in the market's order, or no order is saved (Flutterwave, then Monnify). Where
+ * Paystack comes first the owner enters the BVN and date of birth with the request instead, as customers do.
+ */
+export const routeNeedsBvn = (priority: readonly string[]) => priority.length === 0 || priority[0] === 'flutterwave';
+
+/**
  * The configured payment providers, chosen by mode, country and currency. Test mode always uses the sandbox;
  * live mode uses only providers with keys configured, in order of preference.
  */

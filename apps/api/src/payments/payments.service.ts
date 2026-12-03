@@ -14,7 +14,7 @@ import { minor } from '../ledger/mode.js';
 import { WalletService } from '../ledger/wallet.service.js';
 import { FxService } from '../fx/fx.service.js';
 import { PaymentMethodsService } from './payment-methods.service.js';
-import { type PaymentGateway, paymentGateways, PaymentProviders, providerUnavailable } from './payment-providers.js';
+import { type PaymentGateway, paymentGateways, PaymentProviders, providerUnavailable, routeNeedsBvn } from './payment-providers.js';
 import { ProviderError } from './provider-error.js';
 import { EventsService } from '../webhooks/events.service.js';
 import { InboxService } from '../notifications/inbox.service.js';
@@ -802,10 +802,12 @@ export class PaymentsService {
   /**
    * Creates the wallet's reserved bank account(s) using the market's priority, or its legacy routing.
    * Asking again returns the existing accounts. Live accounts need the country to offer them, BitoCard's
-   * `reserved_accounts` switch on for the reseller, and an active reseller; in Nigeria the owner's BVN check must have
-   * passed, and its BVN (held encrypted only for this) goes to the bank and is erased once the accounts exist.
+   * `reserved_accounts` switch on for the reseller, and an active reseller. In Nigeria, where Flutterwave comes first
+   * (`routeNeedsBvn`), the owner's BVN check must have passed, and its BVN (held encrypted only for this) goes to the bank
+   * and is erased once the accounts exist; where Paystack comes first the owner enters the BVN and date of birth with the
+   * request, as customers do, and the BVN is passed on and never kept.
    */
-  async createReservedAccounts(resellerId: string, mode: LedgerMode, owner: { email: string; phone?: string | null }, input: { phone?: string; date_of_birth?: string } = {}) {
+  async createReservedAccounts(resellerId: string, mode: LedgerMode, owner: { email: string; phone?: string | null }, input: { phone?: string; date_of_birth?: string; bvn?: string } = {}) {
     const { reseller, country, currency } = await this.wallets.currencyOf(resellerId);
     // Where the wallet is funded only through its account number, every reseller may open one (no switch per reseller),
     // and the owner's date of birth is asked.
@@ -815,14 +817,20 @@ export class PaymentsService {
     }
     const existing = await this.listReservedAccounts(resellerId, mode);
     if (existing.data.length) return existing;
-    const birthDate = birthDateOf(input.date_of_birth ?? (reseller.ownerBirthDate ? reseller.ownerBirthDate.toISOString().slice(0, 10) : undefined), mode === 'live' && staticOnly);
+    // Nigeria with Paystack first: the owner's BVN and date of birth come with the request, as customers' do.
+    const enteredBvn = mode === 'live' && country.code === 'NG' && !routeNeedsBvn(country.dvaGatewayPriority);
+    const birthDate = birthDateOf(input.date_of_birth ?? (reseller.ownerBirthDate ? reseller.ownerBirthDate.toISOString().slice(0, 10) : undefined), mode === 'live' && (staticOnly || enteredBvn));
     let bvn: { recordId: string; value: string } | undefined;
     if (mode === 'live') {
       if (reseller.status !== 'active') throw resellerNotVerified();
       if (!staticOnly && !(await this.settings.isOn('reserved_accounts', resellerId))) {
         throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'reserved_accounts_not_enabled', 'Bank transfer accounts are not switched on for your account yet. Contact BitoCard support, or top up through checkout.');
       }
-      if (country.code === 'NG') bvn = await this.verifiedBvn(resellerId);
+      if (enteredBvn) {
+        if (!input.bvn) {
+          throw new ApiError(HttpStatus.BAD_REQUEST, 'invalid_request_error', 'parameter_missing', "Enter the business owner's BVN: the bank needs it to open your account number. We do not keep it.", 'bvn');
+        }
+      } else if (country.code === 'NG') bvn = await this.verifiedBvn(resellerId);
     }
     // Ghana: no BVN, but the bank needs the holder's names (the owner's, as their identity check verified) and phone.
     let holder: { firstName: string; lastName: string; phone: string } | undefined;
@@ -839,7 +847,7 @@ export class PaymentsService {
       resellerId,
       currency,
       orderedFailover: country.dvaGatewayPriority.length > 0,
-      ask: { email: owner.email, name: reseller.name, bvn: bvn?.value, ...splitName(reseller.verifiedName ?? reseller.name), phone: input.phone ?? owner.phone ?? undefined, ...holder },
+      ask: { email: owner.email, name: reseller.name, bvn: bvn?.value ?? (enteredBvn ? input.bvn : undefined), ...splitName(reseller.verifiedName ?? reseller.name), phone: input.phone ?? owner.phone ?? undefined, ...holder },
     });
     if (outcome === 'opened') {
       // The bank has it now: BitoCard keeps no BVN.
@@ -849,7 +857,9 @@ export class PaymentsService {
     }
     if (outcome === 'busy') throw reservedAccountBusy();
     if (outcome === 'refused') {
-      throw new ApiError(HttpStatus.BAD_REQUEST, 'invalid_request_error', 'reserved_account_refused', 'The bank could not create your account. Check your BVN and business details, then try again.', 'bvn');
+      throw bvn || enteredBvn
+        ? new ApiError(HttpStatus.BAD_REQUEST, 'invalid_request_error', 'reserved_account_refused', enteredBvn ? 'The bank could not create your account. Check the BVN, date of birth and phone number, then try again.' : 'The bank could not create your account. Check your BVN and business details, then try again.', 'bvn')
+        : new ApiError(HttpStatus.BAD_REQUEST, 'invalid_request_error', 'reserved_account_refused', 'The bank could not create your account. Check the phone number and business details, then try again.', 'phone');
     }
     throw new ApiError(HttpStatus.BAD_GATEWAY, 'api_error', 'provider_error', 'Reserved accounts are unavailable right now. Try again shortly.');
   }

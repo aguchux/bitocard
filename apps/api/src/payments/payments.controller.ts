@@ -32,6 +32,10 @@ class CreateTopUpDto {
 }
 
 class ReservedAccountsDto {
+  @ApiPropertyOptional({ description: "Nigeria, live, where Paystack comes first in the market's order: the business owner's BVN (11 digits), passed to the bank and never kept. Where Flutterwave comes first, the owner's BVN check (`POST /v1/account/bvn`) is used instead.", example: '22222222222' })
+  @IsOptional() @Matches(/^\d{11}$/, { message: 'bvn must be 11 digits' })
+  bvn?: string;
+
   @ApiPropertyOptional({ description: "Ghana: the phone number the bank opens the account with (+233…). Defaults to the owner's verified phone.", example: '+233241234567' })
   @IsOptional() @Matches(/^[+\d][\d ]{8,15}$/, { message: 'phone must be a phone number' })
   phone?: string;

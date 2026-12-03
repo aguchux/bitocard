@@ -8,7 +8,7 @@ import { PrismaService } from '../database/prisma.service.js';
 import type { IdentityVerification, LedgerMode, VerificationStatus } from '../generated/prisma/client.js';
 import { EmailService } from '../notifications/email.service.js';
 import { resellerVerificationEmail } from '../notifications/templates.js';
-import { PaymentProviders } from '../payments/payment-providers.js';
+import { PaymentProviders, routeNeedsBvn } from '../payments/payment-providers.js';
 import { resellerNotVerified, testModeOnly } from '../payments/payments.service.js';
 import { ProviderError } from '../payments/provider-error.js';
 import { EventsService } from '../webhooks/events.service.js';
@@ -95,9 +95,11 @@ function presentResellerVerification(record: IdentityVerification | null, resell
 }
 
 /** The owner's BVN check for reserved accounts. The BVN itself is never returned. */
-function presentBvnCheck(record: IdentityVerification | null, reseller: { bvnVerifiedAt: Date | null }) {
+function presentBvnCheck(record: IdentityVerification | null, reseller: { bvnVerifiedAt: Date | null }, required: boolean) {
   return {
     object: 'bvn_check' as const,
+    /** Whether the account numbers wait for this check: false where Paystack comes first (the BVN is entered with the request). */
+    required,
     verified: reseller.bvnVerifiedAt !== null,
     verified_at: reseller.bvnVerifiedAt?.toISOString() ?? null,
     status: record?.status ?? 'not_started',
@@ -341,12 +343,19 @@ export class IdentityService {
     return this.prisma.identityVerification.findFirst({ where: { resellerId, subject: 'reseller', method: 'bvn' }, orderBy: { createdAt: 'desc' } });
   }
 
+  /** Whether a Nigerian reseller's account numbers need the owner's BVN check (the market's route takes a BVN). */
+  private async bvnRequired(country: string | null) {
+    if (country !== 'NG') return false;
+    const market = await this.prisma.country.findUnique({ where: { code: country }, select: { dvaGatewayPriority: true } });
+    return routeNeedsBvn(market?.dvaGatewayPriority ?? []);
+  }
+
   /** The owner's BVN check; an open one is re-read from Flutterwave first (they return from the consent page to SHQ). */
   async resellerBvnCheck(resellerId: string) {
     let record = await this.latestBvnCheck(resellerId);
     if (record && openStatuses.includes(record.status)) record = await this.refresh(record).catch(() => record!);
     const reseller = await this.prisma.reseller.findUniqueOrThrow({ where: { id: resellerId } });
-    return presentBvnCheck(record, reseller);
+    return presentBvnCheck(record, reseller, await this.bvnRequired(reseller.country));
   }
 
   /**
@@ -360,12 +369,15 @@ export class IdentityService {
     }
     const reseller = await this.prisma.reseller.findUniqueOrThrow({ where: { id: resellerId } });
     if (reseller.country !== 'NG') throw new ApiError(HttpStatus.BAD_REQUEST, 'invalid_request_error', 'bvn_not_needed', 'Only Nigerian businesses need a BVN check.');
+    if (!(await this.bvnRequired(reseller.country))) {
+      throw new ApiError(HttpStatus.BAD_REQUEST, 'invalid_request_error', 'bvn_not_needed', 'Your account number does not need this check: enter your BVN on Wallet > Virtual account instead.');
+    }
     if (!reseller.verifiedAt || !reseller.verifiedName) {
       throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'verification_required', 'Pass the identity check first: the BVN must match the verified owner.');
     }
     if (reseller.bvnVerifiedAt) throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'already_verified', 'Your BVN is already verified.');
     const latest = await this.latestBvnCheck(resellerId);
-    if (latest?.status === 'in_progress' && latest.url && latest.createdAt.getTime() > Date.now() - reuseSessionMs) return presentBvnCheck(latest, reseller);
+    if (latest?.status === 'in_progress' && latest.url && latest.createdAt.getTime() > Date.now() - reuseSessionMs) return presentBvnCheck(latest, reseller, true);
     const flutterwave = this.providers.flutterwave;
     if (!flutterwave) throw unavailable('BVN verification');
     const [firstName, ...rest] = reseller.verifiedName.trim().split(/\s+/);
@@ -392,7 +404,7 @@ export class IdentityService {
         secretEncrypted: this.encryption().encrypt(bvn),
       },
     });
-    return presentBvnCheck(record, reseller);
+    return presentBvnCheck(record, reseller, true);
   }
 
   // -- Customers -------------------------------------------------------------------------------------------------

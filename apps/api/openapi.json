@@ -22683,6 +22683,7 @@
                 },
                 "example": {
                   "object": "bvn_check",
+                  "required": true,
                   "verified": true,
                   "verified_at": "2026-10-03T09:12:00.000Z",
                   "status": "approved",
@@ -22783,6 +22784,7 @@
                 },
                 "example": {
                   "object": "bvn_check",
+                  "required": true,
                   "verified": false,
                   "verified_at": null,
                   "status": "in_progress",
@@ -34358,6 +34360,11 @@
       "ReservedAccountsDto": {
         "type": "object",
         "properties": {
+          "bvn": {
+            "type": "string",
+            "description": "Nigeria, live, where Paystack comes first in the market's order: the business owner's BVN (11 digits), passed to the bank and never kept. Where Flutterwave comes first, the owner's BVN check (`POST /v1/account/bvn`) is used instead.",
+            "example": "22222222222"
+          },
           "phone": {
             "type": "string",
             "description": "Ghana: the phone number the bank opens the account with (+233…). Defaults to the owner's verified phone.",
@@ -38804,6 +38811,7 @@
         "description": "Nigeria: the business owner’s BVN check, needed before reserved bank accounts are opened. The BVN itself is never returned.",
         "required": [
           "object",
+          "required",
           "verified",
           "verified_at",
           "status",
@@ -38817,6 +38825,10 @@
             "type": "string",
             "description": "Always `bvn_check`.",
             "const": "bvn_check"
+          },
+          "required": {
+            "type": "boolean",
+            "description": "Whether the business’s account numbers wait for this check: false where the BVN is entered with the account request instead (`POST /v1/wallet/reserved-accounts`)."
           },
           "verified": {
             "type": "boolean",
