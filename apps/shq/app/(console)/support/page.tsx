@@ -13,6 +13,7 @@ import { usePrefetchQuery } from "@bitocard/api-client";
 
 const filters = [
   { value: "answer", label: "Needs an answer" },
+  { value: "assigned", label: "Assigned to me" },
   { value: "waiting", label: "Waiting for customer" },
   { value: "bitocard", label: "With BitoCard" },
   { value: "mine", label: "Your questions" },
@@ -24,6 +25,8 @@ type Filter = (typeof filters)[number]["value"];
 const customers = (row: TicketSummary) => row.requester === "customer";
 const shows: Record<Filter, (row: TicketSummary) => boolean> = {
   answer: needsAnswer,
+  // Read from the server (`assigned=me`): its list is shown as it comes.
+  assigned: () => true,
   waiting: row => customers(row) && row.queue === "reseller" && row.status === "pending",
   bitocard: row => customers(row) && row.queue === "bitocard" && row.status !== "resolved",
   mine: row => row.requester === "reseller" && row.status !== "resolved",
@@ -40,15 +43,16 @@ export default function SupportPage() {
   // Opening a row draws at once: its page's code and data are fetched as the pointer reaches it.
   const prefetchDetail = usePrefetchQuery("ticket");
   const { membership, mode } = useReseller();
-  const allowed = can(membership, "admin", "support");
+  const allowed = can(membership, "admin", "support", "finance", "developer");
   const [filter, setFilter] = useState<Filter>("answer");
   const [search, setSearch] = useState("");
   const onSearch = useCallback((words: string) => setSearch(words), []);
   const query = useTicketsQuery(undefined, { skip: !allowed });
   // A search asks for every ticket matching, whichever tab is shown.
   const found = useTicketsQuery({ q: search }, { skip: !allowed || !search });
+  const assigned = useTicketsQuery({ assigned: "me" }, { skip: !allowed || filter !== "assigned" || Boolean(search) });
   const all = query.data?.data;
-  const rows = search ? found.data?.data : all?.filter(shows[filter]);
+  const rows = search ? found.data?.data : filter === "assigned" ? assigned.data?.data : all?.filter(shows[filter]);
   const waiting = all?.filter(shows.answer).length ?? 0;
   const answered = all?.filter(row => row.requester === "reseller" && row.status === "pending").length ?? 0;
 
@@ -68,7 +72,7 @@ export default function SupportPage() {
       />
       {!allowed ? (
         <Notice tone="grey" title="No access to support">
-          Only the owner and admin or support members handle support tickets.
+          Ask the owner to add you to the team to handle support tickets.
         </Notice>
       ) : (
         <>

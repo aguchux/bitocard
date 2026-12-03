@@ -67,6 +67,19 @@ export class InboxService {
     });
   }
 
+  /** To the members of a reseller's team named (tagged on a piece of work), only while they are on the team and active. */
+  async membersTagged(resellerId: string, type: ResellerNotificationType, content: NotificationContent, userIds: readonly string[]) {
+    if (!userIds.length) return;
+    await this.safely(type, async () => {
+      const members = await this.prisma.resellerMember.findMany({ where: { resellerId, userId: { in: [...userIds] }, user: { status: 'active' } }, select: { userId: true } });
+      return this.create(
+        members.map(member => ({ audience: 'reseller', userId: member.userId, resellerId })),
+        type,
+        content,
+      );
+    });
+  }
+
   /** To super admins and the admin roles the type lists. */
   async admins(type: AdminNotificationType, content: NotificationContent) {
     await this.safely(type, async () => {

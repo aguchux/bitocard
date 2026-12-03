@@ -3511,6 +3511,10 @@ model SupportTicket {
   assigneeId        String?                @map("assignee_id") @db.Uuid
   /// BitoCard's teams it is handed to (admin roles: support, operations, finance), beside its assignee.
   teams             String[]               @default([])
+  /// BitoCard's admins tagged on it (told, and it shows under their Assigned to me).
+  taggedAdminIds    String[]               @default([]) @map("tagged_admin_ids") @db.Uuid
+  /// The reseller's team members tagged on it (the tickets the reseller answers).
+  taggedMemberIds   String[]               @default([]) @map("tagged_member_ids") @db.Uuid
   /// The admin who opened it for the requester (source `staff`): a ticket logged from WhatsApp or a call.
   openedById        String?                @map("opened_by_id") @db.Uuid
   /// When an assistant run claimed the next reply (so two runs never reply at once).

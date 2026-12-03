@@ -3,7 +3,7 @@ import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patc
 import { ApiBearerAuth, ApiExcludeController, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { ArrayMaxSize, IsArray, IsIn, IsOptional, IsString, IsUUID, Length, MaxLength, ValidateIf } from 'class-validator';
 import { messageBody } from './rich-text.js';
-import { AdminRoles, type Caller, CurrentCaller, Public, RealmOnly, resellerOf, Roles, Scopes, storeScopeOf } from '../auth/caller.js';
+import { AdminRoles, type Caller, CurrentCaller, Public, RealmOnly, resellerOf, Roles, Scopes, SessionOnly, storeScopeOf } from '../auth/caller.js';
 import { adminId } from '../countries/countries.controller.js';
 import { CurrentCustomer, type CustomerCaller, CustomerGuard } from '../customers/customer-session.js';
 import { PrismaService } from '../database/prisma.service.js';
@@ -45,6 +45,10 @@ class TicketFilterDto extends PageDto {
   @ApiPropertyOptional({ description: 'Words to find: the reference (`T-000123`), the subject, your customer reference, or the customer’s or team member’s name, email or phone.', maxLength: 100 })
   @IsOptional() @IsString() @MaxLength(100)
   q?: string;
+
+  @ApiPropertyOptional({ enum: ['me'], description: '`me`: your customers’ tickets assigned to you or tagging you (dashboard sessions; ignored for API keys).' })
+  @IsOptional() @IsIn(['me'])
+  assigned?: 'me';
 }
 
 class OpenTicketDto {
@@ -75,6 +79,22 @@ class OpenTicketDto {
   @ApiPropertyOptional({ description: 'Your own reference for the customer (customers’ tickets).', maxLength: 200 })
   @IsOptional() @IsString() @Length(1, 200)
   customer_reference?: string;
+
+  @ApiPropertyOptional({ description: 'A customer of your hosted stores (customers’ tickets), in the same mode: they are told, and read and reply from their account. Find them with `GET /v1/support/tickets/requesters`.' })
+  @IsOptional() @IsUUID()
+  customer_id?: string;
+
+  @ApiPropertyOptional({ enum: ticketPriorities, description: 'Customers’ tickets: how urgent (default `normal`).' })
+  @IsOptional() @IsIn(ticketPriorities)
+  priority?: TicketPriority;
+
+  @ApiPropertyOptional({ description: 'Customers’ tickets: the team member it is assigned to.', nullable: true })
+  @IsOptional() @ValidateIf((_object, value) => value !== null) @IsUUID()
+  assignee_id?: string | null;
+
+  @ApiPropertyOptional({ type: [String], description: 'Customers’ tickets: team members to tag (each is told). At most 20.' })
+  @IsOptional() @IsArray() @ArrayMaxSize(20) @IsUUID('all', { each: true })
+  tagged_ids?: string[];
 }
 
 class TicketMessageDto {
@@ -119,6 +139,16 @@ class UpdateTicketDto {
   @ApiPropertyOptional({ description: 'The team member to assign it to, or null for nobody.', nullable: true })
   @IsOptional() @ValidateIf((_object, value) => value !== null) @IsUUID()
   assignee_id?: string | null;
+
+  @ApiPropertyOptional({ type: [String], description: 'Everyone tagged on it (the whole list: an empty list tags nobody). Those newly tagged are told. At most 20.' })
+  @IsOptional() @IsArray() @ArrayMaxSize(20) @IsUUID('all', { each: true })
+  tagged_ids?: string[];
+}
+
+class RequesterWordsDto {
+  @ApiProperty({ description: 'What was typed: the customer’s name, email or phone (two characters at least).', maxLength: 100 })
+  @IsString() @MaxLength(100)
+  q: string;
 }
 
 class AdminUpdateTicketDto extends UpdateTicketDto {
@@ -165,9 +195,6 @@ class AdminTicketFilterDto extends TicketFilterDto {
   @IsOptional() @IsIn(ticketTeams)
   team?: TicketTeam;
 
-  /** `me`: tickets assigned to the admin asking, or handed to one of their teams. */
-  @IsOptional() @IsIn(['me'])
-  assigned?: 'me';
 }
 
 class AdminOpenTicketDto {
@@ -202,6 +229,9 @@ class AdminOpenTicketDto {
 
   @IsOptional() @IsArray() @ArrayMaxSize(3) @IsIn(ticketTeams, { each: true })
   teams?: TicketTeam[];
+
+  @IsOptional() @IsArray() @ArrayMaxSize(20) @IsUUID('all', { each: true })
+  tagged_ids?: string[];
 }
 
 class RequesterSearchDto {
@@ -255,7 +285,7 @@ async function authorOf(prisma: PrismaService, caller: Caller, kind: 'reseller' 
 @ApiTags('Support')
 @ApiBearerAuth()
 @modeHeader
-@Roles('admin', 'support')
+@Roles('admin', 'support', 'finance', 'developer')
 @Controller('support/tickets')
 export class TicketsController {
   constructor(
@@ -266,7 +296,21 @@ export class TicketsController {
   @Scopes('support:read')
   @Get()
   list(@CurrentCaller() caller: Caller, @Mode() mode: LedgerMode, @Query() filter: TicketFilterDto) {
-    return this.tickets.listForReseller(resellerOf(caller), mode, filter, storeScopeOf(caller));
+    return this.tickets.listForReseller(resellerOf(caller), mode, filter, storeScopeOf(caller), caller.kind === 'session' ? caller.userId : undefined);
+  }
+
+  @ApiOperation({ summary: 'Find customers to open a ticket for', description: 'Customers of your hosted stores in this mode, by name, email or phone (two characters at least): at most 10.' })
+  @SessionOnly()
+  @Get('requesters')
+  requesters(@CurrentCaller() caller: Caller, @Mode() mode: LedgerMode, @Query() query: RequesterWordsDto) {
+    return this.tickets.findStoreCustomers(resellerOf(caller), mode, query.q);
+  }
+
+  @ApiOperation({ summary: 'List team members to assign and tag', description: 'Your active team members, to assign a customer’s ticket to or tag on it.' })
+  @SessionOnly()
+  @Get('assignees')
+  assignees(@CurrentCaller() caller: Caller) {
+    return this.tickets.teamMembers(resellerOf(caller));
   }
 
   @ApiOperation({
@@ -339,7 +383,7 @@ export class TicketsController {
   @Patch(':id')
   async update(@CurrentCaller() caller: Caller, @Mode() mode: LedgerMode, @Param('id', ParseUUIDPipe) id: string, @Body() body: UpdateTicketDto) {
     await this.scope.check(caller, 'ticket', id);
-    return this.tickets.updateAsReseller(resellerOf(caller), mode, id, body);
+    return this.tickets.updateAsReseller(resellerOf(caller), mode, id, body, caller.kind === 'session' ? caller.userId : null);
   }
 }
 

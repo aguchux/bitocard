@@ -1,4 +1,5 @@
 export * from './format';
+export { PeoplePicker, PersonSearch, type PersonLines, type TaggablePerson } from './ui/ticket-people';
 export { DataTable, Dialog, LoadMore, rowMatches, rowSearchText, SearchBox, StatCard, Tabs, useDebounced, type Column } from './ui/data';
 export { LineChart, type ChartSeries } from './ui/line-chart';
 export { PanelNav, SettingsPanel } from './ui/settings-panel';

@@ -43,6 +43,7 @@ export type AdminOpenTicketInput = {
   message_html?: string;
   assignee_id?: string | null;
   teams?: TicketTeam[];
+  tagged_ids?: string[];
 };
 
 const tags = (id: string) => [{ type: 'SupportTicket' as const, id }, { type: 'SupportTicket' as const, id: 'LIST' }, 'Activity' as const];
@@ -92,7 +93,7 @@ export const adminSupportApi = bitocardApi.injectEndpoints({
       query: ({ id, draft }) => ({ url: `/v1/admin/support/tickets/${id}/drafts/${draft}/discard`, method: 'POST' }),
       invalidatesTags: (_result, _error, { id }) => tags(id),
     }),
-    updateAdminTicket: build.mutation<AdminTicket, { id: string; priority?: TicketPriority; assignee_id?: string | null; teams?: TicketTeam[] }>({
+    updateAdminTicket: build.mutation<AdminTicket, { id: string; priority?: TicketPriority; assignee_id?: string | null; teams?: TicketTeam[]; tagged_ids?: string[] }>({
       query: ({ id, ...body }) => ({ url: `/v1/admin/support/tickets/${id}`, method: 'PATCH', body }),
       invalidatesTags: (_result, _error, { id }) => tags(id),
     }),

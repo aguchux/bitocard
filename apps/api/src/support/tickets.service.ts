@@ -110,6 +110,8 @@ export function presentTicket(ticket: TicketWithMessages, audience: Audience) {
     checkout_id: ticket.checkoutId,
     // An admin assignee is BitoCard's business: resellers see only their own team's.
     assignee_id: audience === 'reseller' && ticket.queue === 'bitocard' ? null : ticket.assigneeId,
+    // Each side sees only its own people: BitoCard its admins, the reseller its team.
+    tagged_ids: audience === 'admin' ? ticket.taggedAdminIds : ticket.taggedMemberIds,
     escalated_at: ticket.escalatedAt?.toISOString() ?? null,
     resolved_at: ticket.resolvedAt?.toISOString() ?? null,
     last_message_at: ticket.lastMessageAt.toISOString(),
@@ -243,14 +245,34 @@ export class TicketsService {
     resellerId: string,
     mode: LedgerMode,
     author: TicketAuthor,
-    input: { requester: 'reseller' | 'customer'; subject: string; category: TicketCategory; message: MessageBody; order_id?: string; customer_reference?: string },
+    input: {
+      requester: 'reseller' | 'customer';
+      subject: string;
+      category: TicketCategory;
+      message: MessageBody;
+      order_id?: string;
+      customer_reference?: string;
+      customer_id?: string;
+      priority?: TicketPriority;
+      assignee_id?: string | null;
+      tagged_ids?: string[];
+    },
     source: TicketSource,
   ) {
+    const own = input.requester === 'reseller';
     const order = input.order_id ? await this.prisma.order.findFirst({ where: { id: input.order_id, resellerId, mode } }) : null;
     if (input.order_id && !order) throw invalid('parameter_invalid', 'No such order in this account and mode.', 'order_id');
-    if (input.requester === 'reseller' && input.customer_reference) throw invalid('parameter_invalid', 'A customer reference is only for your customers’ tickets.', 'customer_reference');
+    if (own && input.customer_reference) throw invalid('parameter_invalid', 'A customer reference is only for your customers’ tickets.', 'customer_reference');
+    if (own && input.customer_id) throw invalid('parameter_invalid', 'A customer is only for your customers’ tickets.', 'customer_id');
+    if (own && (input.assignee_id || input.tagged_ids?.length)) throw invalid('parameter_invalid', 'BitoCard answers your own tickets: tag your team on your customers’ tickets.', input.assignee_id ? 'assignee_id' : 'tagged_ids');
+    // A customer of one of the reseller's stores, in this mode (a sandbox store's customers are sandbox customers).
+    const storeCustomer = input.customer_id
+      ? await this.prisma.customer.findFirst({ where: { id: input.customer_id, deletedAt: null, store: { resellerId } }, include: { store: { include: { reseller: { select: { house: true } } } } } })
+      : null;
+    if (input.customer_id && (!storeCustomer || this.sellers.mode(storeCustomer.store) !== mode)) throw invalid('parameter_invalid', 'Choose one of your stores’ customers in this mode.', 'customer_id');
+    if (input.assignee_id) await this.requireMember(resellerId, input.assignee_id, 'assignee_id');
+    const tagged = await this.members(resellerId, input.tagged_ids);
     const checkout = order?.customerId ? await this.prisma.checkout.findFirst({ where: { orderId: order.id } }) : null;
-    const own = input.requester === 'reseller';
     const ticket = await this.create(
       {
         resellerId,
@@ -258,14 +280,18 @@ export class TicketsService {
         requester: input.requester,
         queue: own ? 'bitocard' : 'reseller',
         category: input.category,
+        priority: input.priority ?? 'normal',
         subject: input.subject,
         userId: own ? author.id : null,
         customerReference: own ? null : (input.customer_reference ?? order?.customerReference ?? null),
-        customerId: checkout?.customerId ?? null,
-        storeId: checkout?.storeId ?? null,
+        customerId: storeCustomer?.id ?? checkout?.customerId ?? null,
+        storeId: storeCustomer?.storeId ?? checkout?.storeId ?? null,
         checkoutId: checkout?.id ?? null,
         orderId: order?.id ?? null,
-        source,
+        // Opened by the store for a customer of theirs (a call, WhatsApp): the customer reads and answers it.
+        source: storeCustomer && source === 'form' ? 'staff' : source,
+        assigneeId: own ? null : (input.assignee_id ?? null),
+        taggedMemberIds: tagged,
       },
       author,
       input.message,
@@ -275,12 +301,64 @@ export class TicketsService {
       await this.tellAdmins(ticket, 'admin.support.ticket_created', `${ticketReference(ticket.number)}: ${ticket.subject}`);
       this.requesterListener?.(ticket);
     }
+    if (storeCustomer) await this.tellCustomer(ticket, 'customer.support.ticket_replied', 'We opened a support ticket for you');
+    await this.tellMembers(ticket, { userIds: [...tagged, ...(input.assignee_id ? [input.assignee_id] : [])] }, author.id);
     return presentTicket(ticket, 'reseller');
   }
 
-  async listForReseller(resellerId: string, mode: LedgerMode, filter: Page & { status?: TicketStatus; queue?: TicketQueue; requester?: 'customer' | 'reseller'; q?: string }, storeId?: string) {
+  /**
+   * Customers of the reseller's stores in this mode to open a ticket for, found as they type (name, email or phone; two
+   * characters at least). At most 10.
+   */
+  async findStoreCustomers(resellerId: string, mode: LedgerMode, words: string) {
+    const q = searchWords(words);
+    if (!q || q.length < 2) return { object: 'list' as const, data: [] };
+    const customers = await this.prisma.customer.findMany({
+      where: { deletedAt: null, store: { resellerId }, OR: [{ email: like(q) }, { name: like(q) }, { phone: like(q) }] },
+      include: { store: { include: { reseller: { select: { house: true } } } } },
+      orderBy: [{ lastSignInAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }],
+      take: 30,
+    });
+    return {
+      object: 'list' as const,
+      data: customers
+        .filter(customer => this.sellers.mode(customer.store) === mode)
+        .slice(0, 10)
+        .map(customer => ({ object: 'customer' as const, kind: 'customer' as const, id: customer.id, name: customer.name, email: customer.email, phone: customer.phone, country: customer.country, status: customer.status, store: { id: customer.store.id, name: customer.store.name, reseller_name: null } })),
+    };
+  }
+
+  /** The reseller's team, to assign and tag on tickets. */
+  async teamMembers(resellerId: string) {
+    const members = await this.prisma.resellerMember.findMany({ where: { resellerId, user: { status: 'active' } }, include: { user: { select: { id: true, name: true, email: true } } }, orderBy: { createdAt: 'asc' } });
+    return { object: 'list' as const, data: members.map(member => ({ object: 'team_member' as const, id: member.user.id, name: member.user.name, email: member.user.email, roles: [member.role as string] })) };
+  }
+
+  private async requireMember(resellerId: string, userId: string, param: string) {
+    const member = await this.prisma.resellerMember.findFirst({ where: { resellerId, userId } });
+    if (!member) throw invalid('parameter_invalid', 'Choose a member of your team.', param);
+  }
+
+  /** The team members given, each one checked to be on the reseller's team (no repeats). */
+  private async members(resellerId: string, ids: readonly string[] | undefined) {
+    const unique = [...new Set(ids ?? [])];
+    if (!unique.length) return [];
+    const found = await this.prisma.resellerMember.findMany({ where: { resellerId, userId: { in: unique } }, select: { userId: true } });
+    if (found.length !== unique.length) throw invalid('parameter_invalid', 'Tag only members of your team.', 'tagged_ids');
+    return unique;
+  }
+
+  /** The reseller's team members a ticket was just handed to are told (never the person who did it). */
+  private tellMembers(ticket: SupportTicket, to: { userIds: readonly string[] }, actorId: string | null) {
+    const userIds = [...new Set(to.userIds)].filter(id => id !== actorId);
+    if (!userIds.length) return Promise.resolve();
+    return this.inbox.membersTagged(ticket.resellerId, 'support.ticket_assigned', { subject: `${ticket.id}:${Date.now()}`, title: 'A support ticket was handed to you', body: `${ticketReference(ticket.number)}: ${ticket.subject}`, link: `/support/${ticket.id}`, mode: ticket.mode }, userIds);
+  }
+
+  async listForReseller(resellerId: string, mode: LedgerMode, filter: Page & { status?: TicketStatus; queue?: TicketQueue; requester?: 'customer' | 'reseller'; q?: string; assigned?: 'me' }, storeId?: string, me?: string) {
     const q = searchWords(filter.q);
-    return this.page({ AND: [{ resellerId, mode, status: filter.status, queue: filter.queue, requester: filter.requester, ...inStoreOrAccount(storeId) }, ...(q ? [await this.matching(q, resellerId)] : [])] }, filter, 'reseller');
+    const mine: Prisma.SupportTicketWhereInput[] = filter.assigned === 'me' && me ? [{ queue: 'reseller', OR: [{ assigneeId: me }, { taggedMemberIds: { has: me } }] }] : [];
+    return this.page({ AND: [{ resellerId, mode, status: filter.status, queue: filter.queue, requester: filter.requester, ...inStoreOrAccount(storeId) }, ...mine, ...(q ? [await this.matching(q, resellerId)] : [])] }, filter, 'reseller');
   }
 
   /**
@@ -361,16 +439,18 @@ export class TicketsService {
     return presentTicket(after, 'reseller');
   }
 
-  /** Priority and the team member it is assigned to (customers' tickets the reseller answers). */
-  async updateAsReseller(resellerId: string, mode: LedgerMode, id: string, input: { priority?: TicketPriority; assignee_id?: string | null }) {
+  /** Priority, the team member it is assigned to and the team members tagged (customers' tickets the reseller answers); the newly handed are told. */
+  async updateAsReseller(resellerId: string, mode: LedgerMode, id: string, input: { priority?: TicketPriority; assignee_id?: string | null; tagged_ids?: string[] }, actorId: string | null = null) {
     const ticket = await this.owned(resellerId, mode, id);
     if (ticket.requester !== 'customer' || ticket.queue !== 'reseller') throw conflict('ticket_not_yours', 'Only customers’ tickets you are answering can be assigned or prioritised.');
-    if (input.assignee_id) {
-      const member = await this.prisma.resellerMember.findFirst({ where: { resellerId, userId: input.assignee_id } });
-      if (!member) throw invalid('parameter_invalid', 'Assign it to a member of your team.', 'assignee_id');
-    }
-    await this.prisma.supportTicket.update({ where: { id }, data: { priority: input.priority, assigneeId: input.assignee_id } });
-    return presentTicket((await this.load({ id }))!, 'reseller');
+    if (input.assignee_id) await this.requireMember(resellerId, input.assignee_id, 'assignee_id');
+    const tagged = input.tagged_ids ? await this.members(resellerId, input.tagged_ids) : undefined;
+    await this.prisma.supportTicket.update({ where: { id }, data: { priority: input.priority, assigneeId: input.assignee_id, taggedMemberIds: tagged } });
+    const after = (await this.load({ id }))!;
+    const added = (tagged ?? []).filter(userId => !ticket.taggedMemberIds.includes(userId));
+    const newAssignee = input.assignee_id && input.assignee_id !== ticket.assigneeId ? [input.assignee_id] : [];
+    await this.tellMembers(after, { userIds: [...added, ...newAssignee] }, actorId);
+    return presentTicket(after, 'reseller');
   }
 
   // -- BitoCard ----------------------------------------------------------------------------------------------------
@@ -385,7 +465,7 @@ export class TicketsService {
     const queue = filter.queue ?? (q ? undefined : 'bitocard');
     const mine: Prisma.SupportTicketWhereInput[] =
       filter.assigned === 'me' && me
-        ? [{ OR: [{ assigneeId: me.id }, ...(me.roles.length ? [{ teams: { hasSome: me.roles.filter(role => (ticketTeams as readonly string[]).includes(role)) } }] : [])] }]
+        ? [{ OR: [{ assigneeId: me.id }, { taggedAdminIds: { has: me.id } }, ...(me.roles.length ? [{ teams: { hasSome: me.roles.filter(role => (ticketTeams as readonly string[]).includes(role)) } }] : [])] }]
         : [];
     return this.page(
       {
@@ -472,11 +552,13 @@ export class TicketsService {
       message: MessageBody;
       assignee_id?: string | null;
       teams?: TicketTeam[];
+      tagged_ids?: string[];
     },
   ) {
     const author: TicketAuthor = { kind: 'bitocard', id: actor.id, name: actor.name };
     const teams = [...new Set(input.teams ?? [])];
     if (input.assignee_id) await this.requireAdmin(input.assignee_id);
+    const tagged = await this.admins(input.tagged_ids);
     let ticket: TicketWithMessages;
     if (input.requester === 'customer') {
       if (!input.customer_id) throw invalid('parameter_missing', 'Choose the customer.', 'customer_id');
@@ -498,6 +580,7 @@ export class TicketsService {
           source: 'staff',
           assigneeId: input.assignee_id ?? null,
           teams,
+          taggedAdminIds: tagged,
           openedById: actor.id,
           // A store's customer's ticket that BitoCard took on: shown to the store as passed to BitoCard.
           escalatedAt: house ? null : new Date(),
@@ -527,6 +610,7 @@ export class TicketsService {
           source: 'staff',
           assigneeId: input.assignee_id ?? null,
           teams,
+          taggedAdminIds: tagged,
           openedById: actor.id,
         },
         author,
@@ -535,7 +619,7 @@ export class TicketsService {
       await this.tellReseller(ticket, 'support.ticket_created', 'BitoCard opened a support ticket for you', `${ticketReference(ticket.number)}: ${ticket.subject}`);
     }
     await this.audit.record({ actorId: actor.id, action: 'support_ticket.opened', targetType: 'support_ticket', targetId: ticket.id, before: null, after: presentTicketSummary(ticket, 'admin') });
-    await this.tellAssigned(ticket, { teams, assigneeId: input.assignee_id ?? null }, actor.id, 'A support ticket was handed to you');
+    await this.tellAssigned(ticket, { teams, userIds: [...tagged, ...(input.assignee_id ? [input.assignee_id] : [])] }, actor.id, 'A support ticket was handed to you');
     return presentTicket(ticket, 'admin');
   }
 
@@ -550,13 +634,22 @@ export class TicketsService {
     if (!admin) throw invalid('parameter_invalid', 'Assign it to an admin.', 'assignee_id');
   }
 
-  /** The admin and teams a ticket was just handed to are told (never the admin who did it). */
-  private tellAssigned(ticket: SupportTicket, to: { teams: readonly string[]; assigneeId: string | null }, actorId: string | null, title: string) {
-    if (!to.teams.length && !to.assigneeId) return Promise.resolve();
+  /** The admins given, each one checked to be an active admin (no repeats). */
+  private async admins(ids: readonly string[] | undefined) {
+    const unique = [...new Set(ids ?? [])];
+    if (!unique.length) return [];
+    const found = await this.prisma.user.count({ where: { id: { in: unique }, realm: 'admin', status: 'active' } });
+    if (found !== unique.length) throw invalid('parameter_invalid', 'Tag only BitoCard’s admins.', 'tagged_ids');
+    return unique;
+  }
+
+  /** The admins and teams a ticket was just handed to are told (never the admin who did it). */
+  private tellAssigned(ticket: SupportTicket, to: { teams: readonly string[]; userIds: readonly string[] }, actorId: string | null, title: string) {
+    if (!to.teams.length && !to.userIds.length) return Promise.resolve();
     return this.inbox.adminsTagged(
       'admin.support.ticket_assigned',
       { subject: `${ticket.id}:${Date.now()}`, title, body: `${ticketReference(ticket.number)}: ${ticket.subject}`, link: `/support/${ticket.id}`, mode: ticket.mode },
-      { roles: to.teams, userIds: to.assigneeId ? [to.assigneeId] : [], except: actorId },
+      { roles: to.teams, userIds: [...new Set(to.userIds)], except: actorId },
     );
   }
 
@@ -609,20 +702,22 @@ export class TicketsService {
   }
 
   /** Priority, the admin it is assigned to and the teams it is handed to (tickets on BitoCard's queue); the newly handed are told. */
-  async updateAsAdmin(id: string, input: { priority?: TicketPriority; assignee_id?: string | null; teams?: TicketTeam[] }, actorId: string | null = null) {
+  async updateAsAdmin(id: string, input: { priority?: TicketPriority; assignee_id?: string | null; teams?: TicketTeam[]; tagged_ids?: string[] }, actorId: string | null = null) {
     const ticket = await this.load({ id });
     if (!ticket) throw notFound();
-    if (input.assignee_id || input.teams?.length) {
+    if (input.assignee_id || input.teams?.length || input.tagged_ids?.length) {
       if (ticket.queue !== 'bitocard') throw conflict('ticket_not_yours', 'Only tickets with BitoCard are assigned to admins and teams.');
     }
     // Assigned to one of that product's own admins.
     if (input.assignee_id) await this.requireAdmin(input.assignee_id);
     const teams = input.teams ? [...new Set(input.teams)] : undefined;
-    await this.prisma.supportTicket.update({ where: { id }, data: { priority: input.priority, assigneeId: input.assignee_id, teams } });
+    const tagged = input.tagged_ids ? await this.admins(input.tagged_ids) : undefined;
+    await this.prisma.supportTicket.update({ where: { id }, data: { priority: input.priority, assigneeId: input.assignee_id, teams, taggedAdminIds: tagged } });
     const after = (await this.load({ id }))!;
     const addedTeams = (teams ?? []).filter(team => !ticket.teams.includes(team));
-    const newAssignee = input.assignee_id && input.assignee_id !== ticket.assigneeId ? input.assignee_id : null;
-    await this.tellAssigned(after, { teams: addedTeams, assigneeId: newAssignee }, actorId, 'A support ticket was handed to you');
+    const addedPeople = (tagged ?? []).filter(userId => !ticket.taggedAdminIds.includes(userId));
+    const newAssignee = input.assignee_id && input.assignee_id !== ticket.assigneeId ? [input.assignee_id] : [];
+    await this.tellAssigned(after, { teams: addedTeams, userIds: [...addedPeople, ...newAssignee] }, actorId, 'A support ticket was handed to you');
     return presentTicket(after, 'admin');
   }
 

@@ -30451,6 +30451,18 @@
               "maxLength": 100,
               "type": "string"
             }
+          },
+          {
+            "name": "assigned",
+            "required": false,
+            "in": "query",
+            "description": "`me`: your customers’ tickets assigned to you or tagging you (dashboard sessions; ignored for API keys).",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "me"
+              ]
+            }
           }
         ],
         "responses": {
@@ -30505,6 +30517,7 @@
                       "order_id": null,
                       "checkout_id": null,
                       "assignee_id": null,
+                      "tagged_ids": [],
                       "escalated_at": null,
                       "resolved_at": null,
                       "last_message_at": "2026-10-19T09:12:00.000Z",
@@ -30529,6 +30542,7 @@
                       "order_id": null,
                       "checkout_id": null,
                       "assignee_id": null,
+                      "tagged_ids": [],
                       "escalated_at": null,
                       "resolved_at": null,
                       "last_message_at": "2026-10-19T09:12:00.000Z",
@@ -30626,7 +30640,9 @@
         ],
         "x-bitocard-roles": [
           "admin",
-          "support"
+          "support",
+          "finance",
+          "developer"
         ],
         "x-bitocard-scopes": [
           "support:read"
@@ -30683,6 +30699,7 @@
                   "order_id": null,
                   "checkout_id": null,
                   "assignee_id": null,
+                  "tagged_ids": [],
                   "escalated_at": null,
                   "resolved_at": null,
                   "last_message_at": "2026-10-19T09:12:00.000Z",
@@ -30790,12 +30807,311 @@
         ],
         "x-bitocard-roles": [
           "admin",
-          "support"
+          "support",
+          "finance",
+          "developer"
         ],
         "x-bitocard-scopes": [
           "support:write"
         ],
         "x-bitocard-auth": "api_key"
+      }
+    },
+    "/v1/support/tickets/requesters": {
+      "get": {
+        "description": "Customers of your hosted stores in this mode, by name, email or phone (two characters at least): at most 10.",
+        "operationId": "TicketsController_requesters",
+        "parameters": [
+          {
+            "name": "BitoCard-Mode",
+            "in": "header",
+            "description": "Dashboard sessions only: test for the sandbox, live (default) otherwise. API keys always use their own mode.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "required": true,
+            "in": "query",
+            "description": "What was typed: the customer’s name, email or phone (two characters at least).",
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Your stores’ customers in this mode matching what was typed, at most 10.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "object",
+                    "data"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "object": {
+                      "type": "string",
+                      "description": "Always `list`.",
+                      "const": "list"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/SupportTicketCustomer"
+                      }
+                    }
+                  }
+                },
+                "example": {
+                  "object": "list",
+                  "data": [
+                    {
+                      "object": "customer",
+                      "kind": "customer",
+                      "id": "1a2b3c4d-5e6f-4071-8293-a4b5c6d7e8f9",
+                      "name": "Chidi Okafor",
+                      "email": "chidi@example.com",
+                      "phone": "+2348031234567",
+                      "country": "NG",
+                      "status": "active",
+                      "store": {
+                        "id": "0f1e2d3c-4b5a-4968-8778-695a4b3c2d1e",
+                        "name": "Ada Digital",
+                        "reseller_name": null
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid: a field is missing, malformed or not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "parameter_invalid",
+                    "message": "quantity must not be greater than 10",
+                    "param": "quantity",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid API key or session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "authentication_error",
+                    "code": "not_authenticated",
+                    "message": "Sign in, or send a valid API key as a Bearer token.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated, but not allowed: a missing API key scope, a plan restriction, or a dashboard-only endpoint.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "permission_error",
+                    "code": "not_permitted",
+                    "message": "This API key is missing the scope orders:write.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait for the number of seconds in `Retry-After`, then retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "rate_limit_error",
+                    "code": "rate_limited",
+                    "message": "Too many requests. Try again shortly.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Find customers to open a ticket for",
+        "tags": [
+          "Support"
+        ],
+        "x-bitocard-auth": "session",
+        "x-bitocard-roles": [
+          "admin",
+          "support",
+          "finance",
+          "developer"
+        ]
+      }
+    },
+    "/v1/support/tickets/assignees": {
+      "get": {
+        "description": "Your active team members, to assign a customer’s ticket to or tag on it.",
+        "operationId": "TicketsController_assignees",
+        "parameters": [
+          {
+            "name": "BitoCard-Mode",
+            "in": "header",
+            "description": "Dashboard sessions only: test for the sandbox, live (default) otherwise. API keys always use their own mode.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Your active team members.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "object",
+                    "data"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "object": {
+                      "type": "string",
+                      "description": "Always `list`.",
+                      "const": "list"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/SupportTeamMember"
+                      }
+                    }
+                  }
+                },
+                "example": {
+                  "object": "list",
+                  "data": [
+                    {
+                      "object": "team_member",
+                      "id": "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+                      "name": "Tolu Ade",
+                      "email": "tolu@adadigital.ng",
+                      "roles": [
+                        "support"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid API key or session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "authentication_error",
+                    "code": "not_authenticated",
+                    "message": "Sign in, or send a valid API key as a Bearer token.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated, but not allowed: a missing API key scope, a plan restriction, or a dashboard-only endpoint.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "permission_error",
+                    "code": "not_permitted",
+                    "message": "This API key is missing the scope orders:write.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait for the number of seconds in `Retry-After`, then retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "rate_limit_error",
+                    "code": "rate_limited",
+                    "message": "Too many requests. Try again shortly.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List team members to assign and tag",
+        "tags": [
+          "Support"
+        ],
+        "x-bitocard-auth": "session",
+        "x-bitocard-roles": [
+          "admin",
+          "support",
+          "finance",
+          "developer"
+        ]
       }
     },
     "/v1/support/tickets/{id}": {
@@ -30847,6 +31163,7 @@
                   "order_id": null,
                   "checkout_id": null,
                   "assignee_id": null,
+                  "tagged_ids": [],
                   "escalated_at": null,
                   "resolved_at": null,
                   "last_message_at": "2026-10-19T09:12:00.000Z",
@@ -30972,7 +31289,9 @@
         ],
         "x-bitocard-roles": [
           "admin",
-          "support"
+          "support",
+          "finance",
+          "developer"
         ],
         "x-bitocard-scopes": [
           "support:read"
@@ -31037,6 +31356,7 @@
                   "order_id": null,
                   "checkout_id": null,
                   "assignee_id": "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+                  "tagged_ids": [],
                   "escalated_at": null,
                   "resolved_at": null,
                   "last_message_at": "2026-10-19T09:12:00.000Z",
@@ -31162,7 +31482,9 @@
         ],
         "x-bitocard-roles": [
           "admin",
-          "support"
+          "support",
+          "finance",
+          "developer"
         ],
         "x-bitocard-scopes": [
           "support:write"
@@ -31229,6 +31551,7 @@
                   "order_id": null,
                   "checkout_id": null,
                   "assignee_id": null,
+                  "tagged_ids": [],
                   "escalated_at": null,
                   "resolved_at": null,
                   "last_message_at": "2026-10-19T09:40:00.000Z",
@@ -31365,7 +31688,9 @@
         ],
         "x-bitocard-roles": [
           "admin",
-          "support"
+          "support",
+          "finance",
+          "developer"
         ],
         "x-bitocard-scopes": [
           "support:write"
@@ -31432,6 +31757,7 @@
                   "order_id": null,
                   "checkout_id": null,
                   "assignee_id": null,
+                  "tagged_ids": [],
                   "escalated_at": "2026-10-19T09:30:00.000Z",
                   "resolved_at": null,
                   "last_message_at": "2026-10-19T09:30:00.000Z",
@@ -31568,7 +31894,9 @@
         ],
         "x-bitocard-roles": [
           "admin",
-          "support"
+          "support",
+          "finance",
+          "developer"
         ],
         "x-bitocard-scopes": [
           "support:write"
@@ -31635,6 +31963,7 @@
                   "order_id": null,
                   "checkout_id": null,
                   "assignee_id": null,
+                  "tagged_ids": [],
                   "escalated_at": null,
                   "resolved_at": "2026-10-19T10:00:00.000Z",
                   "last_message_at": "2026-10-19T09:12:00.000Z",
@@ -31771,7 +32100,9 @@
         ],
         "x-bitocard-roles": [
           "admin",
-          "support"
+          "support",
+          "finance",
+          "developer"
         ],
         "x-bitocard-scopes": [
           "support:write"
@@ -31846,6 +32177,7 @@
                   "order_id": null,
                   "checkout_id": null,
                   "assignee_id": null,
+                  "tagged_ids": [],
                   "escalated_at": null,
                   "resolved_at": null,
                   "last_message_at": "2026-10-19T09:12:00.000Z",
@@ -31982,7 +32314,9 @@
         ],
         "x-bitocard-roles": [
           "admin",
-          "support"
+          "support",
+          "finance",
+          "developer"
         ],
         "x-bitocard-scopes": [
           "support:write"
@@ -32047,6 +32381,7 @@
                   "order_id": null,
                   "checkout_id": null,
                   "assignee_id": null,
+                  "tagged_ids": [],
                   "escalated_at": null,
                   "resolved_at": null,
                   "last_message_at": "2026-10-19T09:12:00.000Z",
@@ -32172,7 +32507,9 @@
         ],
         "x-bitocard-roles": [
           "admin",
-          "support"
+          "support",
+          "finance",
+          "developer"
         ],
         "x-bitocard-scopes": [
           "support:write"
@@ -35254,6 +35591,32 @@
             "type": "string",
             "description": "Your own reference for the customer (customers’ tickets).",
             "maxLength": 200
+          },
+          "customer_id": {
+            "type": "string",
+            "description": "A customer of your hosted stores (customers’ tickets), in the same mode: they are told, and read and reply from their account. Find them with `GET /v1/support/tickets/requesters`."
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "low",
+              "normal",
+              "high",
+              "urgent"
+            ],
+            "description": "Customers’ tickets: how urgent (default `normal`)."
+          },
+          "assignee_id": {
+            "type": "object",
+            "description": "Customers’ tickets: the team member it is assigned to.",
+            "nullable": true
+          },
+          "tagged_ids": {
+            "description": "Customers’ tickets: team members to tag (each is told). At most 20.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
@@ -35345,6 +35708,13 @@
             "type": "object",
             "description": "The team member to assign it to, or null for nobody.",
             "nullable": true
+          },
+          "tagged_ids": {
+            "description": "Everyone tagged on it (the whole list: an empty list tags nobody). Those newly tagged are told. At most 20.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -36468,6 +36838,7 @@
           "order_id",
           "checkout_id",
           "assignee_id",
+          "tagged_ids",
           "escalated_at",
           "resolved_at",
           "last_message_at",
@@ -36550,7 +36921,7 @@
           },
           "source": {
             "type": "string",
-            "description": "Where it was opened: `form` (your store or SHQ), `api`, `chat`, `bot` or `staff` (BitoCard opened it for the requester, for example from a call or WhatsApp).",
+            "description": "Where it was opened: `form` (your store or SHQ), `api`, `chat`, `bot` or `staff` (you or BitoCard opened it for the requester, for example from a call or WhatsApp).",
             "enum": [
               "form",
               "api",
@@ -36605,6 +36976,14 @@
             ],
             "description": "The team member it is assigned to, if any (yours on the `reseller` queue).",
             "format": "uuid"
+          },
+          "tagged_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Your team members tagged on it (each told, and it shows under their Assigned to me)."
           },
           "escalated_at": {
             "type": [
@@ -47487,6 +47866,7 @@
               "support.ticket_created",
               "support.ticket_replied",
               "support.ticket_updated",
+              "support.ticket_assigned",
               "support.chat_waiting",
               "support.chat_replied",
               "support.bot_paused",
@@ -47700,6 +48080,7 @@
               "support.ticket_created",
               "support.ticket_replied",
               "support.ticket_updated",
+              "support.ticket_assigned",
               "support.chat_waiting",
               "support.chat_replied",
               "support.bot_paused",
@@ -48648,6 +49029,7 @@
           "order_id",
           "checkout_id",
           "assignee_id",
+          "tagged_ids",
           "escalated_at",
           "resolved_at",
           "last_message_at",
@@ -48732,7 +49114,7 @@
           },
           "source": {
             "type": "string",
-            "description": "Where it was opened: `form` (your store or SHQ), `api`, `chat`, `bot` or `staff` (BitoCard opened it for the requester, for example from a call or WhatsApp).",
+            "description": "Where it was opened: `form` (your store or SHQ), `api`, `chat`, `bot` or `staff` (you or BitoCard opened it for the requester, for example from a call or WhatsApp).",
             "enum": [
               "form",
               "api",
@@ -48787,6 +49169,14 @@
             ],
             "description": "The team member it is assigned to, if any (yours on the `reseller` queue).",
             "format": "uuid"
+          },
+          "tagged_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Your team members tagged on it (each told, and it shows under their Assigned to me)."
           },
           "escalated_at": {
             "type": [
@@ -48901,6 +49291,148 @@
             "type": "string",
             "description": "When it was written.",
             "format": "date-time"
+          }
+        }
+      },
+      "SupportTicketCustomer": {
+        "type": "object",
+        "title": "SupportTicketCustomer",
+        "description": "One of your stores’ customers.",
+        "required": [
+          "object",
+          "kind",
+          "id",
+          "name",
+          "email",
+          "phone",
+          "country",
+          "status",
+          "store"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "object": {
+            "type": "string",
+            "description": "Always `customer`.",
+            "enum": [
+              "customer"
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "description": "Always `customer`.",
+            "enum": [
+              "customer"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "description": "Customer ID: send it as `customer_id` to open a ticket for them.",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "description": "Their name."
+          },
+          "email": {
+            "type": "string",
+            "description": "Their email."
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Their mobile number (E.164), when they gave one."
+          },
+          "country": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Their country (ISO 3166-1 alpha-2)."
+          },
+          "status": {
+            "type": "string",
+            "description": "`active` or `disabled` (suspended by you).",
+            "enum": [
+              "active",
+              "disabled"
+            ]
+          },
+          "store": {
+            "type": "object",
+            "title": "SupportTicketCustomerStore",
+            "required": [
+              "id",
+              "name",
+              "reseller_name"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Store ID.",
+                "format": "uuid"
+              },
+              "name": {
+                "type": "string",
+                "description": "The store’s name."
+              },
+              "reseller_name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Always null here."
+              }
+            }
+          }
+        }
+      },
+      "SupportTeamMember": {
+        "type": "object",
+        "title": "SupportTeamMember",
+        "description": "A member of your team.",
+        "required": [
+          "object",
+          "id",
+          "name",
+          "email",
+          "roles"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "object": {
+            "type": "string",
+            "description": "Always `team_member`.",
+            "enum": [
+              "team_member"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "description": "Their person ID: send it as `assignee_id` or in `tagged_ids`.",
+            "format": "uuid"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Their name."
+          },
+          "email": {
+            "type": "string",
+            "description": "Their email."
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "description": "A role: `owner`, `admin`, `developer`, `finance` or `support`."
+            },
+            "description": "Their role on your team."
           }
         }
       },
@@ -53843,6 +54375,7 @@
                     "order_id": null,
                     "checkout_id": null,
                     "assignee_id": null,
+                    "tagged_ids": [],
                     "escalated_at": null,
                     "resolved_at": null,
                     "last_message_at": "2026-10-19T09:12:00.000Z",
@@ -53944,6 +54477,7 @@
                     "order_id": null,
                     "checkout_id": null,
                     "assignee_id": null,
+                    "tagged_ids": [],
                     "escalated_at": null,
                     "resolved_at": null,
                     "last_message_at": "2026-10-19T09:40:00.000Z",
@@ -54045,6 +54579,7 @@
                     "order_id": null,
                     "checkout_id": null,
                     "assignee_id": null,
+                    "tagged_ids": [],
                     "escalated_at": null,
                     "resolved_at": null,
                     "last_message_at": "2026-10-19T10:05:00.000Z",

@@ -13,6 +13,7 @@ import {
   KeyValue,
   Notice,
   PageHeader,
+  PeoplePicker,
   QueryView,
   Select,
   Skeleton,
@@ -141,6 +142,7 @@ function TicketView({ ticket, adminId, canEscalate }: { ticket: AdminTicket; adm
                   {ticket.assignee_id === adminId ? "Unassign me" : ticket.assignee_id ? "Take it over" : "Assign to me"}
                 </Button>
               ) : null}
+              <TagAdmins ticket={ticket} me={adminId} onChange={ids => void update({ id: ticket.id, tagged_ids: ids })} />
               <fieldset className="space-y-1">
                 <legend className="text-sm font-semibold text-ink">Teams</legend>
                 {ticketTeams.map(team => {
@@ -234,4 +236,10 @@ function AssignTo({ ticket, onChange }: { ticket: AdminTicket; onChange: (id: st
       </Select>
     </Field>
   );
+}
+
+/** BitoCard's admins tagged on the ticket: each newly tagged is told. */
+function TagAdmins({ ticket, me, onChange }: { ticket: AdminTicket; me: string | null | undefined; onChange: (ids: string[]) => void }) {
+  const assignees = useTicketAssigneesQuery();
+  return <PeoplePicker people={assignees.data?.data ?? []} value={ticket.tagged_ids ?? []} onChange={onChange} me={me} roleLabel={role => (role === "super_admin" ? "Super admin" : (ticketTeamLabels[role as keyof typeof ticketTeamLabels] ?? role))} />;
 }

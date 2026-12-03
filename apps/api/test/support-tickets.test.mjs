@@ -342,6 +342,98 @@ describe('BitoCard opens tickets for people who reached it another way, and find
   });
 });
 
+describe('tagging people on tickets', () => {
+  const adminIdOf = async email => (await prisma.user.findFirst({ where: { email, realm: 'admin' } })).id;
+
+  /** A member of the store's team with the role given (any role can be tagged and handle tickets). */
+  async function teamMember(store, role) {
+    const staff = await resellerClient(server);
+    await prisma.resellerMember.deleteMany({ where: { userId: staff.userId } });
+    await prisma.resellerMember.create({ data: { resellerId: store.resellerId, userId: staff.userId, role } });
+    return staff;
+  }
+
+  test('BitoCard tags any admin: each is told and finds it under Assigned to me; only admins can be tagged', async () => {
+    const store = await resellerStore();
+    const ops = await adminClient(server, ['operations']);
+    const opsId = await adminIdOf(ops.admin.email);
+    const refused = await admin.post('/v1/admin/support/tickets', { requester: 'reseller', reseller_id: store.resellerId, subject: 'Tag test', category: 'other', message: 'Tagging a reseller', tagged_ids: [store.userId] });
+    assert.equal(refused.status, 400);
+    assert.equal(refused.json.error.param, 'tagged_ids');
+    const opened = await admin.post('/v1/admin/support/tickets', { requester: 'reseller', reseller_id: store.resellerId, subject: 'Tag test', category: 'other', message: 'Tagging an admin', tagged_ids: [opsId] });
+    assert.equal(opened.status, 201, JSON.stringify(opened.json));
+    assert.deepEqual(opened.json.tagged_ids, [opsId]);
+    assert.ok(await prisma.notification.findFirst({ where: { userId: opsId, type: 'admin.support.ticket_assigned' } }));
+    assert.ok((await ops.get('/v1/admin/support/tickets?assigned=me')).json.data.some(item => item.id === opened.json.id));
+    // The reseller sees none of BitoCard's people.
+    assert.deepEqual((await store.browser.get(`/v1/support/tickets/${opened.json.id}`)).json.tagged_ids, []);
+    const untagged = await admin.patch(`/v1/admin/support/tickets/${opened.json.id}`, { tagged_ids: [] });
+    assert.deepEqual(untagged.json.tagged_ids, []);
+    assert.ok(!(await ops.get('/v1/admin/support/tickets?assigned=me')).json.data.some(item => item.id === opened.json.id));
+  });
+
+  test('a store opens a ticket for its own customer found by search, assigns and tags its team; every role can handle it', async () => {
+    const store = await resellerStore();
+    const shopper = await customer(store.subdomain);
+    const email = (await prisma.customer.findUnique({ where: { id: shopper.id } })).email;
+    const developer = await teamMember(store, 'developer');
+    const finance = await teamMember(store, 'finance');
+
+    const found = await store.browser.get(`/v1/support/tickets/requesters?q=${encodeURIComponent(email.slice(0, 10))}`);
+    assert.equal(found.status, 200);
+    check('GET /v1/support/tickets/requesters', 200, found.json);
+    assert.ok(found.json.data.some(item => item.id === shopper.id));
+    const other = await resellerStore();
+    assert.equal((await other.browser.get(`/v1/support/tickets/requesters?q=${encodeURIComponent(email)}`)).json.data.length, 0, 'another store never finds them');
+    const team = await store.browser.get('/v1/support/tickets/assignees');
+    check('GET /v1/support/tickets/assignees', 200, team.json);
+    assert.ok(team.json.data.some(person => person.id === developer.userId && person.roles.includes('developer')));
+
+    const outsider = await other.browser.post('/v1/support/tickets', { requester: 'customer', customer_id: shopper.id, subject: 'Not mine', category: 'order', message: 'Should fail' });
+    assert.equal(outsider.status, 400);
+    assert.equal((await store.browser.post('/v1/support/tickets', { requester: 'customer', subject: 'Bad tag', category: 'order', message: 'Tagging an outsider', tagged_ids: [other.userId] })).json.error.param, 'tagged_ids');
+
+    const opened = await store.browser.post('/v1/support/tickets', {
+      requester: 'customer',
+      customer_id: shopper.id,
+      subject: 'Called about a missing code',
+      category: 'order',
+      priority: 'urgent',
+      message: 'They rang: the code did not arrive.',
+      assignee_id: finance.userId,
+      tagged_ids: [developer.userId],
+    });
+    assert.equal(opened.status, 201, JSON.stringify(opened.json));
+    check('POST /v1/support/tickets', 201, opened.json);
+    assert.equal(opened.json.source, 'staff');
+    assert.equal(opened.json.queue, 'reseller');
+    assert.equal(opened.json.customer_id, shopper.id);
+    assert.equal(opened.json.priority, 'urgent');
+    assert.equal(opened.json.assignee_id, finance.userId);
+    assert.deepEqual(opened.json.tagged_ids, [developer.userId]);
+
+    // The customer is told and can reply; the team members handed it are told and find it under Assigned to me.
+    assert.equal((await shopper.get(`/v1/store/support/tickets/${opened.json.id}`)).json.messages[0].body, 'They rang: the code did not arrive.');
+    assert.ok(await prisma.notification.findFirst({ where: { customerId: shopper.id, type: 'customer.support.ticket_replied' } }));
+    for (const who of [developer, finance]) {
+      assert.ok(await prisma.notification.findFirst({ where: { userId: who.userId, type: 'support.ticket_assigned' } }));
+      const mine = await who.browser.get('/v1/support/tickets?assigned=me');
+      assert.equal(mine.status, 200, 'any team role reads tickets');
+      assert.deepEqual(mine.json.data.map(item => item.id), [opened.json.id]);
+    }
+    assert.equal((await store.browser.get('/v1/support/tickets?assigned=me')).json.data.length, 0, 'the owner was not handed it');
+    assert.equal((await developer.browser.post(`/v1/support/tickets/${opened.json.id}/messages`, { body: 'Resent the code.' })).status, 201);
+
+    const retagged = await developer.browser.patch(`/v1/support/tickets/${opened.json.id}`, { tagged_ids: [developer.userId, store.userId] });
+    assert.equal(retagged.status, 200);
+    assert.deepEqual(retagged.json.tagged_ids, [developer.userId, store.userId]);
+    assert.ok(await prisma.notification.findFirst({ where: { userId: store.userId, type: 'support.ticket_assigned' } }), 'the owner, newly tagged, is told');
+
+    // Their own question to BitoCard cannot be handed to their team.
+    assert.equal((await store.browser.post('/v1/support/tickets', { requester: 'reseller', subject: 'For BitoCard', category: 'other', message: 'A question', tagged_ids: [developer.userId] })).status, 400);
+  });
+});
+
 describe('searching lists', () => {
   test('resellers by business, owner email or id; activity by change or who; chats by the customer', async () => {
     const store = await resellerStore();

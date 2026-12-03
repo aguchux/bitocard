@@ -15,6 +15,7 @@ import {
   KeyValue,
   Notice,
   PageHeader,
+  PeoplePicker,
   QueryView,
   Select,
   Skeleton,
@@ -37,6 +38,7 @@ import {
   useResolveTicketMutation,
   useSendTicketDraftMutation,
   useTicketQuery,
+  useTicketTeamQuery,
   useUpdateTicketMutation,
 } from "@bitocard/api-client/reseller";
 import { ShqShell } from "@/components/shq-shell";
@@ -224,7 +226,7 @@ function TicketView({ ticket, userId }: { ticket: Ticket; userId: string | null 
                   </Button>
                 )
               ) : null}
-              {ticket.assignee_id && ticket.assignee_id !== userId ? <p className="text-sm text-muted">Assigned to another team member.</p> : null}
+              <TeamHandling ticket={ticket} me={userId} onChange={change => void update({ id: ticket.id, ...change })} />
             </Card>
           ) : null}
         </div>
@@ -238,7 +240,7 @@ function TicketView({ ticket, userId }: { ticket: Ticket; userId: string | null 
 export default function TicketPage() {
   const { id } = useParams<{ id: string }>();
   const { membership, user } = useReseller();
-  const allowed = can(membership, "admin", "support");
+  const allowed = can(membership, "admin", "support", "finance", "developer");
   const query = useTicketQuery(id, { skip: !allowed, pollingInterval: 30_000, skipPollingIfUnfocused: true });
   return (
     <ShqShell section="support" current="/support" crumbs={[{ label: "Support", href: "/support" }, { label: query.data?.reference ?? "Ticket" }]}>
@@ -248,9 +250,33 @@ export default function TicketPage() {
         </QueryView>
       ) : (
         <Notice tone="grey" title="No access to support">
-          Only the owner and admin or support members handle support tickets.
+          Ask the owner to add you to the team to handle support tickets.
         </Notice>
       )}
     </ShqShell>
+  );
+}
+
+const roleNames: Record<string, string> = { owner: "Owner", admin: "Admin", developer: "Developer", finance: "Finance", support: "Support" };
+
+/** Who on the team it is assigned to, and the team members tagged on it (each newly tagged is told). */
+function TeamHandling({ ticket, me, onChange }: { ticket: Ticket; me: string | null | undefined; onChange: (change: { assignee_id?: string | null; tagged_ids?: string[] }) => void }) {
+  const team = useTicketTeamQuery();
+  const people = team.data?.data ?? [];
+  return (
+    <>
+      <Field label="Assigned to" htmlFor="ticket-assignee">
+        <Select id="ticket-assignee" value={ticket.assignee_id ?? ""} onChange={event => onChange({ assignee_id: event.target.value || null })}>
+          <option value="">Nobody</option>
+          {ticket.assignee_id && !people.some(person => person.id === ticket.assignee_id) ? <option value={ticket.assignee_id}>Someone no longer on the team</option> : null}
+          {people.map(person => (
+            <option key={person.id} value={person.id}>
+              {person.name ? `${person.name} (${person.email})` : person.email}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      <PeoplePicker people={people} value={ticket.tagged_ids ?? []} onChange={ids => onChange({ tagged_ids: ids })} me={me} roleLabel={role => roleNames[role] ?? role} />
+    </>
   );
 }

@@ -111,11 +111,13 @@ describe("opening a ticket for someone", () => {
       fireEvent.click(screen.getByRole("checkbox", { name: "Finance" }));
       await waitFor(() => expect(screen.getByRole("option", { name: "Tolu Ade (tolu@bitocard.com)" })).toBeTruthy());
       fireEvent.change(screen.getByLabelText("Assign to"), { target: { value: "a2" } });
+      fireEvent.click(screen.getByRole("checkbox", { name: "Tolu Ade" }));
+      expect(screen.getByRole("button", { name: "Untag Tolu Ade" })).toBeTruthy();
 
       fireEvent.click(create);
       await waitFor(() => expect(pushed).toContain("/support/t1"));
       const post = sent.find(call => call.method === "POST" && call.path === "/v1/admin/support/tickets");
-      expect(post?.body).toMatchObject({ requester: "customer", customer_id: "c1", subject: "Card not received", category: "other", priority: "high", message: "Paid an hour ago, no code yet.", teams: ["finance"], assignee_id: "a2" });
+      expect(post?.body).toMatchObject({ requester: "customer", customer_id: "c1", subject: "Card not received", category: "other", priority: "high", message: "Paid an hour ago, no code yet.", teams: ["finance"], assignee_id: "a2", tagged_ids: ["a2"] });
     },
   );
 

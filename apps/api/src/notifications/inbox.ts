@@ -76,6 +76,7 @@ export const notificationTypes = {
   'support.ticket_created': { realm: 'reseller', roles: ['admin', 'support'], severity: 'info', label: 'New support ticket' },
   'support.ticket_replied': { realm: 'reseller', roles: ['admin', 'support'], severity: 'info', label: 'Support ticket reply' },
   'support.ticket_updated': { realm: 'reseller', roles: ['admin', 'support'], severity: 'info', label: 'Support ticket updated' },
+  'support.ticket_assigned': { realm: 'reseller', roles: ['admin', 'support', 'finance', 'developer'], severity: 'info', label: 'Support ticket handed to you' },
   'support.chat_waiting': { realm: 'reseller', roles: ['admin', 'support'], severity: 'warning', label: 'A customer is waiting in chat' },
   'support.chat_replied': { realm: 'reseller', roles: ['admin', 'support'], severity: 'info', label: 'BitoCard replied in chat' },
   'support.bot_paused': { realm: 'reseller', roles: ['admin'], severity: 'warning', label: 'Assistant paused' },

@@ -46,6 +46,8 @@ export type TicketSummary = {
   order_id: string | null;
   checkout_id: string | null;
   assignee_id: string | null;
+  /** People tagged on it: the reseller's team members (to them), BitoCard's admins (to admins). */
+  tagged_ids: string[];
   escalated_at: string | null;
   resolved_at: string | null;
   last_message_at: string;
@@ -64,7 +66,17 @@ export type OpenTicketInput = {
   message_html?: string;
   order_id?: string;
   customer_reference?: string;
+  /** A customer of the reseller's stores (customers' tickets): they are told and can reply from their account. */
+  customer_id?: string;
+  priority?: TicketPriority;
+  assignee_id?: string | null;
+  tagged_ids?: string[];
 };
+
+/** One of the reseller's stores' customers, found as they type. */
+export type TicketCustomerMatch = { object: 'customer'; kind: 'customer'; id: string; name: string; email: string; phone: string | null; country: string | null; status: string; store: { id: string; name: string; reseller_name: null } };
+/** Someone a ticket can be assigned to or tag: a reseller's team member, or one of BitoCard's admins. */
+export type TicketPerson = { id: string; name: string | null; email: string; roles: string[] };
 
 const tags = (id: string) => [{ type: 'SupportTicket' as const, id }, { type: 'SupportTicket' as const, id: 'LIST' }];
 
@@ -74,10 +86,15 @@ const tags = (id: string) => [{ type: 'SupportTicket' as const, id }, { type: 'S
  */
 export const resellerSupportApi = bitocardApi.injectEndpoints({
   endpoints: build => ({
-    tickets: build.query<List<TicketSummary>, { status?: TicketStatus; queue?: TicketQueue; requester?: TicketRequester; q?: string } | void>({
+    tickets: build.query<List<TicketSummary>, { status?: TicketStatus; queue?: TicketQueue; requester?: TicketRequester; q?: string; assigned?: 'me' } | void>({
       query: filter => ({ url: '/v1/support/tickets', params: params({ limit: 100, ...(filter ?? {}) }) }),
       providesTags: [{ type: 'SupportTicket', id: 'LIST' }],
     }),
+    ticketCustomers: build.query<{ object: 'list'; data: TicketCustomerMatch[] }, string>({
+      query: q => ({ url: '/v1/support/tickets/requesters', params: { q } }),
+      keepUnusedDataFor: 30,
+    }),
+    ticketTeam: build.query<{ object: 'list'; data: Array<TicketPerson & { object: 'team_member' }> }, void>({ query: () => '/v1/support/tickets/assignees', keepUnusedDataFor: 300 }),
     ticket: build.query<Ticket, string>({ query: id => `/v1/support/tickets/${id}`, providesTags: (_result, _error, id) => [{ type: 'SupportTicket', id }] }),
     openTicket: build.mutation<Ticket, OpenTicketInput>({
       query: body => ({ url: '/v1/support/tickets', method: 'POST', body }),
@@ -103,7 +120,7 @@ export const resellerSupportApi = bitocardApi.injectEndpoints({
       query: ({ id, draft }) => ({ url: `/v1/support/tickets/${id}/drafts/${draft}/discard`, method: 'POST' }),
       invalidatesTags: (_result, _error, { id }) => tags(id),
     }),
-    updateTicket: build.mutation<Ticket, { id: string; priority?: TicketPriority; assignee_id?: string | null }>({
+    updateTicket: build.mutation<Ticket, { id: string; priority?: TicketPriority; assignee_id?: string | null; tagged_ids?: string[] }>({
       query: ({ id, ...body }) => ({ url: `/v1/support/tickets/${id}`, method: 'PATCH', body }),
       invalidatesTags: (_result, _error, { id }) => tags(id),
     }),
@@ -113,6 +130,8 @@ export const resellerSupportApi = bitocardApi.injectEndpoints({
 export const {
   useTicketsQuery,
   useTicketQuery,
+  useTicketCustomersQuery,
+  useTicketTeamQuery,
   useOpenTicketMutation,
   useReplyTicketMutation,
   useEscalateTicketMutation,

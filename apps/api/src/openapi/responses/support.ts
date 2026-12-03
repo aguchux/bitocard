@@ -59,9 +59,34 @@ const answer = {
 
 const ownQuestion = { ...question, id: '6d5e4f3a-2b1c-4d0e-8f9a-8b7c6d5e4f3a', author: 'reseller', author_name: 'Ada Obi', body: 'Our endpoint answers 200 but deliveries show as failed.' };
 
+const TicketCustomer = objectSchema('SupportTicketCustomer', {
+  object: oneOf('Always `customer`.', ['customer']),
+  kind: oneOf('Always `customer`.', ['customer']),
+  id: uuid('Customer ID: send it as `customer_id` to open a ticket for them.'),
+  name: str('Their name.'),
+  email: str('Their email.'),
+  phone: nullableStr('Their mobile number (E.164), when they gave one.'),
+  country: nullableStr('Their country (ISO 3166-1 alpha-2).'),
+  status: oneOf('`active` or `disabled` (suspended by you).', ['active', 'disabled']),
+  store: objectSchema('SupportTicketCustomerStore', { id: uuid('Store ID.'), name: str('The store’s name.'), reseller_name: nullableStr('Always null here.') }),
+}, 'One of your stores’ customers.');
+
+const TeamMember = objectSchema('SupportTeamMember', {
+  object: oneOf('Always `team_member`.', ['team_member']),
+  id: uuid('Their person ID: send it as `assignee_id` or in `tagged_ids`.'),
+  name: nullableStr('Their name.'),
+  email: str('Their email.'),
+  roles: array(str('A role: `owner`, `admin`, `developer`, `finance` or `support`.'), 'Their role on your team.'),
+}, 'A member of your team.');
+
+const exampleCustomer = { object: 'customer', kind: 'customer', id: '1a2b3c4d-5e6f-4071-8293-a4b5c6d7e8f9', name: 'Chidi Okafor', email: 'chidi@example.com', phone: '+2348031234567', country: 'NG', status: 'active', store: { id: '0f1e2d3c-4b5a-4968-8778-695a4b3c2d1e', name: 'Ada Digital', reseller_name: null } };
+const exampleMember = { object: 'team_member', id: '2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e', name: 'Tolu Ade', email: 'tolu@adadigital.ng', roles: ['support'] };
+
 export const supportDocs: DocsArea = {
-  schemas: { SupportTicketDetail: SupportTicket, SupportTicketMessage },
+  schemas: { SupportTicketDetail: SupportTicket, SupportTicketMessage, SupportTicketCustomer: TicketCustomer, SupportTeamMember: TeamMember },
   responses: {
+    'GET /v1/support/tickets/requesters': { status: 200, description: 'Your stores’ customers in this mode matching what was typed, at most 10.', schema: list(ref('SupportTicketCustomer'), {}, false), example: { object: 'list', data: [exampleCustomer] } },
+    'GET /v1/support/tickets/assignees': { status: 200, description: 'Your active team members.', schema: list(ref('SupportTeamMember'), {}, false), example: { object: 'list', data: [exampleMember] } },
     'GET /v1/support/tickets': { status: 200, description: 'Your tickets in this mode, most recently active first.', schema: list(ref('SupportTicketSummary')), example: listExample([customerTicket, ownTicket]) },
     'POST /v1/support/tickets': { status: 201, description: 'The new ticket with its first message.', schema: 'SupportTicketDetail', example: { ...ownTicket, messages: [ownQuestion] } },
     'GET /v1/support/tickets/{id}': { status: 200, description: 'The ticket with its messages.', schema: 'SupportTicketDetail', example: { ...customerTicket, messages: [question] } },
