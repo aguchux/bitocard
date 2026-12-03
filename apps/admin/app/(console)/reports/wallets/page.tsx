@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Trophy } from "lucide-react";
 import { Badge, Button, Card, CardHeader, DataTable, errorMessage, formatDateTime, formatMoney, Input, PageHeader, Select, Tabs, useDebouncedValue, type Column } from "@bitocard/admin-ui";
@@ -76,8 +76,11 @@ export default function WalletLeaderboardPage() {
   const [currency, setCurrency] = useState<string | undefined>();
   const [search, setSearch] = useState("");
   const q = useDebouncedValue(search.trim());
-  const [page, setPage] = useState(0);
-  useEffect(() => setPage(0), [mode, holder, currency, q]);
+  // The page belongs to the filters it was chosen under: changing a filter starts again at the first page.
+  const filters = JSON.stringify([mode, holder, currency ?? null, q]);
+  const [paging, setPaging] = useState({ filters, page: 0 });
+  const page = paging.filters === filters ? paging.page : 0;
+  const setPage = (next: number) => setPaging({ filters, page: next });
   const board = useWalletLeaderboardQuery({ mode, holder, ...(currency ? { currency } : {}), ...(q ? { q } : {}), limit: pageSize, offset: page * pageSize });
   const data = board.data;
   const shown = data?.currencies.find(item => item.currency === data.currency);
