@@ -14,7 +14,7 @@ import { useMoneyKey } from '@/lib/biometrics';
 import { siteUrl } from '@/lib/config';
 import { formatMoney, toMinor } from '@/lib/money';
 import { type Promotions, topUpBonusText } from '@/lib/referrals';
-import type { TopUp, Wallet } from '@/lib/types';
+import type { BankDepositOptions, TopUp, Wallet } from '@/lib/types';
 
 /**
  * Add funds: an amount and one of the market's ways to pay; the payment provider's own page opens in an in-app browser,
@@ -39,6 +39,12 @@ export default function AddFunds() {
   const key = useMoneyKey();
   const currency = wallet.data?.currency ?? params.currency ?? 'NGN';
   const chosen = method ?? wallet.data?.top_up_methods[0]?.id ?? null;
+  // Pay by bank deposit only where it is offered for this wallet (never US dollars).
+  const deposits = useQuery({
+    queryKey: ['bank-deposit-options', currency],
+    enabled: Boolean(wallet.data) && currency !== 'USD',
+    queryFn: () => api<BankDepositOptions>(`/v1/store/wallet/bank-deposits/options?currency=${currency}`),
+  });
 
   const start = useMutation({
     mutationFn: async () => {
@@ -151,7 +157,7 @@ export default function AddFunds() {
             ))}
           </View>
         ) : (
-          <Notice>No card or mobile money payments here right now. Use your account number or a bank deposit instead.</Notice>
+          <Notice>No card or mobile money payments here right now. {currency === 'USD' ? 'Choose another wallet to add money by bank.' : 'Use your account number or a bank deposit instead.'}</Notice>
         )
       ) : wallet.isError ? (
         <Notice tone="bad">The ways to pay could not be loaded. Check your connection.</Notice>
@@ -163,7 +169,7 @@ export default function AddFunds() {
       <T kind="small" muted>
         You pay on the payment provider&apos;s own page. Your wallet is credited once they confirm it.
       </T>
-      <Button kind="secondary" label="Pay by bank deposit instead" onPress={() => router.replace({ pathname: '/bank-deposit', params: { currency } })} />
+      {deposits.data?.available ? <Button kind="secondary" label="Pay by bank deposit instead" onPress={() => router.replace({ pathname: '/bank-deposit', params: { currency } })} /> : null}
     </Page>
   );
 }

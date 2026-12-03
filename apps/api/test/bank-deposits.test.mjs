@@ -90,6 +90,14 @@ describe('bank deposits', () => {
     const options = await shopper.get('/v1/store/wallet/bank-deposits/options');
     assert.equal(options.json.available, true);
     assert.equal(options.json.accounts[0].account_number, '1012345678');
+    // Never for the US dollar wallet, even with a receiving account in dollars: card or PayPal only.
+    const dollars = await admin.post('/v1/admin/bank-deposit-accounts', { country: 'NG', currency: 'USD', bank_name: 'Zenith Bank', account_name: 'De-Golojan Technologies Ltd', account_number: '5070000001' });
+    assert.equal(dollars.status, 201, JSON.stringify(dollars.json));
+    const usd = await shopper.get('/v1/store/wallet/bank-deposits/options?currency=USD');
+    assert.deepEqual([usd.status, usd.json.available, usd.json.accounts], [200, false, []]);
+    const refusedUsd = await shopper.post('/v1/store/wallet/bank-deposits', { amount: 10_000, currency: 'USD' });
+    assert.equal(refusedUsd.json.error?.code, 'bank_deposits_unavailable');
+    await admin.patch(`/v1/admin/bank-deposit-accounts/${dollars.json.id}`, { active: false });
 
     const made = await shopper.post('/v1/store/wallet/bank-deposits', { amount: 500_000, account_id: account.id });
     assert.equal(made.status, 201, JSON.stringify(made.json));

@@ -75,7 +75,8 @@ export class BankDepositsService {
     if (!held.includes(currency)) throw currencyNotHeld(currency);
     // Never where the wallet is funded only by transfer to the customer's own account number (Nigeria and Ghana).
     const staticOnly = currency === context.country.currency && (await this.settings.isOnForCountry('static_account_funding', context.country.code));
-    const on = !staticOnly && (await this.settings.isOnForCountry('bank_deposits', context.country.code)) && (await this.wallets.enabled(context.seller, context.mode, context.store));
+    // Never for US dollars (2 December 2026, the owner's rule): that wallet is funded by card or PayPal only.
+    const on = currency !== 'USD' && !staticOnly && (await this.settings.isOnForCountry('bank_deposits', context.country.code)) && (await this.wallets.enabled(context.seller, context.mode, context.store));
     const accounts = on ? await this.prisma.depositBankAccount.findMany({ where: { country: context.country.code, currency, active: true }, orderBy: [{ position: 'asc' }, { createdAt: 'asc' }] }) : [];
     return {
       object: 'bank_deposit_options' as const,
