@@ -15656,7 +15656,8 @@
                   "type": "object",
                   "required": [
                     "object",
-                    "data"
+                    "data",
+                    "validation"
                   ],
                   "additionalProperties": false,
                   "properties": {
@@ -15670,6 +15671,30 @@
                       "items": {
                         "$ref": "#/components/schemas/ReservedAccount"
                       }
+                    },
+                    "validation": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "description": "Nigeria through Paystack, before the account opens: `checking` while Paystack validates the BVN and bank account, `failed` with its `reason` once it refused them; null otherwise.",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "checking",
+                            "failed"
+                          ]
+                        },
+                        "reason": {
+                          "type": "string",
+                          "description": "Why Paystack refused the details."
+                        }
+                      },
+                      "required": [
+                        "status"
+                      ],
+                      "additionalProperties": false
                     }
                   }
                 },
@@ -15686,7 +15711,8 @@
                       "account_name": "Ada Digital Ventures",
                       "created_at": "2026-10-02T14:30:00.000Z"
                     }
-                  ]
+                  ],
+                  "validation": null
                 }
               }
             }
@@ -15765,7 +15791,7 @@
         "x-bitocard-auth": "api_key"
       },
       "post": {
-        "description": "Where your country offers them. Asking again returns the existing accounts. Live accounts need a verified business and BitoCard to switch them on for you (not needed where the country wallet is funded only through its account number: Nigeria and Ghana, which then also need the owner's `date_of_birth`); in Nigeria the owner must pass the BVN check first (`POST /v1/account/bvn`), whose BVN the bank uses; in Ghana the owner must pass the identity check, and the bank needs a phone number (`phone`, else the owner's verified one).",
+        "description": "Where your country offers them. Asking again returns the existing accounts. Live accounts need a verified business and BitoCard to switch them on for you (not needed where the country wallet is funded only through its account number: Nigeria and Ghana, which then also need the owner's `date_of_birth`); in Nigeria, where Flutterwave comes first in the market’s order, the owner must pass the BVN check first (`POST /v1/account/bvn`), whose BVN the bank uses, and where Paystack comes first the owner’s `bvn` and `date_of_birth` come with the request; where Paystack is in the order the request also names a bank account linked to the BVN (`bank_code`, `account_number`), which Paystack validates before opening the account: until it answers this returns 409 `reserved_account_validating`, and the list’s `validation` says how it stands; in Ghana the owner must pass the identity check, and the bank needs a phone number (`phone`, else the owner's verified one).",
         "operationId": "PaymentsController_createReservedAccounts",
         "parameters": [
           {
@@ -15797,7 +15823,8 @@
                   "type": "object",
                   "required": [
                     "object",
-                    "data"
+                    "data",
+                    "validation"
                   ],
                   "additionalProperties": false,
                   "properties": {
@@ -15811,6 +15838,30 @@
                       "items": {
                         "$ref": "#/components/schemas/ReservedAccount"
                       }
+                    },
+                    "validation": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "description": "Nigeria through Paystack, before the account opens: `checking` while Paystack validates the BVN and bank account, `failed` with its `reason` once it refused them; null otherwise.",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "checking",
+                            "failed"
+                          ]
+                        },
+                        "reason": {
+                          "type": "string",
+                          "description": "Why Paystack refused the details."
+                        }
+                      },
+                      "required": [
+                        "status"
+                      ],
+                      "additionalProperties": false
                     }
                   }
                 },
@@ -15827,7 +15878,8 @@
                       "account_name": "Ada Digital Ventures",
                       "created_at": "2026-10-02T14:30:00.000Z"
                     }
-                  ]
+                  ],
+                  "validation": null
                 }
               }
             }
@@ -15921,6 +15973,154 @@
         ],
         "x-bitocard-scopes": [
           "wallet:write"
+        ],
+        "x-bitocard-auth": "api_key"
+      }
+    },
+    "/v1/wallet/reserved-accounts/banks": {
+      "get": {
+        "description": "Nigeria: the banks (and codes) to choose from for `bank_code` when Paystack validates the owner before opening the account number.",
+        "operationId": "PaymentsController_validationBanks",
+        "parameters": [
+          {
+            "name": "BitoCard-Mode",
+            "in": "header",
+            "description": "Dashboard sessions only: test for the sandbox, live (default) otherwise. API keys always use their own mode.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Nigerian banks with their codes, for the bank account linked to the owner’s BVN.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "object",
+                    "data"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "object": {
+                      "type": "string",
+                      "description": "Always `list`.",
+                      "const": "list"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "title": "Bank",
+                        "description": "A Nigerian bank.",
+                        "required": [
+                          "code",
+                          "name"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "description": "The bank code to send as `bank_code`."
+                          },
+                          "name": {
+                            "type": "string",
+                            "description": "The bank’s name."
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "example": {
+                  "object": "list",
+                  "data": [
+                    {
+                      "code": "044",
+                      "name": "Access Bank"
+                    },
+                    {
+                      "code": "058",
+                      "name": "Guaranty Trust Bank"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid API key or session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "authentication_error",
+                    "code": "not_authenticated",
+                    "message": "Sign in, or send a valid API key as a Bearer token.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated, but not allowed: a missing API key scope, a plan restriction, or a dashboard-only endpoint.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "permission_error",
+                    "code": "not_permitted",
+                    "message": "This API key is missing the scope orders:write.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait for the number of seconds in `Retry-After`, then retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "rate_limit_error",
+                    "code": "rate_limited",
+                    "message": "Too many requests. Try again shortly.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Banks for the account linked to the BVN",
+        "tags": [
+          "Wallet"
+        ],
+        "x-bitocard-roles": [
+          "admin",
+          "finance"
+        ],
+        "x-bitocard-scopes": [
+          "wallet:read"
         ],
         "x-bitocard-auth": "api_key"
       }
@@ -22683,6 +22883,7 @@
                 },
                 "example": {
                   "object": "bvn_check",
+                  "bank_account": false,
                   "required": true,
                   "verified": true,
                   "verified_at": "2026-10-03T09:12:00.000Z",
@@ -22784,6 +22985,7 @@
                 },
                 "example": {
                   "object": "bvn_check",
+                  "bank_account": false,
                   "required": true,
                   "verified": false,
                   "verified_at": null,
@@ -34360,6 +34562,16 @@
       "ReservedAccountsDto": {
         "type": "object",
         "properties": {
+          "bank_code": {
+            "type": "string",
+            "description": "Nigeria, live, where Paystack is in the market's order: the bank code (from `GET /v1/wallet/reserved-accounts/banks`) of an account linked to the owner's BVN, which Paystack validates the owner with before opening the account number.",
+            "example": "058"
+          },
+          "account_number": {
+            "type": "string",
+            "description": "Nigeria, live, where Paystack is in the market's order: the 10-digit number of that bank account.",
+            "example": "0123456789"
+          },
           "bvn": {
             "type": "string",
             "description": "Nigeria, live, where Paystack comes first in the market's order: the business owner's BVN (11 digits), passed to the bank and never kept. Where Flutterwave comes first, the owner's BVN check (`POST /v1/account/bvn`) is used instead.",
@@ -38811,6 +39023,7 @@
         "description": "Nigeria: the business owner’s BVN check, needed before reserved bank accounts are opened. The BVN itself is never returned.",
         "required": [
           "object",
+          "bank_account",
           "required",
           "verified",
           "verified_at",
@@ -38825,6 +39038,10 @@
             "type": "string",
             "description": "Always `bvn_check`.",
             "const": "bvn_check"
+          },
+          "bank_account": {
+            "type": "boolean",
+            "description": "Whether the account request also names a bank account linked to the BVN (`bank_code`, `account_number`), which Paystack validates the owner with."
           },
           "required": {
             "type": "boolean",
@@ -47241,6 +47458,8 @@
               "supplier_notification.failed",
               "order.needs_review",
               "top_up.credited",
+              "reserved_account.opened",
+              "reserved_account.validation_failed",
               "store.checkout_refused",
               "payout.paid",
               "payout.failed",
@@ -47452,6 +47671,8 @@
               "supplier_notification.failed",
               "order.needs_review",
               "top_up.credited",
+              "reserved_account.opened",
+              "reserved_account.validation_failed",
               "store.checkout_refused",
               "payout.paid",
               "payout.failed",

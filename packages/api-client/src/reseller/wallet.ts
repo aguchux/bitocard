@@ -159,6 +159,11 @@ export type Chargeback = {
   resolved_at: string | null;
 };
 
+/** Paystack's validation of the owner's BVN and bank account (Nigeria), while it is checked or after it was refused. */
+export type AccountValidation = { status: 'checking' } | { status: 'failed'; reason: string };
+export type ReservedAccountList = List<ReservedAccount> & { validation?: AccountValidation | null };
+export type ValidationBank = { code: string; name: string };
+
 export const resellerWalletApi = bitocardApi.injectEndpoints({
   endpoints: build => ({
     /** One wallet: the country's (no argument) or `USD`. */
@@ -204,13 +209,17 @@ export const resellerWalletApi = bitocardApi.injectEndpoints({
       invalidatesTags: (_result, _error, { id }) => [{ type: 'TopUp', id }, { type: 'TopUp', id: 'LIST' }, 'Wallet'],
     }),
 
-    reservedAccounts: build.query<List<ReservedAccount>, void>({ query: () => '/v1/wallet/reserved-accounts', providesTags: ['ReservedAccount'] }),
+    reservedAccounts: build.query<ReservedAccountList, void>({ query: () => '/v1/wallet/reserved-accounts', providesTags: ['ReservedAccount'] }),
+    /** Nigeria: the banks for the account linked to the owner's BVN (Paystack validates the owner with it). */
+    validationBanks: build.query<List<ValidationBank>, void>({ query: () => '/v1/wallet/reserved-accounts/banks' }),
     /** Where the country offers them. Nigeria needs the owner's BVN, passed to the bank and never stored. Asking again returns the existing accounts. */
     /** Live accounts need BitoCard's switch, and in Nigeria a passed BVN check (see `useStartBvnCheckMutation`). */
     /** Where the wallet is funded only through its account number (Nigeria and Ghana), live needs the owner's `date_of_birth` (YYYY-MM-DD). */
-    createReservedAccounts: build.mutation<List<ReservedAccount>, { phone?: string; date_of_birth?: string; bvn?: string } | void>({
+    /** Where Paystack validates first, the answer is 409 `reserved_account_validating` until it passes (the list's `validation`). */
+    createReservedAccounts: build.mutation<ReservedAccountList, { phone?: string; date_of_birth?: string; bvn?: string; bank_code?: string; account_number?: string } | void>({
       query: body => ({ url: '/v1/wallet/reserved-accounts', method: 'POST', body: body || undefined }),
-      invalidatesTags: ['ReservedAccount'],
+      // Also when refused: a validation that started shows on the list.
+      invalidatesTags: () => ['ReservedAccount'],
     }),
     /** Sandbox only. */
     simulateDeposit: build.mutation<SimulatedDeposit, { id: string; amount: number }>({
@@ -233,6 +242,7 @@ export const {
   useCancelTopUpMutation,
   useSimulateTopUpMutation,
   useReservedAccountsQuery,
+  useValidationBanksQuery,
   useCreateReservedAccountsMutation,
   useSimulateDepositMutation,
 } = resellerWalletApi;

@@ -99,11 +99,12 @@ export class CronController {
       /**
        * Every 10 minutes: settle top-ups, checkout payments and payouts the providers have not notified us about, and
        * credit transfers into reserved accounts whose notification never came, and release US dollar top-ups whose
-       * funding hold has ended.
+       * funding hold has ended, and open account numbers Paystack has validated whose notification never came.
        */
       payments: async () => ({
         top_ups: await payments.requeryPending(),
         reserved_deposits: await payments.sweepReservedDeposits(),
+        paystack_validations: await payments.checkPaystackValidations(),
         released_funding: await payments.releaseHeldFunding(),
         payouts: await payouts.refreshProcessing(),
         customer_payouts: await customerPayouts.job(),

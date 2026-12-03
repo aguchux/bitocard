@@ -20,7 +20,7 @@ import { LedgerService } from '../ledger/ledger.service.js';
 import { currencyNotHeld, usd } from '../ledger/wallet.service.js';
 import { PaymentMethodsService } from '../payments/payment-methods.service.js';
 import { bankAccountRequired, birthDateOf } from '../payments/payments.service.js';
-import { isPaymentGateway, paymentGateways } from '../payments/payment-providers.js';
+import { isPaymentGateway, paymentGateways, routeHasPaystack } from '../payments/payment-providers.js';
 import { PaymentsService, testModeOnly } from '../payments/payments.service.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { StoreSellers } from './store-sellers.js';
@@ -212,6 +212,10 @@ export class CustomerWalletsService {
       /** Opening the account number asks for the date of birth (and in Ghana a Ghanaian phone). */
       reserved_account_needs_birth_date: staticOnly && mode === 'live',
       reserved_account_needs_phone: staticOnly && mode === 'live' && market.code === 'GH',
+      /** Nigeria through Paystack: a bank account linked to the BVN, which Paystack validates the customer with first. */
+      reserved_account_needs_bank_account: mode === 'live' && market.code === 'NG' && routeHasPaystack(market.dvaGatewayPriority),
+      /** Paystack's validation, while it is checked (`checking`) or after it was refused (`failed`, with its reason). */
+      reserved_account_validation: accounts.length ? null : await this.payments.accountValidation(`bc_rc_${mode}_${customer.id.replaceAll('-', '')}`),
       /** Every wallet: the country's currency first (`primary`), then US dollars, then the ones added. */
       wallets: await Promise.all(
         held.map(async code => {
@@ -344,7 +348,7 @@ export class CustomerWalletsService {
   }
 
   /** Opens a dedicated bank account number for the wallet, where the market offers one. */
-  async createReservedAccounts(customer: CustomerWithStore, input: { bvn?: string; phone?: string; date_of_birth?: string }) {
+  async createReservedAccounts(customer: CustomerWithStore, input: { bvn?: string; phone?: string; date_of_birth?: string; bank_code?: string; account_number?: string }) {
     this.requireConfirmed(customer);
     const context = await this.context(customer);
     await this.requireEnabled(context);
@@ -363,8 +367,15 @@ export class CustomerWalletsService {
       country: context.country,
       bvn: input.bvn,
       holder: { name: verified?.verifiedName ?? customer.name, phone: input.phone },
+      bank: { bank_code: input.bank_code, account_number: input.account_number },
     });
     return { object: 'list' as const, data: accounts.map(presentAccount) };
+  }
+
+  /** Nigeria: the banks for the account linked to the BVN, in the store's mode. */
+  async validationBanks(customer: CustomerWithStore) {
+    const context = await this.context(customer);
+    return this.payments.validationBanks(context.mode);
   }
 
   /** Sandbox stores only: a transfer into the customer's account number. */
@@ -572,6 +583,14 @@ class ReservedAccountDto {
   @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'date_of_birth must be YYYY-MM-DD' })
   date_of_birth?: string;
 
+  /** Nigeria through Paystack: the bank code (`GET /v1/store/wallet/reserved-accounts/banks`) of an account linked to the BVN. */
+  @IsOptional() @Matches(/^[\w-]{2,20}$/, { message: 'bank_code must be a bank code' })
+  bank_code?: string;
+
+  /** Nigeria through Paystack: that bank account's 10-digit number. */
+  @IsOptional() @Matches(/^\d{10}$/, { message: 'account_number must be 10 digits' })
+  account_number?: string;
+
   /** The number used by the account provider. Defaults to the customer's profile number. */
   @IsOptional() @Matches(/^[+\d][\d ]{8,15}$/, { message: 'phone must be a phone number' })
   phone?: string;
@@ -684,6 +703,12 @@ export class CustomerWalletController {
   @HttpCode(HttpStatus.OK)
   simulateTopUp(@CurrentCustomer() caller: CustomerCaller, @Param('id', ParseUUIDPipe) id: string, @Body() body: SimulateTopUpDto) {
     return this.wallets.simulateTopUp(caller.customer, id, body.outcome);
+  }
+
+  /** Nigeria: the banks to choose from for the account linked to the BVN. */
+  @Get('reserved-accounts/banks')
+  async validationBanks(@CurrentCustomer() caller: CustomerCaller) {
+    return this.wallets.validationBanks(caller.customer);
   }
 
   @Post('reserved-accounts')

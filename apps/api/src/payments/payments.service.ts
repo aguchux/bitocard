@@ -14,13 +14,13 @@ import { minor } from '../ledger/mode.js';
 import { WalletService } from '../ledger/wallet.service.js';
 import { FxService } from '../fx/fx.service.js';
 import { PaymentMethodsService } from './payment-methods.service.js';
-import { type PaymentGateway, paymentGateways, PaymentProviders, providerUnavailable, routeNeedsBvn } from './payment-providers.js';
+import { type PaymentGateway, paymentGateways, PaymentProviders, providerUnavailable, routeHasPaystack, routeNeedsBvn } from './payment-providers.js';
 import { ProviderError } from './provider-error.js';
 import { EventsService } from '../webhooks/events.service.js';
 import { InboxService } from '../notifications/inbox.service.js';
 import { formatMoney } from '../notifications/templates.js';
 import type { ChargeResult, CheckoutProvider, PaymentRef, ReservedAccountProvider } from './providers.js';
-import { PaystackProvider } from './paystack.provider.js';
+import { PaystackProvider, PaystackValidationPending, paystackValidationFailed, paystackValidationPending } from './paystack.provider.js';
 import { releaseHeldPayment } from './funding-hold.js';
 
 /** What a payment record gives its provider to look it up: what the gateway charged (another currency, if it did). */
@@ -110,9 +110,33 @@ const reservedClaimMs = 60_000;
 const depositSweepDays = 3;
 const depositSweepPages = 20;
 
-type AccountAsk = { email: string; name: string; bvn?: string; firstName?: string; lastName?: string; phone?: string };
+type AccountAsk = { email: string; name: string; bvn?: string; firstName?: string; lastName?: string; phone?: string; bankCode?: string; bankAccountNumber?: string };
+
+/** Nigeria through Paystack: the bank account linked to the BVN, required live where Paystack is in the market's order. */
+type LinkedBank = { bank_code?: string; account_number?: string };
+
+/** Paystack's validation of a wallet's owner, while it is being checked or after it was refused (with Paystack's reason). */
+export type AccountValidation = { status: 'checking' } | { status: 'failed'; reason: string } | null;
+
+const validatingError = () =>
+  new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'reserved_account_validating', 'Paystack is checking the BVN and bank account. The account number appears here once they pass, usually within a few minutes.');
+
+function linkedBank(input: LinkedBank, required: boolean) {
+  if (!required) return {};
+  if (!input.bank_code) throw new ApiError(HttpStatus.BAD_REQUEST, 'invalid_request_error', 'parameter_missing', 'Choose the bank of an account linked to the BVN: Paystack checks the BVN with it.', 'bank_code');
+  if (!input.account_number) throw new ApiError(HttpStatus.BAD_REQUEST, 'invalid_request_error', 'parameter_missing', 'Enter the number of a bank account linked to the BVN: Paystack checks the BVN with it.', 'account_number');
+  return { bankCode: input.bank_code, bankAccountNumber: input.account_number };
+}
 
 const dayKey = (date: Date) => date.toISOString().slice(0, 10);
+
+const sandboxBanks = [
+  { code: '044', name: 'Access Bank' },
+  { code: '058', name: 'Guaranty Trust Bank' },
+  { code: '999992', name: 'OPay' },
+  { code: '057', name: 'Zenith Bank' },
+];
+let bankCache: { at: number; banks: Array<{ code: string; name: string }> } | null = null;
 
 function splitName(name: string) {
   const [first, ...rest] = name.trim().split(/\s+/);
@@ -796,7 +820,12 @@ export class PaymentsService {
 
   async listReservedAccounts(resellerId: string, mode: LedgerMode) {
     const accounts = await this.prisma.reservedAccount.findMany({ where: { resellerId, mode, customerId: null }, orderBy: { createdAt: 'asc' } });
-    return { object: 'list' as const, data: accounts.map(presentReservedAccount) };
+    return {
+      object: 'list' as const,
+      data: accounts.map(presentReservedAccount),
+      /** Paystack's validation of the owner's BVN and bank account, while it is checked or after it was refused. */
+      validation: accounts.length ? null : await this.accountValidation(`bc_ra_${mode}_${resellerId.replaceAll('-', '')}`),
+    };
   }
 
   /**
@@ -807,7 +836,7 @@ export class PaymentsService {
    * and is erased once the accounts exist; where Paystack comes first the owner enters the BVN and date of birth with the
    * request, as customers do, and the BVN is passed on and never kept.
    */
-  async createReservedAccounts(resellerId: string, mode: LedgerMode, owner: { email: string; phone?: string | null }, input: { phone?: string; date_of_birth?: string; bvn?: string } = {}) {
+  async createReservedAccounts(resellerId: string, mode: LedgerMode, owner: { email: string; phone?: string | null }, input: { phone?: string; date_of_birth?: string; bvn?: string } & LinkedBank = {}) {
     const { reseller, country, currency } = await this.wallets.currencyOf(resellerId);
     // Where the wallet is funded only through its account number, every reseller may open one (no switch per reseller),
     // and the owner's date of birth is asked.
@@ -832,6 +861,7 @@ export class PaymentsService {
         }
       } else if (country.code === 'NG') bvn = await this.verifiedBvn(resellerId);
     }
+    const bank = linkedBank(input, mode === 'live' && country.code === 'NG' && routeHasPaystack(country.dvaGatewayPriority));
     // Ghana: no BVN, but the bank needs the holder's names (the owner's, as their identity check verified) and phone.
     let holder: { firstName: string; lastName: string; phone: string } | undefined;
     if (mode === 'live' && country.code === 'GH') {
@@ -847,8 +877,12 @@ export class PaymentsService {
       resellerId,
       currency,
       orderedFailover: country.dvaGatewayPriority.length > 0,
-      ask: { email: owner.email, name: reseller.name, bvn: bvn?.value ?? (enteredBvn ? input.bvn : undefined), ...splitName(reseller.verifiedName ?? reseller.name), phone: input.phone ?? owner.phone ?? undefined, ...holder },
+      ask: { email: owner.email, name: reseller.name, bvn: bvn?.value ?? (enteredBvn ? input.bvn : undefined), ...splitName(reseller.verifiedName ?? reseller.name), phone: input.phone ?? owner.phone ?? undefined, ...holder, ...bank },
     });
+    if (outcome === 'validating') {
+      if (birthDate) await this.prisma.reseller.update({ where: { id: resellerId }, data: { ownerBirthDate: birthDate } });
+      throw validatingError();
+    }
     if (outcome === 'opened') {
       // The bank has it now: BitoCard keeps no BVN.
       if (bvn) await this.prisma.identityVerification.update({ where: { id: bvn.recordId }, data: { secretEncrypted: null } });
@@ -878,6 +912,8 @@ export class PaymentsService {
     bvn?: string;
     /** Ghana: the holder's names (as verified, else as given) and phone number. */
     holder?: { name: string; phone?: string };
+    /** Nigeria through Paystack: the bank account linked to the BVN. */
+    bank?: LinkedBank;
   }) {
     const { customer, mode, country } = input;
     const staticOnly = await this.staticAccountOnly(country, country.currency);
@@ -897,6 +933,7 @@ export class PaymentsService {
     }
     const phone = input.holder?.phone ?? customer.phone ?? undefined;
     const holder = { ...splitName(input.holder?.name ?? customer.name), phone: mode === 'live' && country.code === 'GH' ? ghanaPhone(phone) : phone };
+    const bank = linkedBank(input.bank ?? {}, mode === 'live' && country.code === 'NG' && routeHasPaystack(country.dvaGatewayPriority));
     const providers = this.providers.reservedAccounts(mode, country.code, country.currency, country.dvaGatewayPriority, true);
     const outcome = await this.openReservedAccounts(providers, {
       reference: `bc_rc_${mode}_${customer.id.replaceAll('-', '')}`,
@@ -905,8 +942,14 @@ export class PaymentsService {
       customerId: customer.id,
       currency: country.currency,
       orderedFailover: country.dvaGatewayPriority.length > 0,
-      ask: { email: customer.email, name: country.code === 'GH' ? `${holder.firstName} ${holder.lastName}` : customer.name, bvn: input.bvn, ...holder },
+      ask: { email: customer.email, name: country.code === 'GH' ? `${holder.firstName} ${holder.lastName}` : customer.name, bvn: input.bvn, ...holder, ...bank },
     });
+    if (outcome === 'validating') {
+      if (mode === 'live' && (input.birthDate || fingerprint)) {
+        await this.prisma.customer.update({ where: { id: customer.id }, data: { ...(input.birthDate ? { birthDate: input.birthDate } : {}), ...(fingerprint ? { bvnFingerprint: fingerprint } : {}) } });
+      }
+      throw validatingError();
+    }
     if (outcome === 'opened') {
       if (mode === 'live' && (input.birthDate || fingerprint)) {
         await this.prisma.customer.update({ where: { id: customer.id }, data: { ...(input.birthDate ? { birthDate: input.birthDate } : {}), ...(fingerprint ? { bvnFingerprint: fingerprint } : {}) } });
@@ -930,7 +973,7 @@ export class PaymentsService {
   private async openReservedAccounts(
     providers: Array<ReservedAccountProvider | PaystackProvider>,
     input: { reference: string; mode: LedgerMode; resellerId: string; customerId?: string; currency: string; orderedFailover: boolean; ask: AccountAsk },
-  ): Promise<'opened' | 'refused' | 'unavailable' | 'busy'> {
+  ): Promise<'opened' | 'refused' | 'unavailable' | 'busy' | 'validating'> {
     let refused = false;
     const pending = input.mode === 'live' ? await this.prisma.reservedAccountRequest.findFirst({
       where: { provider: { in: input.orderedFailover ? ['paystack', 'flutterwave'] : ['paystack'] }, reference: input.reference, status: 'pending', attempts: { gt: 0 } },
@@ -944,38 +987,24 @@ export class PaymentsService {
     for (const provider of ordered) {
       const request = await this.claimReservedRequest({ provider: provider.name, reference: input.reference, mode: input.mode, resellerId: input.resellerId, customerId: input.customerId ?? null, currency: input.currency }, input.orderedFailover);
       if (!request) return 'busy';
-      let assignmentMayExist = request.status === 'pending' && !!request.providerCustomerId;
+      // Paystack validating the person: no account can exist yet, and the validation is not asked again while it runs.
+      const validating = request.status === 'pending' && request.lastError === paystackValidationPending;
+      let assignmentMayExist = request.status === 'pending' && !!request.providerCustomerId && !validating;
       try {
         const ask = { reference: input.reference, currency: input.currency, ...input.ask };
         const accounts = provider instanceof PaystackProvider
           ? await provider.openDedicatedAccount(ask, request.providerCustomerId, assignmentMayExist, async code => {
             await this.bindPaystackCustomer(request.id, code);
             assignmentMayExist = true;
-          })
+          }, validating)
           : await provider.createReservedAccount(ask);
-        await this.prisma.$transaction(async tx => {
-          const saved = await tx.reservedAccount.createMany({
-            data: accounts.map(account => ({
-              resellerId: input.resellerId,
-              customerId: input.customerId ?? null,
-              mode: input.mode,
-              provider: provider.name,
-              currency: input.currency,
-              providerReference: input.reference,
-              bankName: account.bankName,
-              accountNumber: account.accountNumber,
-              accountName: account.accountName,
-              providerAccountId: account.providerAccountId ?? null,
-            })),
-            skipDuplicates: true,
-          });
-          if (provider instanceof PaystackProvider && saved.count !== accounts.length) {
-            throw new ProviderError('paystack', 'A reserved account number already belongs to a different request', false);
-          }
-          await tx.reservedAccountRequest.update({ where: { id: request.id }, data: { status: 'active', lastError: null, claimedAt: null } });
-        });
+        await this.saveReservedAccounts(request, provider.name, accounts);
         return 'opened';
       } catch (error) {
+        if (error instanceof PaystackValidationPending) {
+          await this.prisma.reservedAccountRequest.update({ where: { id: request.id }, data: { status: 'pending', lastError: paystackValidationPending, claimedAt: null } });
+          return 'validating';
+        }
         const definite = error instanceof ProviderError && error.definite;
         // A failure before a Paystack customer was bound could not have issued a bank number.
         const beforeAssignment = error instanceof ProviderError && provider instanceof PaystackProvider && !assignmentMayExist;
@@ -990,6 +1019,133 @@ export class PaymentsService {
       }
     }
     return refused ? 'refused' : 'unavailable';
+  }
+
+  /** Saves the accounts a provider opened for a request, and marks the request active, in one transaction. */
+  private async saveReservedAccounts(
+    request: { id: string; resellerId: string; customerId: string | null; mode: LedgerMode; currency: string; reference: string },
+    provider: string,
+    accounts: Array<{ bankName: string; accountNumber: string; accountName: string; providerAccountId?: string | null }>,
+  ) {
+    await this.prisma.$transaction(async tx => {
+      const saved = await tx.reservedAccount.createMany({
+        data: accounts.map(account => ({
+          resellerId: request.resellerId,
+          customerId: request.customerId,
+          mode: request.mode,
+          provider,
+          currency: request.currency,
+          providerReference: request.reference,
+          bankName: account.bankName,
+          accountNumber: account.accountNumber,
+          accountName: account.accountName,
+          providerAccountId: account.providerAccountId ?? null,
+        })),
+        skipDuplicates: true,
+      });
+      if (provider === 'paystack' && saved.count !== accounts.length) {
+        throw new ProviderError('paystack', 'A reserved account number already belongs to a different request', false);
+      }
+      await tx.reservedAccountRequest.update({ where: { id: request.id }, data: { status: 'active', lastError: null, claimedAt: null } });
+    });
+  }
+
+  /** Paystack's validation of a wallet's owner: being checked, refused (with its reason), or neither. */
+  async accountValidation(reference: string): Promise<AccountValidation> {
+    const request = await this.prisma.reservedAccountRequest.findFirst({ where: { reference, provider: 'paystack' }, select: { status: true, lastError: true } });
+    if (request?.status === 'pending' && request.lastError === paystackValidationPending) return { status: 'checking' };
+    if (request?.status === 'refused' && request.lastError?.startsWith(paystackValidationFailed)) {
+      return { status: 'failed', reason: request.lastError.slice(paystackValidationFailed.length) || 'Paystack could not validate the BVN and bank account.' };
+    }
+    return null;
+  }
+
+  /**
+   * Paystack's answer to a validation (`customeridentification.success` or `.failed`, or found by `checkPaystackValidations`):
+   * on success the waiting requests of that Paystack customer open their account numbers; on failure they are refused with
+   * Paystack's reason and the owner is told, so they can try again with other details.
+   */
+  async paystackValidation(code: string, outcome: 'success' | 'failed', reason?: string) {
+    const paystack = this.providers.paystack;
+    if (!paystack || !/^CUS_[A-Za-z0-9]+$/.test(code)) return { handled: 0 };
+    const requests = await this.prisma.reservedAccountRequest.findMany({
+      where: { provider: 'paystack', providerCustomerId: code, status: 'pending', lastError: paystackValidationPending, mode: 'live' },
+    });
+    let handled = 0;
+    for (const request of requests) {
+      // Claimed so a notification and the job never open it twice at once.
+      const claimed = await this.prisma.reservedAccountRequest.updateMany({
+        where: { id: request.id, status: 'pending', lastError: paystackValidationPending, OR: [{ claimedAt: null }, { claimedAt: { lt: new Date(Date.now() - reservedClaimMs) } }] },
+        data: { claimedAt: new Date() },
+      });
+      if (!claimed.count) continue;
+      if (outcome === 'failed') {
+        const why = (reason ?? '').replace(/\s+/g, ' ').trim().slice(0, 200) || 'Paystack could not validate the BVN and bank account.';
+        await this.prisma.reservedAccountRequest.update({ where: { id: request.id }, data: { status: 'refused', lastError: `${paystackValidationFailed}${why}`, claimedAt: null } });
+        await this.tellAccountOwner(request, 'failed', why);
+        handled++;
+        continue;
+      }
+      try {
+        await this.saveReservedAccounts(request, 'paystack', await paystack.assignValidated(code, request.currency));
+        await this.tellAccountOwner(request, 'opened');
+        handled++;
+      } catch (error) {
+        // Still validating: the next notification or job run tries again.
+        await this.prisma.reservedAccountRequest.update({
+          where: { id: request.id },
+          data: { claimedAt: null, ...(error instanceof ProviderError && error.definite ? { status: 'refused', lastError: (error.message || 'refused').slice(0, 300) } : {}) },
+        });
+        this.logger.warn({ requestId: request.id, err: error }, 'Paystack validated the customer but the account number could not be opened yet');
+      }
+    }
+    return { handled };
+  }
+
+  /** Backstop for missed notifications: asks Paystack whether waiting customers are validated now (the payments job). */
+  async checkPaystackValidations(limit = 50) {
+    const paystack = this.providers.paystack;
+    if (!paystack) return { checked: 0, opened: 0 };
+    const waiting = await this.prisma.reservedAccountRequest.findMany({
+      where: { provider: 'paystack', status: 'pending', lastError: paystackValidationPending, mode: 'live', providerCustomerId: { not: null }, updatedAt: { lt: new Date(Date.now() - 2 * 60_000) } },
+      select: { providerCustomerId: true },
+      orderBy: { updatedAt: 'asc' },
+      take: limit,
+    });
+    let opened = 0;
+    for (const { providerCustomerId } of waiting) {
+      const identified = await paystack.customerIdentified(providerCustomerId!).catch(() => false);
+      if (identified) opened += (await this.paystackValidation(providerCustomerId!, 'success')).handled;
+      else await this.prisma.reservedAccountRequest.updateMany({ where: { providerCustomerId, status: 'pending', lastError: paystackValidationPending }, data: { updatedAt: new Date() } });
+    }
+    return { checked: waiting.length, opened };
+  }
+
+  private async tellAccountOwner(request: { resellerId: string; customerId: string | null; mode: LedgerMode }, outcome: 'opened' | 'failed', reason?: string) {
+    const content = outcome === 'opened'
+      ? { title: 'Your account number is ready', body: 'Paystack validated your details. Transfers to your account number now top up your wallet.' }
+      : { title: 'Your account number could not be opened', body: `Paystack could not validate the BVN and bank account: ${reason}. Check them and try again.` };
+    if (request.customerId) {
+      const customer = await this.prisma.customer.findUnique({ where: { id: request.customerId }, select: { id: true, storeId: true } });
+      if (customer) {
+        await this.inbox.customer({ customerId: customer.id, storeId: customer.storeId }, outcome === 'opened' ? 'customer.wallet.account_opened' : 'customer.wallet.validation_failed', {
+          subject: `${request.customerId}:${outcome}:${Date.now()}`, ...content, link: '/account/wallet', mode: request.mode,
+        });
+      }
+      return;
+    }
+    await this.inbox.reseller(request.resellerId, outcome === 'opened' ? 'reserved_account.opened' : 'reserved_account.validation_failed', {
+      subject: `${request.resellerId}:${outcome}:${Date.now()}`, ...content, link: '/wallet/reserved-accounts', mode: request.mode,
+    });
+  }
+
+  /** Nigerian banks for the bank account linked to a BVN (Paystack's codes); a short list in test mode. */
+  async validationBanks(mode: LedgerMode) {
+    if (mode === 'test') return { object: 'list' as const, data: sandboxBanks };
+    const paystack = this.providers.paystack;
+    if (!paystack) throw providerUnavailable('Bank account validation');
+    if (!bankCache || bankCache.at < Date.now() - 6 * 3_600_000) bankCache = { at: Date.now(), banks: await paystack.banks() };
+    return { object: 'list' as const, data: bankCache.banks };
   }
 
   private async bindPaystackCustomer(id: string, code: string) {

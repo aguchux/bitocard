@@ -8,7 +8,7 @@ import { PrismaService } from '../database/prisma.service.js';
 import type { IdentityVerification, LedgerMode, VerificationStatus } from '../generated/prisma/client.js';
 import { EmailService } from '../notifications/email.service.js';
 import { resellerVerificationEmail } from '../notifications/templates.js';
-import { PaymentProviders, routeNeedsBvn } from '../payments/payment-providers.js';
+import { PaymentProviders, routeHasPaystack, routeNeedsBvn } from '../payments/payment-providers.js';
 import { resellerNotVerified, testModeOnly } from '../payments/payments.service.js';
 import { ProviderError } from '../payments/provider-error.js';
 import { EventsService } from '../webhooks/events.service.js';
@@ -95,9 +95,11 @@ function presentResellerVerification(record: IdentityVerification | null, resell
 }
 
 /** The owner's BVN check for reserved accounts. The BVN itself is never returned. */
-function presentBvnCheck(record: IdentityVerification | null, reseller: { bvnVerifiedAt: Date | null }, required: boolean) {
+function presentBvnCheck(record: IdentityVerification | null, reseller: { bvnVerifiedAt: Date | null }, required: boolean, bankAccount: boolean) {
   return {
     object: 'bvn_check' as const,
+    /** Whether the account form also asks for a bank account linked to the BVN (Paystack validates the owner with it). */
+    bank_account: bankAccount,
     /** Whether the account numbers wait for this check: false where Paystack comes first (the BVN is entered with the request). */
     required,
     verified: reseller.bvnVerifiedAt !== null,
@@ -345,9 +347,15 @@ export class IdentityService {
 
   /** Whether a Nigerian reseller's account numbers need the owner's BVN check (the market's route takes a BVN). */
   private async bvnRequired(country: string | null) {
-    if (country !== 'NG') return false;
+    return (await this.bvnRoute(country)).required;
+  }
+
+  /** Nigeria: whether the owner's BVN check is asked (Flutterwave first), and whether Paystack also needs a linked bank account. */
+  private async bvnRoute(country: string | null) {
+    if (country !== 'NG') return { required: false, bankAccount: false };
     const market = await this.prisma.country.findUnique({ where: { code: country }, select: { dvaGatewayPriority: true } });
-    return routeNeedsBvn(market?.dvaGatewayPriority ?? []);
+    const priority = market?.dvaGatewayPriority ?? [];
+    return { required: routeNeedsBvn(priority), bankAccount: routeHasPaystack(priority) };
   }
 
   /** The owner's BVN check; an open one is re-read from Flutterwave first (they return from the consent page to SHQ). */
@@ -355,7 +363,8 @@ export class IdentityService {
     let record = await this.latestBvnCheck(resellerId);
     if (record && openStatuses.includes(record.status)) record = await this.refresh(record).catch(() => record!);
     const reseller = await this.prisma.reseller.findUniqueOrThrow({ where: { id: resellerId } });
-    return presentBvnCheck(record, reseller, await this.bvnRequired(reseller.country));
+    const route = await this.bvnRoute(reseller.country);
+    return presentBvnCheck(record, reseller, route.required, route.bankAccount);
   }
 
   /**
@@ -377,7 +386,7 @@ export class IdentityService {
     }
     if (reseller.bvnVerifiedAt) throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'already_verified', 'Your BVN is already verified.');
     const latest = await this.latestBvnCheck(resellerId);
-    if (latest?.status === 'in_progress' && latest.url && latest.createdAt.getTime() > Date.now() - reuseSessionMs) return presentBvnCheck(latest, reseller, true);
+    if (latest?.status === 'in_progress' && latest.url && latest.createdAt.getTime() > Date.now() - reuseSessionMs) return presentBvnCheck(latest, reseller, true, (await this.bvnRoute(reseller.country)).bankAccount);
     const flutterwave = this.providers.flutterwave;
     if (!flutterwave) throw unavailable('BVN verification');
     const [firstName, ...rest] = reseller.verifiedName.trim().split(/\s+/);
@@ -404,7 +413,7 @@ export class IdentityService {
         secretEncrypted: this.encryption().encrypt(bvn),
       },
     });
-    return presentBvnCheck(record, reseller, true);
+    return presentBvnCheck(record, reseller, true, (await this.bvnRoute(reseller.country)).bankAccount);
   }
 
   // -- Customers -------------------------------------------------------------------------------------------------

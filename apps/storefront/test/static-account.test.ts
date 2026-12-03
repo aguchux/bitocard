@@ -75,4 +75,30 @@ describe("static-account funding", () => {
     expect((await openBankAccount({}, data)).notice).toMatch(/account number is ready/);
     expect(JSON.parse(String((fetch.mock.calls as unknown as Array<[string, RequestInit]>)[0][1].body))).toEqual({ bvn: "22222222222", date_of_birth: "1990-04-21" });
   });
+  test("Nigeria through Paystack: the bank and number of an account linked to the BVN go with it", async () => {
+    const html = renderToStaticMarkup(createElement(AddFunds, { wallet: wallet({ reserved_account_needs_bank_account: true }) }));
+    expect(html).toContain('name="bank_code"');
+    expect(html).toContain('name="account_number"');
+    const fetch = vi.fn(async () => new Response(JSON.stringify({ object: "list", data: [] })));
+    vi.stubGlobal("fetch", fetch);
+    const data = new FormData();
+    data.set("bvn", "22222222222");
+    data.set("date_of_birth", "1990-04-21");
+    data.set("bank_code", "058");
+    data.set("account_number", "0123456789");
+    await openBankAccount({}, data);
+    expect(JSON.parse(String((fetch.mock.calls as unknown as Array<[string, RequestInit]>)[0][1].body))).toEqual({ bvn: "22222222222", date_of_birth: "1990-04-21", bank_code: "058", account_number: "0123456789" });
+  });
+
+  test("while Paystack checks the details the form waits, and a refusal says why above it", async () => {
+    const checking = renderToStaticMarkup(createElement(AddFunds, { wallet: wallet({ reserved_account_needs_bank_account: true, reserved_account_validation: { status: "checking" } }) }));
+    expect(checking).toContain("Paystack is checking your details");
+    expect(checking).not.toContain('name="bvn"');
+    const failed = renderToStaticMarkup(createElement(AddFunds, { wallet: wallet({ reserved_account_needs_bank_account: true, reserved_account_validation: { status: "failed", reason: "Account number or BVN is incorrect." } }) }));
+    expect(failed).toContain("Account number or BVN is incorrect.");
+    expect(failed).toContain('name="bvn"');
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: { type: "conflict_error", code: "reserved_account_validating", message: "Paystack is checking the BVN and bank account." } }), { status: 409 })));
+    const state = await openBankAccount({}, new FormData());
+    expect([state.notice, state.error]).toEqual(["Paystack is checking the BVN and bank account.", undefined]);
+  });
 });

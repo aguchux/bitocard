@@ -32,6 +32,14 @@ class CreateTopUpDto {
 }
 
 class ReservedAccountsDto {
+  @ApiPropertyOptional({ description: "Nigeria, live, where Paystack is in the market's order: the bank code (from `GET /v1/wallet/reserved-accounts/banks`) of an account linked to the owner's BVN, which Paystack validates the owner with before opening the account number.", example: '058' })
+  @IsOptional() @Matches(/^[\w-]{2,20}$/, { message: 'bank_code must be a bank code' })
+  bank_code?: string;
+
+  @ApiPropertyOptional({ description: 'Nigeria, live, where Paystack is in the market\'s order: the 10-digit number of that bank account.', example: '0123456789' })
+  @IsOptional() @Matches(/^\d{10}$/, { message: 'account_number must be 10 digits' })
+  account_number?: string;
+
   @ApiPropertyOptional({ description: "Nigeria, live, where Paystack comes first in the market's order: the business owner's BVN (11 digits), passed to the bank and never kept. Where Flutterwave comes first, the owner's BVN check (`POST /v1/account/bvn`) is used instead.", example: '22222222222' })
   @IsOptional() @Matches(/^\d{11}$/, { message: 'bvn must be 11 digits' })
   bvn?: string;
@@ -147,7 +155,7 @@ export class PaymentsController {
   @ApiOperation({
     summary: 'Create reserved bank accounts',
     description:
-      'Where your country offers them. Asking again returns the existing accounts. Live accounts need a verified business and BitoCard to switch them on for you (not needed where the country wallet is funded only through its account number: Nigeria and Ghana, which then also need the owner\'s `date_of_birth`); in Nigeria the owner must pass the BVN check first (`POST /v1/account/bvn`), whose BVN the bank uses; in Ghana the owner must pass the identity check, and the bank needs a phone number (`phone`, else the owner\'s verified one).',
+      'Where your country offers them. Asking again returns the existing accounts. Live accounts need a verified business and BitoCard to switch them on for you (not needed where the country wallet is funded only through its account number: Nigeria and Ghana, which then also need the owner\'s `date_of_birth`); in Nigeria, where Flutterwave comes first in the market’s order, the owner must pass the BVN check first (`POST /v1/account/bvn`), whose BVN the bank uses, and where Paystack comes first the owner’s `bvn` and `date_of_birth` come with the request; where Paystack is in the order the request also names a bank account linked to the BVN (`bank_code`, `account_number`), which Paystack validates before opening the account: until it answers this returns 409 `reserved_account_validating`, and the list’s `validation` says how it stands; in Ghana the owner must pass the identity check, and the bank needs a phone number (`phone`, else the owner\'s verified one).',
   })
   @Scopes('wallet:write')
   @Post('reserved-accounts')
@@ -155,6 +163,16 @@ export class PaymentsController {
     const resellerId = resellerOf(caller);
     const owner = await this.payments.contactFor(resellerId, caller.kind === 'session' ? caller.userId : null);
     return this.payments.createReservedAccounts(resellerId, mode, owner, body);
+  }
+
+  @ApiOperation({
+    summary: 'Banks for the account linked to the BVN',
+    description: 'Nigeria: the banks (and codes) to choose from for `bank_code` when Paystack validates the owner before opening the account number.',
+  })
+  @Scopes('wallet:read')
+  @Get('reserved-accounts/banks')
+  validationBanks(@Mode() mode: LedgerMode) {
+    return this.payments.validationBanks(mode);
   }
 
   @ApiOperation({ summary: 'Simulate a bank transfer into a reserved account (test mode)' })

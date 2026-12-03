@@ -54,10 +54,23 @@ export async function openBankAccount(_state: FormState, form: FormData): Promis
     bvn: text(form, "bvn") || undefined,
     phone: text(form, "phone").trim() || undefined,
     date_of_birth: text(form, "date_of_birth") || undefined,
+    bank_code: text(form, "bank_code") || undefined,
+    account_number: text(form, "account_number") || undefined,
   });
+  // Paystack is validating the BVN and bank account (Nigeria): the wallet page now says so, and opens it once it passes.
+  if (!result.ok && result.code === "reserved_account_validating") {
+    revalidatePath("/account/wallet");
+    return { notice: result.message };
+  }
   if (!result.ok) return { error: result.message, field: result.param };
   revalidatePath("/account/wallet");
   return { notice: "Your account number is ready. Transfers into it top up your wallet." };
+}
+
+/** Nigeria: the banks for the account linked to the customer's BVN (Paystack validates them with it). */
+export async function validationBanks(): Promise<Array<{ code: string; name: string }>> {
+  const result = await customerApi<{ data: Array<{ code: string; name: string }> }>("GET", "/v1/store/wallet/reserved-accounts/banks");
+  return result.ok ? result.data.data : [];
 }
 
 /**

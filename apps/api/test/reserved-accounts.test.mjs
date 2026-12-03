@@ -19,6 +19,9 @@ const paystackCustomers = new Map();
 const paystackAccounts = new Map();
 const paystackTransfers = new Map();
 let paystackReply = 'success';
+/** Whether Paystack treats new customers as validated already (Paystack's `identified`). */
+let identifyNew = true;
+const identifications = [];
 
 before(async () => {
   flw = await fakeFlutterwave();
@@ -29,10 +32,15 @@ before(async () => {
     const data = value => ({ body: { status: true, data: value } });
     if (url.pathname === '/customer' && call.method === 'POST') {
       const id = paystackCustomers.size + 1;
-      const customer = { id, customer_code: `CUS_customer${id}`, email: call.body.email };
+      const customer = { id, customer_code: `CUS_customer${id}`, email: call.body.email, identified: identifyNew };
       paystackCustomers.set(customer.email, customer);
       return data(customer);
     }
+    if (url.pathname.endsWith('/identification') && call.method === 'POST') {
+      identifications.push({ code: decodeURIComponent(url.pathname.split('/')[2]), body: call.body });
+      return { body: { status: true, message: 'Customer Identification in progress' } };
+    }
+    if (url.pathname === '/bank') return data([{ name: 'Guaranty Trust Bank', code: '058', active: true }, { name: 'Old Bank', code: '000', active: false }]);
     if (url.pathname.startsWith('/customer/')) {
       const identifier = decodeURIComponent(url.pathname.slice('/customer/'.length));
       const customer = paystackCustomers.get(identifier) ?? [...paystackCustomers.values()].find(row => row.customer_code === identifier);
@@ -238,7 +246,13 @@ describe('dedicated account provider priority', () => {
   let operations;
   const paystackFirst = ['paystack', 'flutterwave'];
   // With Paystack first, the owner's BVN and date of birth come with the request (as customers' do).
-  const reserve = browser => browser.post('/v1/wallet/reserved-accounts', { phone: '+2348031234567', bvn: '22222222222', date_of_birth: '1985-07-14' });
+  const linked = { bank_code: '058', account_number: '0123456789' };
+  const reserve = browser => browser.post('/v1/wallet/reserved-accounts', { phone: '+2348031234567', bvn: '22222222222', date_of_birth: '1985-07-14', ...linked });
+  const paystackEvent = body => {
+    const raw = JSON.stringify(body);
+    return fetch(`${server.base}/v1/webhooks/paystack`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-paystack-signature': createHmac('sha512', paystackKey).update(raw).digest('hex') }, body: raw })
+      .then(async res => ({ status: res.status, json: await res.json() }));
+  };
   const saves = () => paystack.calls.filter(call => call.method === 'POST' && call.url === '/dedicated_account');
   const notify = async (reference, valid = true) => {
     const body = JSON.stringify({ event: 'charge.success', data: { reference, amount: 1, authorization: { channel: 'dedicated_nuban' } } });
@@ -317,7 +331,7 @@ describe('dedicated account provider priority', () => {
     assert.equal(signup.status, 201, JSON.stringify(signup.json));
     const session = { 'bitocard-customer-session': signup.json.session.token };
     const accountPath = '/v1/store/wallet/reserved-accounts';
-    const payload = { bvn: '22222222222', phone: '+2348031234567' };
+    const payload = { bvn: '22222222222', phone: '+2348031234567', ...linked };
     assert.equal((await shopper.post(accountPath, payload, session)).status, 403);
     assert.equal((await shopper.post('/v1/store/account/email/verify', { code: await lastEmailCode(server.app, email) }, session)).status, 200);
     const opened = await shopper.post(accountPath, payload, session);
@@ -384,5 +398,63 @@ describe('dedicated account provider priority', () => {
     } finally {
       await operations.patch(path, { dva_gateway_priority: paystackFirst });
     }
+  });
+
+  test('Paystack validates a new owner first: BVN and linked bank account, then the account opens on its success notice', async () => {
+    identifyNew = false;
+    try {
+      const { browser, resellerId } = await liveReseller({ bvn: false });
+      const missing = await browser.post('/v1/wallet/reserved-accounts', { phone: '+2348031234567', bvn: '22222222222', date_of_birth: '1985-07-14' });
+      assert.deepEqual([missing.status, missing.json.error.param], [400, 'bank_code']);
+      const asks = identifications.length;
+      const first = await reserve(browser);
+      assert.deepEqual([first.status, first.json.error.code], [409, 'reserved_account_validating']);
+      assert.equal(identifications.length, asks + 1);
+      assert.deepEqual(identifications.at(-1).body, { country: 'NG', type: 'bank_account', account_number: '0123456789', bvn: '22222222222', bank_code: '058', first_name: 'Ada', last_name: 'Obi' });
+      assert.deepEqual((await browser.get('/v1/wallet/reserved-accounts')).json.validation, { status: 'checking' });
+      // Asking again while Paystack checks never asks it twice.
+      assert.equal((await reserve(browser)).json.error.code, 'reserved_account_validating');
+      assert.equal(identifications.length, asks + 1);
+      // A success notice is believed only once Paystack says the customer is identified.
+      const code = identifications.at(-1).code;
+      assert.equal((await paystackEvent({ event: 'customeridentification.success', data: { customer_code: code } })).json.handled, 0);
+      [...paystackCustomers.values()].find(row => row.customer_code === code).identified = true;
+      assert.equal((await paystackEvent({ event: 'customeridentification.success', data: { customer_code: code } })).json.handled, 1);
+      const list = (await browser.get('/v1/wallet/reserved-accounts')).json;
+      assert.deepEqual([list.data.length, list.validation], [1, null]);
+      assert.equal((await prisma.reservedAccount.findFirstOrThrow({ where: { resellerId } })).provider, 'paystack');
+      assert.ok(await prisma.notification.findFirst({ where: { type: 'reserved_account.opened' } }));
+    } finally {
+      identifyNew = true;
+    }
+  });
+
+  test('a refused validation says why, and new details are validated again; the payments job opens one whose notice was missed', async () => {
+    identifyNew = false;
+    try {
+      const { browser } = await liveReseller({ bvn: false });
+      assert.equal((await reserve(browser)).json.error.code, 'reserved_account_validating');
+      const code = identifications.at(-1).code;
+      await paystackEvent({ event: 'customeridentification.failed', data: { customer_code: code, reason: 'Account number or BVN is incorrect' } });
+      assert.deepEqual((await browser.get('/v1/wallet/reserved-accounts')).json.validation, { status: 'failed', reason: 'Account number or BVN is incorrect' });
+      assert.ok(await prisma.notification.findFirst({ where: { type: 'reserved_account.validation_failed' } }));
+      const asks = identifications.length;
+      assert.equal((await reserve(browser)).json.error.code, 'reserved_account_validating');
+      assert.equal(identifications.length, asks + 1, 'validated again with the new details');
+      // No notice this time: the job asks Paystack.
+      [...paystackCustomers.values()].find(row => row.customer_code === code).identified = true;
+      await prisma.reservedAccountRequest.updateMany({ where: { providerCustomerId: code }, data: { updatedAt: new Date(Date.now() - 5 * 60_000) } });
+      assert.equal((await cron('payments')).paystack_validations.opened, 1);
+      assert.equal((await browser.get('/v1/wallet/reserved-accounts')).json.data.length, 1);
+    } finally {
+      identifyNew = true;
+    }
+  });
+
+  test('the banks to choose from: Paystack\'s active ones live, a short list in the sandbox', async () => {
+    const { browser } = await liveReseller({ bvn: false });
+    assert.deepEqual((await browser.get('/v1/wallet/reserved-accounts/banks')).json.data, [{ code: '058', name: 'Guaranty Trust Bank' }]);
+    const sandbox = await browser.get('/v1/wallet/reserved-accounts/banks', { 'bitocard-mode': 'test' });
+    assert.ok(sandbox.json.data.length >= 3);
   });
 });

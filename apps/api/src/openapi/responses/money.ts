@@ -475,6 +475,17 @@ const payout = (overrides: Record<string, unknown> = {}) => ({
 
 const noMore = (item: Schema) => list(item, {}, false);
 
+/** Reserved accounts with Paystack's validation of the owner (Nigeria), while it is checked or after it was refused. */
+const reservedAccountList = list(ref('ReservedAccount'), {
+  validation: {
+    type: ['object', 'null'],
+    description: 'Nigeria through Paystack, before the account opens: `checking` while Paystack validates the BVN and bank account, `failed` with its `reason` once it refused them; null otherwise.',
+    properties: { status: { type: 'string', enum: ['checking', 'failed'] }, reason: { type: 'string', description: 'Why Paystack refused the details.' } },
+    required: ['status'],
+    additionalProperties: false,
+  } as Schema,
+}, false);
+
 
 const invoiceFields = {
   object: constant('invoice'),
@@ -587,12 +598,18 @@ export const moneyDocs: DocsArea = {
       schema: 'TopUp',
       example: resellerTopUp({ id: '1f2e3d4c-5b6a-4987-8a6b-5c4d3e2f1a0b', mode: 'test', checkout_url: null, created_at: '2026-10-06T10:42:05.318Z', completed_at: '2026-10-06T10:43:20.004Z' }),
     },
-    'GET /v1/wallet/reserved-accounts': { status: 200, description: 'Your reserved bank accounts in this mode (none until created).', schema: noMore(ref('ReservedAccount')), example: { object: 'list', data: [reservedAccount] } },
+    'GET /v1/wallet/reserved-accounts': { status: 200, description: 'Your reserved bank accounts in this mode (none until created).', schema: reservedAccountList, example: { object: 'list', data: [reservedAccount], validation: null } },
     'POST /v1/wallet/reserved-accounts': {
       status: 201,
       description: 'Your reserved bank accounts: newly opened, or the existing ones if you already have them.',
-      schema: noMore(ref('ReservedAccount')),
-      example: { object: 'list', data: [reservedAccount] },
+      schema: reservedAccountList,
+      example: { object: 'list', data: [reservedAccount], validation: null },
+    },
+    'GET /v1/wallet/reserved-accounts/banks': {
+      status: 200,
+      description: 'Nigerian banks with their codes, for the bank account linked to the owner’s BVN.',
+      schema: noMore(objectSchema('Bank', { code: str('The bank code to send as `bank_code`.'), name: str('The bank’s name.') }, 'A Nigerian bank.')),
+      example: { object: 'list', data: [{ code: '044', name: 'Access Bank' }, { code: '058', name: 'Guaranty Trust Bank' }] },
     },
     'POST /v1/wallet/reserved-accounts/{id}/simulate-deposit': {
       status: 200,

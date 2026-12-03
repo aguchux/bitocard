@@ -36,6 +36,12 @@ export const providerUnavailable = (what: string) =>
 export const routeNeedsBvn = (priority: readonly string[]) => priority.length === 0 || priority[0] === 'flutterwave';
 
 /**
+ * Whether Paystack may open a market's account numbers: then, in Nigeria, the person also gives a bank account linked
+ * to their BVN, which Paystack validates them with before opening one (Nigerian rules).
+ */
+export const routeHasPaystack = (priority: readonly string[]) => priority.includes('paystack');
+
+/**
  * The configured payment providers, chosen by mode, country and currency. Test mode always uses the sandbox;
  * live mode uses only providers with keys configured, in order of preference.
  */

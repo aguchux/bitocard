@@ -24,7 +24,7 @@ type PawapayDeposit = { depositId?: string };
 
 type PaypalEvent = { event_type?: string; resource?: { id?: string; supplementary_data?: { related_ids?: { order_id?: string } } } };
 
-type PaystackEvent = { event?: string; data?: { reference?: string; channel?: string; authorization?: { channel?: string } } };
+type PaystackEvent = { event?: string; data?: { reference?: string; channel?: string; authorization?: { channel?: string }; customer_code?: string; reason?: string } };
 
 /**
  * Notifications from payment providers. Each is authenticated, then the result is re-read from the provider before
@@ -108,6 +108,13 @@ export class ProviderWebhooksController {
         return { received: true, ...(await this.payments.paystackDeposit(body.data.reference)) };
       }
       return { received: true, ...(await this.payments.paymentNotice('paystack', { reference: fromPaystackReference(body.data.reference) })) };
+    }
+    // A customer's validation (Nigeria, before their account number opens). Success is checked with Paystack again
+    // when the account is opened (its customer must be `identified`); a failure only refuses, so it needs no check.
+    if ((body.event === 'customeridentification.success' || body.event === 'customeridentification.failed') && body.data?.customer_code) {
+      const outcome = body.event === 'customeridentification.success' ? 'success' : 'failed';
+      if (outcome === 'success' && !(await this.providers.paystack!.customerIdentified(body.data.customer_code).catch(() => false))) return { received: true, handled: 0 };
+      return { received: true, ...(await this.payments.paystackValidation(body.data.customer_code, outcome, body.data.reason)) };
     }
     return { received: true };
   }

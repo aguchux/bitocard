@@ -155,6 +155,7 @@ export const accountDocs: DocsArea = {
       'BVN check',
       {
         object: constant('bvn_check'),
+        bank_account: bool('Whether the account request also names a bank account linked to the BVN (`bank_code`, `account_number`), which Paystack validates the owner with.'),
         required: bool('Whether the business’s account numbers wait for this check: false where the BVN is entered with the account request instead (`POST /v1/wallet/reserved-accounts`).'),
         verified: bool('Whether the owner’s BVN is verified.'),
         verified_at: nullableTime('When it was verified.'),
@@ -273,13 +274,13 @@ export const accountDocs: DocsArea = {
       status: 200,
       description: 'The owner’s BVN check. An unfinished check is re-read from the bank first.',
       schema: 'BvnCheck',
-      example: { object: 'bvn_check', required: true, verified: true, verified_at: '2026-10-03T09:12:00.000Z', status: 'approved', url: null, reason: null, started_at: '2026-10-03T09:05:00.000Z' },
+      example: { object: 'bvn_check', bank_account: false, required: true, verified: true, verified_at: '2026-10-03T09:12:00.000Z', status: 'approved', url: null, reason: null, started_at: '2026-10-03T09:05:00.000Z' },
     },
     'POST /v1/account/bvn': {
       status: 201,
       description: 'The check, with the bank’s consent page to send the owner to. An unfinished check started in the last day is returned again.',
       schema: 'BvnCheck',
-      example: { object: 'bvn_check', required: true, verified: false, verified_at: null, status: 'in_progress', url: 'https://consent.example.com/bvn/7d2e4b', reason: null, started_at: '2026-10-06T10:05:00.000Z' },
+      example: { object: 'bvn_check', bank_account: false, required: true, verified: false, verified_at: null, status: 'in_progress', url: 'https://consent.example.com/bvn/7d2e4b', reason: null, started_at: '2026-10-06T10:05:00.000Z' },
     },
     'GET /v1/countries': {
       status: 200,

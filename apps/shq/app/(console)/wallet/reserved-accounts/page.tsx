@@ -3,7 +3,7 @@
 import { useId, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { Check, Copy, Landmark, PiggyBank, ShieldCheck } from "lucide-react";
-import { Button, Card, Dialog, EmptyState, errorMessage, Field, formatMoney, Input, Notice, PageHeader, QueryView, Skeleton } from "@bitocard/admin-ui";
+import { Button, Card, Dialog, EmptyState, errorMessage, Field, formatMoney, Input, Notice, PageHeader, QueryView, Select, Skeleton } from "@bitocard/admin-ui";
 import {
   type BvnCheck,
   type ReservedAccount,
@@ -14,6 +14,7 @@ import {
   useResellerSettingsQuery,
   useSimulateDepositMutation,
   useStartBvnCheckMutation,
+  useValidationBanksQuery,
   useWalletQuery,
 } from "@bitocard/api-client/reseller";
 import { parseMoney } from "@bitocard/api-client/money";
@@ -165,6 +166,9 @@ const adultBirthDateMax = () => {
   return new Date(Date.UTC(now.getUTCFullYear() - 18, now.getUTCMonth(), now.getUTCDate())).toISOString().slice(0, 10);
 };
 
+/** The API's error code, if the error is one of its answers. */
+const codeOf = (error: unknown) => (error as { data?: { error?: { code?: string } } } | undefined)?.data?.error?.code;
+
 function CreateAccounts({ nigeria, sandbox, staticOnly }: { nigeria: boolean; sandbox: boolean; staticOnly: boolean }) {
   const { membership } = useReseller();
   const phoneId = useId();
@@ -173,6 +177,10 @@ function CreateAccounts({ nigeria, sandbox, staticOnly }: { nigeria: boolean; sa
   const [birthDate, setBirthDate] = useState("");
   const [enteredBvn, setEnteredBvn] = useState("");
   const bvnId = useId();
+  const [bankCode, setBankCode] = useState("");
+  const [accountNumber, setAccountNumber] = useState("");
+  const bankId = useId();
+  const accountId = useId();
   // Live accounts are switched on by BitoCard per reseller, except where the wallet is funded only through its account
   // number (Nigeria and Ghana), which every reseller may open; the sandbox always offers them.
   const settings = useResellerSettingsQuery(undefined, { skip: sandbox || staticOnly });
@@ -186,7 +194,16 @@ function CreateAccounts({ nigeria, sandbox, staticOnly }: { nigeria: boolean; sa
   const bvnOnForm = asksBvn && bvn.data?.required === false;
   const bvnValid = /^\d{11}$/.test(enteredBvn);
   const needsBirthDate = !sandbox && (staticOnly || (nigeria && switchedOn && bvn.data?.required === false));
+  // Paystack validates the owner with a bank account linked to the BVN before it opens the account number.
+  const needsBank = asksBvn && bvn.data?.bank_account === true;
+  const banks = useValidationBanksQuery(undefined, { skip: !needsBank });
+  const tenDigits = (value: string) => /^\d{10}$/.test(value);
+  const bankValid = Boolean(bankCode) && tenDigits(accountNumber);
+  const list = useReservedAccountsQuery();
+  const validation = list.data?.validation ?? null;
   const [create, state] = useCreateReservedAccountsMutation();
+  // Paystack checking the details is not an error: the list says so.
+  const failure = state.error && codeOf(state.error) !== "reserved_account_validating" ? state.error : null;
 
   const body = (() => {
     if (!sandbox && !staticOnly && settings.isLoading) return <Skeleton className="mx-auto h-24 w-full max-w-md" />;
@@ -194,6 +211,16 @@ function CreateAccounts({ nigeria, sandbox, staticOnly }: { nigeria: boolean; sa
       return <Notice tone="grey" title="Not switched on for your account yet">BitoCard needs to enable virtual accounts for your business. Contact support or use a payment gateway to top up.</Notice>;
     }
     if (asksBvn && bvn.isLoading) return <Skeleton className="mx-auto h-24 w-full max-w-md" />;
+    if (validation?.status === "checking") {
+      return (
+        <div className="mx-auto max-w-md space-y-3">
+          <Notice tone="amber" title="Paystack is checking your details">
+            Paystack is checking the BVN and bank account. Your account number appears here once they pass, usually within a few minutes. We will also tell you.
+          </Notice>
+          <Button variant="secondary" className="w-full" loading={list.isFetching} onClick={() => void list.refetch()}>Check again</Button>
+        </div>
+      );
+    }
     if (needsBvn && !bvn.data?.verified) {
       if (bvn.isLoading) return <Skeleton className="mx-auto h-24 w-full max-w-md" />;
       return <BvnStep check={bvn.data} owner={membership.role === "owner"} onRefresh={bvn.refetch} refreshing={bvn.isFetching} />;
@@ -201,7 +228,10 @@ function CreateAccounts({ nigeria, sandbox, staticOnly }: { nigeria: boolean; sa
     return (
       <div className="mx-auto max-w-md space-y-4">
         {needsBvn ? <Notice tone="green">Your BVN is verified.</Notice> : null}
-        {state.error ? <Notice tone="red">{errorMessage(state.error)}</Notice> : null}
+        {validation?.status === "failed" ? (
+          <Notice tone="red" title="Paystack could not validate your details">{validation.reason} Check the BVN and bank account, then try again.</Notice>
+        ) : null}
+        {failure ? <Notice tone="red">{errorMessage(failure)}</Notice> : null}
         {bvnOnForm ? (
           <Field label="Business owner's BVN" htmlFor={bvnId} hint="The bank needs it to open your account number. BitoCard does not keep it.">
             <Input
@@ -214,6 +244,28 @@ function CreateAccounts({ nigeria, sandbox, staticOnly }: { nigeria: boolean; sa
               aria-invalid={enteredBvn && !bvnValid ? true : undefined}
             />
           </Field>
+        ) : null}
+        {needsBank ? (
+          <>
+            <Field label="Bank of an account linked to the BVN" htmlFor={bankId} hint="Paystack checks the BVN with an account in the owner's name. Nothing is taken from it.">
+              <Select id={bankId} value={bankCode} disabled={banks.isLoading} onChange={event => setBankCode(event.target.value)}>
+                <option value="">{banks.isLoading ? "Loading banks…" : "Choose the bank"}</option>
+                {banks.data?.data.map(bank => <option key={bank.code} value={bank.code}>{bank.name}</option>)}
+              </Select>
+            </Field>
+            {banks.error ? <Notice tone="red">{errorMessage(banks.error)}</Notice> : null}
+            <Field label="Account number" htmlFor={accountId}>
+              <Input
+                id={accountId}
+                inputMode="numeric"
+                autoComplete="off"
+                maxLength={10}
+                value={accountNumber}
+                onChange={event => setAccountNumber(event.target.value.replace(/\D/g, ""))}
+                aria-invalid={accountNumber && !tenDigits(accountNumber) ? true : undefined}
+              />
+            </Field>
+          </>
         ) : null}
         {needsBirthDate ? (
           <Field label="Owner's date of birth" htmlFor={birthId} hint="The business owner's, as on their ID. They must be 18 or older.">
@@ -228,12 +280,13 @@ function CreateAccounts({ nigeria, sandbox, staticOnly }: { nigeria: boolean; sa
         <Button
           className="w-full"
           loading={state.isLoading}
-          disabled={(needsBirthDate && !birthDate) || (bvnOnForm && !bvnValid)}
+          disabled={(needsBirthDate && !birthDate) || (bvnOnForm && !bvnValid) || (needsBank && !bankValid)}
           onClick={() => {
             const body = {
               ...(phone.trim() ? { phone: phone.trim() } : {}),
               ...(needsBirthDate && birthDate ? { date_of_birth: birthDate } : {}),
               ...(bvnOnForm ? { bvn: enteredBvn } : {}),
+              ...(needsBank ? { bank_code: bankCode, account_number: accountNumber } : {}),
             };
             void create(Object.keys(body).length ? body : undefined);
           }}

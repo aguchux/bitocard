@@ -59,6 +59,8 @@ export type BusinessProfileInput = Partial<Pick<BusinessProfile, 'legal_name' | 
 /** Nigeria: the owner's BVN check, needed before live reserved bank accounts (`/v1/account/bvn`). The BVN is never returned. */
 export type BvnCheck = {
   object: 'bvn_check';
+  /** Whether the account form also asks for a bank account linked to the BVN (Paystack validates the owner with it). */
+  bank_account: boolean;
   /** Whether account numbers wait for this check: false where Paystack comes first (the BVN is entered on the form). */
   required: boolean;
   verified: boolean;

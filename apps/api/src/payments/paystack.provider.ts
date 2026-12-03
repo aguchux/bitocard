@@ -9,7 +9,23 @@ type PaystackTransaction = {
   domain?: string; channel?: string; customer?: { customer_code?: string }; authorization?: { channel?: string; receiver_bank_account_number?: string };
 };
 type PaystackRefund = { id: number; status: string; transaction?: number | { id?: number } };
-type PaystackCustomer = { id: number; customer_code: string; email: string };
+type PaystackCustomer = { id: number; customer_code: string; email: string; identified?: boolean };
+type PaystackBank = { name: string; code: string; active?: boolean; is_deleted?: boolean; currency?: string };
+
+/** What a reserved account request's `last_error` holds while Paystack validates the person (asynchronous). */
+export const paystackValidationPending = 'validation_pending';
+/** The start of `last_error` when Paystack refused the validation; Paystack's reason follows. */
+export const paystackValidationFailed = 'validation_failed: ';
+
+/**
+ * Paystack is validating the person's BVN and bank account (Nigerian rules: before an account number is opened for
+ * them). Not a refusal: its `customeridentification.success` notification, or a later check, opens the account.
+ */
+export class PaystackValidationPending extends ProviderError {
+  constructor() {
+    super('paystack', paystackValidationPending, false);
+  }
+}
 type PaystackDva = {
   id: number; bank: { name: string }; account_number: string; account_name: string; currency: string;
   active: boolean; assigned: boolean; customer?: { id?: number };
@@ -70,8 +86,19 @@ export class PaystackProvider implements CheckoutProvider {
     return (country === 'NG' || country === 'GH') && checkoutCurrencies[country] === currency;
   }
 
-  /** Multi-step assignment. The caller binds the Paystack customer to one wallet before we can create an account. */
-  async openDedicatedAccount(input: ReservedAccountInput, linkedCustomer: string | null, recoverOnly: boolean, bind: (code: string) => Promise<void>): Promise<ReservedAccountDetails[]> {
+  /**
+   * Multi-step assignment. The caller binds the Paystack customer to one wallet before we can create an account. In
+   * Nigeria a customer Paystack has not validated is first validated (`POST /customer/:code/identification`, the BVN and
+   * a bank account linked to it), which Paystack answers later: `PaystackValidationPending` until then. With
+   * `validationSent`, a validation already asked for is waited on, never asked again.
+   */
+  async openDedicatedAccount(
+    input: ReservedAccountInput,
+    linkedCustomer: string | null,
+    recoverOnly: boolean,
+    bind: (code: string) => Promise<void>,
+    validationSent = false,
+  ): Promise<ReservedAccountDetails[]> {
     const country = input.currency === 'NGN' ? 'NG' : 'GH';
     const phone = input.phone ? parsePhoneNumberFromString(input.phone, country) : undefined;
     if (!recoverOnly && (!phone?.isValid() || phone.country !== country || !input.firstName || !input.lastName)) {
@@ -104,6 +131,7 @@ export class PaystackProvider implements CheckoutProvider {
     }
     if (recoverOnly) throw new ProviderError(this.name, 'Paystack has not confirmed the dedicated account assignment', false);
     await bind(customer.customer_code);
+    if (input.currency === 'NGN' && customer.identified !== true) await this.validate(customer.customer_code, input, validationSent);
     const account = await this.call<PaystackDva>('/dedicated_account', {
       method: 'POST',
       body: { customer: customer.customer_code, first_name: details.first_name, last_name: details.last_name, phone: details.phone,
@@ -116,6 +144,69 @@ export class PaystackProvider implements CheckoutProvider {
     });
     if (account?.customer?.id !== undefined && account.customer.id !== customer.id) throw new ProviderError(this.name, 'Paystack returned an account for another customer', false);
     return [this.dedicatedDetails(account, input.currency)];
+  }
+
+  /** Asks Paystack to validate the person (unless already asked), then waits for its answer. */
+  private async validate(code: string, input: ReservedAccountInput, validationSent: boolean): Promise<never> {
+    if (!validationSent) {
+      if (!input.bvn || !input.bankCode || !input.bankAccountNumber || !input.firstName || !input.lastName) {
+        throw new ProviderError(this.name, 'Paystack needs the BVN and a bank account linked to it to validate the customer', true);
+      }
+      await this.call(`/customer/${encodeURIComponent(code)}/identification`, {
+        method: 'POST',
+        body: {
+          country: 'NG',
+          type: 'bank_account',
+          account_number: input.bankAccountNumber,
+          bvn: input.bvn,
+          bank_code: input.bankCode,
+          first_name: input.firstName,
+          last_name: input.lastName,
+        },
+      });
+    }
+    throw new PaystackValidationPending();
+  }
+
+  /** Whether Paystack has validated the customer (`identified` on the customer). */
+  async customerIdentified(code: string) {
+    const customer = await this.call<PaystackCustomer>(`/customer/${encodeURIComponent(code)}`);
+    if (customer?.customer_code !== code) throw new ProviderError(this.name, 'Paystack returned a different customer', false);
+    return customer.identified === true;
+  }
+
+  /**
+   * Opens the account for a customer Paystack has just validated (their names and phone are on the customer already),
+   * or returns the one already assigned.
+   */
+  async assignValidated(code: string, currency: string): Promise<ReservedAccountDetails[]> {
+    const customer = await this.call<PaystackCustomer>(`/customer/${encodeURIComponent(code)}`);
+    if (customer?.customer_code !== code || !Number.isSafeInteger(customer.id)) throw new ProviderError(this.name, 'Paystack returned a different customer', false);
+    const query = new URLSearchParams({ customer: String(customer.id), currency, active: 'true' });
+    const accounts = await this.call<PaystackDva[]>(`/dedicated_account?${query}`);
+    const existing = (Array.isArray(accounts) ? accounts : []).filter(account => account.active === true && account.assigned === true && account.currency === currency);
+    if (existing.length === 1) return [this.dedicatedDetails(existing[0], currency)];
+    if (existing.length > 1) throw new ProviderError(this.name, 'Multiple Paystack accounts need reconciliation', false);
+    const account = await this.call<PaystackDva>('/dedicated_account', {
+      method: 'POST',
+      body: { customer: code, preferred_bank: this.secretKey.startsWith('sk_test_') ? 'test-bank' : 'wema-bank' },
+    });
+    if (account?.customer?.id !== undefined && account.customer.id !== customer.id) throw new ProviderError(this.name, 'Paystack returned an account for another customer', false);
+    return [this.dedicatedDetails(account, currency)];
+  }
+
+  /** Nigerian banks (and their Paystack codes) for the bank account linked to a BVN. */
+  async banks() {
+    const banks: Array<{ code: string; name: string }> = [];
+    for (let page = 1; page <= 5; page++) {
+      const rows = await this.call<PaystackBank[]>(`/bank?country=nigeria&currency=NGN&perPage=100&page=${page}`);
+      const list = Array.isArray(rows) ? rows : [];
+      for (const bank of list) {
+        if (bank.active !== false && bank.is_deleted !== true && /^[\w-]{2,20}$/.test(String(bank.code)) && bank.name) banks.push({ code: String(bank.code), name: bank.name });
+      }
+      if (list.length < 100) break;
+    }
+    return banks.filter((bank, index) => banks.findIndex(other => other.code === bank.code) === index).sort((a, b) => a.name.localeCompare(b.name));
   }
 
   private dedicatedDetails(account: PaystackDva, currency: string): ReservedAccountDetails {

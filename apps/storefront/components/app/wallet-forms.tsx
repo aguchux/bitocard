@@ -9,7 +9,8 @@ import { CopyValue } from "@/components/store/vpn-access";
 import { PaymentMethodHeading } from "@/components/store/payment-method-heading";
 import type { FormState } from "@/lib/account-actions";
 import { startBankDeposit } from "@/lib/bank-deposits";
-import { addWallet, type ConversionState, convertWallets, openBankAccount, removeWallet, simulateDeposit, topUpWallet } from "@/lib/wallet";
+import { bankAccountNeeds, type BankAccountNeeds } from "@/lib/bank-account";
+import { addWallet, type ConversionState, convertWallets, openBankAccount, removeWallet, simulateDeposit, topUpWallet, validationBanks } from "@/lib/wallet";
 
 /** The choice beside a payment gateway's methods that pays cash into, or transfers to, Golojan's bank account. */
 const bankDepositChoice = "bank_deposit";
@@ -105,20 +106,67 @@ export function adultBirthDateMax(now = new Date()) {
 }
 
 /** What opening an account number asks for here: the BVN (Nigeria), the date of birth and a Ghanaian phone (Ghana). */
-export type BankAccountNeeds = { needsBvn: boolean; needsBirthDate?: boolean; needsPhone?: boolean };
+export type { BankAccountNeeds } from "@/lib/bank-account";
 
 /**
  * Opening the customer's own bank account number, in their name: Nigeria asks for the BVN (passed to the bank, kept
  * only as a fingerprint so one BVN opens one account), and where the wallet is funded only this way the date of birth
  * too (and in Ghana a Ghanaian phone).
  */
-export function BankAccountForm({ needsBvn, needsBirthDate = false, needsPhone = false }: BankAccountNeeds) {
+export function BankAccountForm({ needsBvn, needsBirthDate = false, needsPhone = false, needsBank = false, validation = null }: BankAccountNeeds) {
   const [state, action, pending] = useActionState<FormState, FormData>(openBankAccount, {});
+  const [banks, setBanks] = useState<Array<{ code: string; name: string }> | null>(null);
+  useEffect(() => {
+    if (needsBank) void validationBanks().then(setBanks);
+  }, [needsBank]);
+  if (validation?.status === "checking") {
+    return (
+      <p role="status" className="rounded-2xl bg-amber-50 p-4 text-sm text-amber-900">
+        <strong className="block">Paystack is checking your details</strong>
+        Paystack is checking your BVN and bank account. Your account number appears here once they pass, usually within a few minutes. We will also tell you.
+      </p>
+    );
+  }
   return (
     <form action={action} className="space-y-4" aria-label="Get a bank account number">
+      {validation?.status === "failed" ? (
+        <p role="alert" className="rounded-2xl bg-red-50 p-4 text-sm text-red-800">
+          <strong className="block">Paystack could not validate your details</strong>
+          {validation.reason} Check your BVN and bank account, then try again.
+        </p>
+      ) : null}
       <FormMessage state={state} />
       {needsBvn ? (
         <TextField label="BVN" name="bvn" inputMode="numeric" pattern="\d{11}" maxLength={11} required state={state} hint="The bank needs your BVN to open the account in your name. We pass it on and never keep it." />
+      ) : null}
+      {needsBank ? (
+        <>
+          <div className="space-y-1.5">
+            <label htmlFor="bank-account-bank" className="block text-sm font-semibold text-navy-900">
+              Bank of an account linked to your BVN
+            </label>
+            <select
+              id="bank-account-bank"
+              name="bank_code"
+              required
+              defaultValue=""
+              aria-invalid={state.field === "bank_code" || undefined}
+              aria-describedby="bank-account-bank-hint"
+              className="min-h-12 w-full rounded-xl border border-slate-200 bg-white px-3.5 text-[15px] text-navy-900 focus:border-navy-900 focus:ring-2 focus:ring-navy-900/15 aria-[invalid=true]:border-red-400"
+            >
+              <option value="" disabled>
+                {banks ? "Choose your bank" : "Loading banks…"}
+              </option>
+              {(banks ?? []).map(bank => (
+                <option key={bank.code} value={bank.code}>
+                  {bank.name}
+                </option>
+              ))}
+            </select>
+            <p id="bank-account-bank-hint" className="text-xs text-slate-500">Paystack checks your BVN with an account in your name. Nothing is taken from it.</p>
+          </div>
+          <TextField label="Account number" name="account_number" inputMode="numeric" pattern="\d{10}" maxLength={10} required state={state} hint="The 10-digit number of that account." />
+        </>
       ) : null}
       {needsBirthDate ? <TextField label="Date of birth" name="date_of_birth" type="date" max={adultBirthDateMax()} required state={state} hint="You must be 18 or older." /> : null}
       <TextField
@@ -292,7 +340,7 @@ export function StaticAccountFunding({ wallet }: { wallet: StoreWallet }) {
         <p className="text-sm text-slate-600">
           Money is added to your {walletName(wallet.currency)} only by bank transfer to an account number in your name. Get yours free, then transfer to it from any bank app.
         </p>
-        <BankAccountForm needsBvn={wallet.reserved_account_needs_bvn} needsBirthDate={wallet.reserved_account_needs_birth_date} needsPhone={wallet.reserved_account_needs_phone} />
+        <BankAccountForm {...bankAccountNeeds(wallet)} />
       </section>
     );
   }

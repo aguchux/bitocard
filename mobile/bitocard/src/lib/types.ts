@@ -45,6 +45,10 @@ export type Wallet = {
   /** Opening the account number asks for the date of birth (YYYY-MM-DD), and in Ghana a Ghanaian phone. */
   reserved_account_needs_birth_date?: boolean;
   reserved_account_needs_phone?: boolean;
+  /** Nigeria through Paystack: a bank account linked to the BVN, which Paystack validates the customer with first. */
+  reserved_account_needs_bank_account?: boolean;
+  /** Paystack's validation, while it is checked (`checking`) or after it was refused (`failed`, with its reason). */
+  reserved_account_validation?: { status: 'checking' } | { status: 'failed'; reason: string } | null;
   wallets: { currency: string; primary: boolean; balance: number; removable: boolean }[];
 };
 

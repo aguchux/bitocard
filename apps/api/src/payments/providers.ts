@@ -96,6 +96,8 @@ export function uuidFor(kind: string, reference: string) {
 export type ReservedAccountDetails = { bankName: string; accountNumber: string; accountName: string; providerAccountId?: string };
 export type ReservedAccountInput = {
   reference: string; email: string; name: string; currency: string; bvn?: string; firstName?: string; lastName?: string; phone?: string;
+  /** Nigeria, Paystack: a bank account linked to the BVN, which Paystack validates the person with before opening the account. */
+  bankCode?: string; bankAccountNumber?: string;
 };
 
 /** Dedicated bank account numbers; transfers into them top up the wallet. */

@@ -6,6 +6,7 @@ import { bankDepositOptions, myBankDeposits } from "@/lib/bank-deposits";
 import { ActivityHeading, MoneyActivityList } from "@/components/app/wallet-activity";
 import { DepositRows } from "@/components/app/bank-deposit-status";
 import { AddFunds, AddWallet, BankAccountDialog, BankAccountLink, MoveMoney, RemoveWallet } from "@/components/app/wallet-forms";
+import { bankAccountNeeds } from "@/lib/bank-account";
 import { activityHref, recentItems } from "@/lib/activity";
 import { currentCustomer, customerApi, safeNext } from "@/lib/customer";
 import { TopUpStatus } from "@/components/app/top-up-status";
@@ -136,7 +137,7 @@ export default async function WalletPage({ searchParams }: { searchParams: Promi
             </p>
           </section>
           {wallet.enabled && wallet.reserved_accounts_available && !wallet.reserved_accounts.length ? (
-            <BankAccountDialog needsBvn={wallet.reserved_account_needs_bvn} needsBirthDate={wallet.reserved_account_needs_birth_date} needsPhone={wallet.reserved_account_needs_phone} />
+            <BankAccountDialog {...bankAccountNeeds(wallet)} />
           ) : null}
           {depositList.length ? (
             <section aria-labelledby="open-deposits" className={card}>
