@@ -87,7 +87,8 @@ export class AdminResellersService {
       stores_allowed: await this.limits.storesAllowed(reseller.id),
       /** `two_step`: the member's two-step sign-in method, or null when it is off. `phone`: their confirmed primary mobile number, or null. */
       members: reseller.members.map(m => ({ user_id: m.userId, name: m.user.name, email: m.user.email, role: m.role, two_step: m.user.mfaMethod, phone: m.user.phoneVerifiedAt ? m.user.phone : null })),
-      stores: reseller.stores.map(s => ({ id: s.id, name: s.name, subdomain: s.subdomain, status: s.status })),
+      /** `vpn_username_prefix`: what its VPN usernames start with, null for `bito`. */
+      stores: reseller.stores.map(s => ({ id: s.id, name: s.name, subdomain: s.subdomain, status: s.status, vpn_username_prefix: s.vpnUsernamePrefix })),
       options: await this.settings.effectiveOptions(reseller.id),
       features: await this.settings.switchesFor(reseller.id),
       created_at: reseller.createdAt.toISOString(),

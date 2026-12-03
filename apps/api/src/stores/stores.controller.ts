@@ -109,6 +109,20 @@ class StoreHomeRestoreDto {
   version!: number;
 }
 
+class AdminVpnPrefixDto {
+  /** 2 to 10 lower-case letters and digits, starting with a letter; null goes back to `bito`. */
+  @Transform(lower)
+  @ValidateIf((_, value) => value !== null)
+  @IsString()
+  @Matches(/^[a-z][a-z0-9]{1,9}$/, { message: 'Use 2 to 10 lower-case letters and digits, starting with a letter.' })
+  prefix!: string | null;
+
+  @Transform(trim)
+  @IsString()
+  @Length(3, 500)
+  reason!: string;
+}
+
 class AdminStoreStatusDto {
   @IsIn(['suspended', 'draft'])
   status: 'suspended' | 'draft';
@@ -310,6 +324,13 @@ export class AdminStoresController {
   @Patch(':id')
   setStatus(@CurrentCaller() caller: Caller, @Param('id', ParseUUIDPipe) id: string, @Body() body: AdminStoreStatusDto) {
     return this.stores.adminSetStatus(adminId(caller), id, body.status);
+  }
+
+  /** Operations: what the store's VPN usernames start with. */
+  @AdminRoles('operations')
+  @Put(':id/vpn-username-prefix')
+  setVpnPrefix(@CurrentCaller() caller: Caller, @Param('id', ParseUUIDPipe) id: string, @Body() body: AdminVpnPrefixDto) {
+    return this.stores.adminSetVpnPrefix(adminId(caller), id, body.prefix, body.reason);
   }
 }
 

@@ -757,6 +757,8 @@ model Store {
   /// The customer account app's menu on desktop: `rail` or `bottom`; null follows BitoCard (the
   /// `customer_app_bottom_bar_desktop` switch). Phones and tablets always use the bottom bar.
   desktopNav            String?             @map("desktop_nav")
+  /// What its VPN usernames start with (`ada` gives `ada_7YUXFR`), set by BitoCard's admins; null uses `bito`.
+  vpnUsernamePrefix     String?             @map("vpn_username_prefix")
   /// The store's customers are asked for the identity check where the market requires it (true) or never (false).
   /// The reseller's choice for their store; BitoCard's for bitocard.com.
   customerVerification  Boolean             @default(true) @map("customer_verification")
@@ -1834,6 +1836,8 @@ model VpnSubscription {
   productId                String        @map("product_id") @db.Uuid
   supplierCode             String        @map("supplier_code")
   /// Null while credentials are prepared but the supplier has not confirmed account creation.
+  /// The VPN username (also the delivery's serial), unique so no two orders ever share an account.
+  username                 String?       @unique
   supplierAccountId        String?       @map("supplier_account_id")
   /// provisioning, active, expired (disabled at the end of its term), revoked (disabled after a refund), suspended
   /// (disabled by an admin), failed (never provisioned) or needs_review (the supplier disagrees and an admin must look).

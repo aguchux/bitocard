@@ -165,7 +165,8 @@ export type ResellerDetail = {
   stores_allowed?: number | null;
   /** `two_step`: the member's two-step sign-in method, or null when off; `phone`: their confirmed primary mobile number. Missing on older API versions. */
   members: Array<{ user_id: string; name: string; email: string | null; role: string; two_step?: TwoStepMethod | null; phone?: string | null }>;
-  stores: Array<{ id: string; name: string; subdomain: string; status: string }>;
+  /** `vpn_username_prefix`: what the store's VPN usernames start with; null for `bito`. */
+  stores: Array<{ id: string; name: string; subdomain: string; status: string; vpn_username_prefix?: string | null }>;
   options: Record<string, { value: string; allowed: string[] } | unknown>;
   features: Record<string, boolean>;
   created_at: string;

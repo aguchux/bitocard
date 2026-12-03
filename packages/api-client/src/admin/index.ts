@@ -123,6 +123,11 @@ export const adminApi = bitocardApi.injectEndpoints({
       query: ({ id, ...body }) => ({ url: `/v1/admin/resellers/${id}`, method: 'PATCH', body }),
       invalidatesTags: (_result, _error, { id }) => [{ type: 'Reseller', id }, { type: 'Reseller', id: 'LIST' }, 'Overview', 'Activity', 'Fee'],
     }),
+    /** Operations: what a store's VPN usernames start with (`ada` gives `ada_7YUXFR`); null goes back to `bito`. Audited. */
+    setStoreVpnPrefix: build.mutation<{ store_id: string; vpn_username_prefix: string | null; example: string }, { id: string; resellerId: string; prefix: string | null; reason: string }>({
+      query: ({ id, prefix, reason }) => ({ url: `/v1/admin/stores/${id}/vpn-username-prefix`, method: 'PUT', body: { prefix, reason } }),
+      invalidatesTags: (_result, _error, { resellerId }) => [{ type: 'Reseller', id: resellerId }, 'Activity'],
+    }),
     /** Operations (BitoCard): how many stores the reseller may run; null follows everyone's ceiling. Audited. */
     setResellerStoreLimit: build.mutation<ResellerDetail, { id: string; max_stores: number | null; reason: string }>({
       query: ({ id, ...body }) => ({ url: `/v1/admin/resellers/${id}/store-limit`, method: 'PUT', body }),
@@ -486,6 +491,7 @@ export const {
   useResellerHistoryQuery,
   useUpdateResellerMutation,
   useSetResellerStoreLimitMutation,
+  useSetStoreVpnPrefixMutation,
   useWaiveResellerIdentityMutation,
   useRemoveResellerIdentityWaiverMutation,
   useMarkResellerTestAccountMutation,

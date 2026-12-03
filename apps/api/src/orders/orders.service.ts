@@ -407,6 +407,14 @@ export class OrdersService {
     return { status: 'completed', supplierTransactionId: `sandbox_${order.supplierReference}`, deliveries: sandboxDeliveries(order.product.category, order.quantity) };
   }
 
+  /** Live VPN orders ask VPNresellers whether a new username is free before keeping it; the sandbox never calls it. */
+  private vpnUsernameCheck(mode: LedgerMode) {
+    if (mode !== 'live') return undefined;
+    const adapter = this.adapters.get('vpnresellers') as { usernameTaken?: (username: string) => Promise<boolean> } | undefined;
+    const taken = adapter?.usernameTaken?.bind(adapter);
+    return taken ? async (username: string) => !(await taken(username)) : undefined;
+  }
+
   /**
    * Calls the supplier (to place the order, or to check it) and applies what comes back. An unscheduled check (a
    * supplier notification) leaves the order's check schedule alone, so notifications never hurry it into the exception queue.
@@ -414,7 +422,7 @@ export class OrdersService {
   async attempt(id: string, action: 'place' | 'check', options: { scheduled?: boolean; callback?: string } = {}) {
     const order = await this.prisma.order.findUniqueOrThrow({ where: { id }, include: { product: true } });
     if (order.status !== 'processing') return this.load(id);
-    const vpn = order.source === 'bitocard' && order.supplierCode === 'vpnresellers' ? await this.vpnCredentials.prepare(order.id) : null;
+    const vpn = order.source === 'bitocard' && order.supplierCode === 'vpnresellers' ? await this.vpnCredentials.prepare(order.id, this.vpnUsernameCheck(order.mode)) : null;
     let result: FulfilmentResult;
     if (order.mode === 'test') {
       result = this.sandboxResult(order, vpn ?? undefined);

@@ -31,6 +31,7 @@ import { CancelCheck, cancellable } from "@/components/verification-list";
 import { ResellerWalletsCard } from "@/components/reseller-wallets";
 import { StoreLimit } from "@/components/store-limit";
 import { TestAccount } from "@/components/test-account";
+import { VpnPrefix } from "@/components/vpn-prefix";
 import {
   type ResellerStatus,
   useUnsuspendResellerMutation,
@@ -228,6 +229,7 @@ export default function ResellerPage() {
                     <div className="min-w-0">
                       <p className="truncate font-medium">{store.name}</p>
                       <p className="truncate text-xs text-muted">{`${store.subdomain}.bitocard.com`}</p>
+                      <VpnPrefix store={store} resellerId={reseller.id} operator={operator} />
                     </div>
                     <StatusBadge status={store.status} />
                   </li>

@@ -1,4 +1,5 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { defaultVpnPrefix } from '../vpn/vpn-credentials.service.js';
 import { APP_CONFIG, type AppConfig } from '../config/config.js';
 import { AuditService } from '../audit/audit.service.js';
 import { ApiError } from '../common/errors/api-error.js';
@@ -325,6 +326,25 @@ export class StoresService {
     const after = await this.prisma.store.update({ where: { id }, data: { status } });
     await this.audit.record({ actorId, action: `store.${status}`, targetType: 'store', targetId: id, before, after });
     return presentStore(after);
+  }
+
+  /**
+   * What the store's VPN usernames start with (`ada` gives `ada_7YUXFR`); null goes back to `bito`. Accounts already made
+   * keep their names. Audited.
+   */
+  async adminSetVpnPrefix(actorId: string | null, id: string, prefix: string | null, reason: string) {
+    const before = await this.prisma.store.findUnique({ where: { id }, select: { id: true, vpnUsernamePrefix: true } });
+    if (!before) throw missing();
+    const after = await this.prisma.store.update({ where: { id }, data: { vpnUsernamePrefix: prefix }, select: { id: true, vpnUsernamePrefix: true } });
+    await this.audit.record({
+      actorId,
+      action: 'store.vpn_prefix_set',
+      targetType: 'store',
+      targetId: id,
+      before: { vpn_username_prefix: before.vpnUsernamePrefix },
+      after: { vpn_username_prefix: after.vpnUsernamePrefix, reason },
+    });
+    return { object: 'store_vpn_prefix' as const, store_id: id, vpn_username_prefix: after.vpnUsernamePrefix, example: `${after.vpnUsernamePrefix ?? defaultVpnPrefix}_7YUXFR` };
   }
 
   /**

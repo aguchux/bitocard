@@ -123,6 +123,26 @@ describe('VPN orders', () => {
     assert.ok(!named([product.name, product.description, product.redeemInstructions]));
   });
 
+  test("an admin sets a store's prefix, and its next VPN usernames start with it", async () => {
+    const { browser, resellerId } = await reseller();
+    const store = await prisma.store.create({ data: { resellerId, name: 'Ada VPN', subdomain: `adavpn${Date.now()}`, status: 'published', publishedAt: new Date() } });
+    const first = await buy(browser);
+    const { storeId } = await prisma.order.findUniqueOrThrow({ where: { id: first.id } });
+    assert.equal(storeId, store.id);
+    assert.equal((await admin.put(`/v1/admin/stores/${storeId}/vpn-username-prefix`, { prefix: 'Bad Prefix!', reason: 'Their brand' })).status, 400);
+    const set = await admin.put(`/v1/admin/stores/${storeId}/vpn-username-prefix`, { prefix: 'Ada', reason: 'Their brand' });
+    assert.equal(set.status, 200, JSON.stringify(set.json));
+    assert.deepEqual([set.json.vpn_username_prefix, set.json.example], ['ada', 'ada_7YUXFR']);
+    const detail = await admin.get(`/v1/admin/resellers/${resellerId}`);
+    assert.equal(detail.json.stores.find(store => store.id === storeId).vpn_username_prefix, 'ada');
+    const second = await buy(browser);
+    assert.equal(second.status, 'completed', JSON.stringify(second));
+    assert.match(second.deliveries[0].serial, /^ada_[A-HJ-NP-Z2-9]{6}$/);
+    assert.match(first.deliveries[0].serial, /^bito_/, 'accounts already made keep their names');
+    const cleared = await admin.put(`/v1/admin/stores/${storeId}/vpn-username-prefix`, { prefix: null, reason: 'Back to ours' });
+    assert.equal(cleared.json.vpn_username_prefix, null);
+  });
+
   test('an order creates one Active account with its expiry and delivers the prepared credentials', async () => {
     const { browser } = await reseller();
     const order = await buy(browser);
@@ -135,6 +155,8 @@ describe('VPN orders', () => {
     assert.equal(account.expiry, sub.expiresAt.toISOString().slice(0, 10), 'the supplier ends access on our date, never auto-renewal');
     assert.ok(sub.expiresAt.getTime() >= Date.now() + 30 * 24 * 60 * 60 * 1000 - 60_000, 'at least 30 full days');
     assert.equal(sub.status, 'active');
+    assert.match(delivery.serial, /^bito_[A-HJ-NP-Z2-9]{6}$/, 'a short username with the bito prefix');
+    assert.equal(sub.username, delivery.serial);
     const stored = await prisma.orderDelivery.findUniqueOrThrow({ where: { id: sub.deliveryId } });
     assert.ok(!stored.codeEncrypted.includes(delivery.code), 'encrypted at rest');
     assert.ok(!named(order));
