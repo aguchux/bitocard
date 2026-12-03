@@ -171,6 +171,8 @@ BitoCard is API-first. Every capability is built as a public, versioned API befo
 
 ### API documentation (`apps/docs`)
 
+- **Agent skill for resellers** (3 December 2026, the owner's request): `skills/bitocard-api` teaches AI coding agents to integrate with the reseller API (keys and modes, minor units, idempotency, quote → order → outcome, processing is not failed, secrets only on the single order, webhook verification, errors and retries, going live). Resellers install it with `npx skills add golojan/bitocard-skills`, a public repository holding a copy of `skills/` (copy it there after changing the skill). `SKILL.md` and `references/client-examples.md` are written by hand; the other references are generated from the docs guides and `apps/api/openapi.json` by `node scripts/agent-skill.mjs`, and `apps/api/test/agent-skill.test.mjs` fails while they are stale (run it after changing a guide or an endpoint), checks the skill's metadata and links, that it never names a supplier, and runs its Node.js client against a fake server.
+
 - The API documentation is public at `https://docs.bitocard.com` (indexed by search engines) and hosted only in `apps/docs` (Next.js): guides, the full API reference, webhook events, errors, changelog and sandbox behaviour.
 - The reference is generated from the API's own OpenAPI document, never written by hand, so docs and API cannot drift. A change to a public endpoint ships with its docs in the same change.
 - Reading the docs needs no account. Calling the API from the docs ("Try it") requires the reseller to sign in; it then runs against that reseller's own **sandbox** (simulated fulfilment) or **production** account. Requests go from the browser straight to the API.
