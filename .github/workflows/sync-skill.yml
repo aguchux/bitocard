@@ -1,0 +1,67 @@
+# Copies the reseller agent skill (skills/bitocard-api) to its public repository, bitocardshq/skill, which resellers
+# install with `npx skills add bitocardshq/skill`. Runs on every push to main that changes the skill, or by hand.
+# Pushes with a deploy key that can write to bitocardshq/skill only: secret SKILL_REPO_DEPLOY_KEY (the private half;
+# the public half is a write deploy key on bitocardshq/skill).
+name: Sync agent skill
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'skills/bitocard-api/**'
+      - '.github/workflows/sync-skill.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: sync-skill
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: source
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      # Never publish a skill whose generated references lag behind the API document or the docs guides.
+      - name: Check the skill is up to date
+        working-directory: source
+        run: node scripts/agent-skill.mjs --check
+
+      - uses: actions/checkout@v4
+        with:
+          repository: bitocardshq/skill
+          ssh-key: ${{ secrets.SKILL_REPO_DEPLOY_KEY }}
+          path: target
+
+      - name: Copy the skill
+        run: |
+          rm -rf target/skills/bitocard-api
+          mkdir -p target/skills
+          cp -r source/skills/bitocard-api target/skills/bitocard-api
+
+      - name: Commit and push
+        working-directory: target
+        env:
+          SOURCE_SHA: ${{ github.sha }}
+          SOURCE_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          git add -A skills
+          if git diff --cached --quiet; then
+            echo "The skill is already in step."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          subject="$(printf '%s' "${SOURCE_MESSAGE:-Sync}" | head -n 1)"
+          git commit -m "$subject" -m "Synced from BitoCard at ${SOURCE_SHA::12}."
+          git push origin HEAD:main
