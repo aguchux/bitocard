@@ -10,7 +10,7 @@ Skills that teach AI coding agents (Claude Code, Cursor, Codex, GitHub Copilot, 
 ## Install
 
 ```bash
-npx skills add golojan/bitocard-skills
+npx skills add bitocardshq/skill
 ```
 
 Then ask your agent to build with BitoCard, for example "sell MTN airtime through BitoCard from my Express app". The
