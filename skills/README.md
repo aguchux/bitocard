@@ -20,5 +20,6 @@ needs it, and your agent should never write it into code.
 ## Maintaining
 
 `bitocard-api/references/*` (except `client-examples.md`) is generated from the API's OpenAPI document and the docs
-guides by `node scripts/agent-skill.mjs`; `apps/api/test/agent-skill.test.mjs` fails while it is out of date. Edit
+guides by `node scripts/agent-skill.mjs`: the guides, the list of endpoints, every event with an example, and
+`references/api/<area>.md` with each operation in full (parameters, request fields, response examples); `apps/api/test/agent-skill.test.mjs` fails while it is out of date. Edit
 `SKILL.md` and `client-examples.md` by hand, keeping them in step with `apps/docs/content`.

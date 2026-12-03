@@ -1,11 +1,12 @@
 // Writes the generated half of BitoCard's agent skill (skills/bitocard-api), so it can never drift from the API:
 //   references/<guide>.md   the reseller guides from apps/docs/content, their links made absolute (docs.bitocard.com)
 //   references/endpoints.md every operation an API key can call, from apps/api/openapi.json, with its scope
-//   references/events.md    every webhook event type, from the same document
+//   references/events.md    every webhook event type with when it fires and an example payload, from the same document
+//   references/api/<area>.md every operation of an area in full: parameters, request fields, responses and examples
 // SKILL.md and references/client-examples.md are written by hand. Run after changing a guide or an endpoint:
 //   node scripts/agent-skill.mjs          write the files
 //   node scripts/agent-skill.mjs --check  exit 1 if any file is out of date (the API's tests run this)
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const root = new URL('../', import.meta.url);
@@ -47,7 +48,132 @@ export function endpointsReference(openapi) {
   }
   let text = banner('apps/api/openapi.json') + '# Endpoints\n\n';
   text += `Every operation an API key can call, with the scope it needs (\`public\`: no key). All are under \`https://api.bitocard.com\`. Every \`POST\` needs an \`Idempotency-Key\`. Full request and response schemas, with examples, are in the API reference (${docs}/reference) and the OpenAPI document (\`https://api.bitocard.com/v1/openapi.json\`). Dashboard-only operations (signing in, API keys, team, notifications) are left out: keys cannot call them.\n`;
-  for (const [tag, rows] of groups) text += `\n## ${tag}\n\n| Operation | Scope | What it does |\n| --- | --- | --- |\n${rows.join('\n')}\n`;
+  for (const [tag, rows] of groups) text += `\n## ${tag}\n\nIn full: [api/${slug(tag)}.md](api/${slug(tag)}.md)\n\n| Operation | Scope | What it does |\n| --- | --- | --- |\n${rows.join('\n')}\n`;
+  return text;
+}
+
+
+/** A tag's file name: `Exchange rates` is `exchange-rates`. */
+export const slug = tag => tag.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+/** Operations an API key can call (never the dashboard's own), as [tag, [{ method, path, op }]] in the document's order. */
+function keyOperations(openapi) {
+  const groups = new Map();
+  for (const [path, item] of Object.entries(openapi.paths)) {
+    for (const method of methods) {
+      const op = item[method];
+      if (!op || op['x-bitocard-auth'] === 'session') continue;
+      const tag = op.tags?.[0] ?? 'Other';
+      if (tag === 'Authentication') continue;
+      groups.set(tag, [...(groups.get(tag) ?? []), { method, path, op }]);
+    }
+  }
+  return groups;
+}
+
+function resolver(openapi) {
+  const resolve = schema => {
+    let s = schema;
+    for (let i = 0; s?.$ref && i < 20; i++) s = openapi.components?.schemas?.[s.$ref.split('/').pop()];
+    return s ?? {};
+  };
+  /** The schema's own branches with `null` dropped, and whether null is allowed. */
+  const branches = schema => {
+    const s = resolve(schema);
+    const list = s.anyOf ?? s.oneOf;
+    if (list) {
+      const kept = list.filter(b => resolve(b).type !== 'null');
+      return { kept: kept.map(resolve), nullable: kept.length < list.length || s.nullable === true };
+    }
+    if (s.allOf) return { kept: [Object.assign({}, ...s.allOf.map(resolve))], nullable: s.nullable === true };
+    if (Array.isArray(s.type)) return { kept: [{ ...s, type: s.type.find(t => t !== 'null') }], nullable: s.type.includes('null') };
+    return { kept: [s], nullable: s.nullable === true };
+  };
+  const typeOf = schema => {
+    const { kept, nullable } = branches(schema);
+    const one = s => {
+      if (s.enum) return s.enum.map(v => JSON.stringify(v)).join(' \\| ');
+      if (s.const !== undefined) return JSON.stringify(s.const);
+      if (s.type === 'array') return `${typeOf(s.items ?? {})}[]`;
+      if (s.type === 'integer') return 'integer';
+      return s.type ?? (s.properties ? 'object' : 'any');
+    };
+    return kept.map(one).join(' or ') + (nullable ? ' or null' : '');
+  };
+  const notes = schema => {
+    const { kept } = branches(schema);
+    const s = kept[0] ?? {};
+    const parts = [];
+    for (const [key, label] of [['minimum', 'min'], ['maximum', 'max'], ['minLength', 'min length'], ['maxLength', 'max length'], ['minItems', 'min items'], ['maxItems', 'max items'], ['format', 'format'], ['pattern', 'pattern']]) {
+      if (s[key] !== undefined) parts.push(`${label} \`${s[key]}\``);
+    }
+    if (s.default !== undefined) parts.push(`default \`${JSON.stringify(s.default)}\``);
+    if (s.example !== undefined && typeof s.example !== 'object') parts.push(`e.g. \`${s.example}\``);
+    const limits = parts.length ? `${parts.join(', ').replace(/^./, c => c.toUpperCase())}.` : '';
+    return [s.description && sentence(s.description), limits].filter(Boolean).join(' ').replace(/\|/g, '\\|');
+  };
+  /** Every field of an object, nested ones dotted (`recipient.phone`, `items[].id`), as table rows. */
+  const fields = (schema, prefix = '', depth = 0, rows = []) => {
+    const { kept } = branches(schema);
+    for (const s of kept) {
+      const required = new Set(s.required ?? []);
+      for (const [name, prop] of Object.entries(s.properties ?? {})) {
+        const full = prefix + name;
+        rows.push(`| \`${full}\` | ${typeOf(prop)} | ${required.has(name) ? 'yes' : ''} | ${notes(prop)} |`);
+        if (depth >= 3) continue;
+        const inner = branches(prop).kept[0] ?? {};
+        if (inner.properties || inner.anyOf || inner.oneOf || inner.allOf) fields(prop, `${full}.`, depth + 1, rows);
+        else if (inner.type === 'array') {
+          const item = branches(inner.items ?? {}).kept[0] ?? {};
+          if (item.properties) fields(inner.items, `${full}[].`, depth + 1, rows);
+        }
+      }
+    }
+    return rows;
+  };
+  return { resolve, typeOf, notes, fields };
+}
+
+/** One line ending in a full stop. */
+const sentence = text => text.replace(/\s*\n\s*/g, ' ').trim().replace(/([^.!?])$/, '$1.');
+
+const table = rows => `| Field | Type | Required | Notes |\n| --- | --- | --- | --- |\n${rows.join('\n')}\n`;
+const json = value => `\`\`\`json\n${JSON.stringify(value, null, 2)}\n\`\`\`\n`;
+const exampleOf = content => content?.example ?? Object.values(content?.examples ?? {})[0]?.value;
+
+/** One area of the API in full: each operation's access, parameters, request body and responses. */
+export function areaReference(openapi, tag, operations) {
+  const { fields, typeOf, notes } = resolver(openapi);
+  let text = banner('apps/api/openapi.json') + `# ${tag}\n\n`;
+  const intro = openapi.tags?.find(t => t.name === tag)?.description;
+  if (intro) text += `${intro.trim()}\n\n`;
+  text += `Base address \`https://api.bitocard.com\`; send \`Authorization: Bearer $BITOCARD_API_KEY\` and, on every \`POST\`, an \`Idempotency-Key\`. Money is in minor units. Errors are \`{ "error": { type, code, message, param?, request_id } }\` (see errors.md). Back to [endpoints.md](../endpoints.md).\n`;
+  for (const { method, path, op } of operations) {
+    const auth = op['x-bitocard-auth'] === 'public' ? 'public, no key' : (op['x-bitocard-scopes'] ?? []).map(scope => `\`${scope}\``).join(', ') || 'any key';
+    text += `\n## \`${method.toUpperCase()} ${path}\`\n\n${op.summary ?? ''}\n\n**Access:** ${auth}\n`;
+    if (op.description) text += `\n${op.description.trim()}\n`;
+    const params = (op.parameters ?? []).map(p => p.$ref ? resolver(openapi).resolve(p) : p).filter(p => p.in === 'path' || p.in === 'query');
+    if (params.length) {
+      text += `\n**Parameters**\n\n| Name | In | Type | Required | Notes |\n| --- | --- | --- | --- | --- |\n`;
+      for (const p of params) text += `| \`${p.name}\` | ${p.in} | ${typeOf(p.schema ?? {})} | ${p.required ? 'yes' : ''} | ${[p.description && sentence(p.description).replace(/\|/g, '\\|'), notes(p.schema ?? {})].filter(Boolean).join(' ')} |\n`;
+    }
+    const body = op.requestBody?.content?.['application/json'] ?? Object.values(op.requestBody?.content ?? {})[0];
+    if (body?.schema) {
+      const rows = fields(body.schema);
+      text += `\n**Request body**${op.requestBody.required ? '' : ' (optional)'}\n\n` + (rows.length ? table(rows) : `${typeOf(body.schema)}\n`);
+      const example = exampleOf(body);
+      if (example !== undefined) text += `\nExample:\n\n` + json(example);
+    }
+    for (const [status, response] of Object.entries(op.responses ?? {})) {
+      if (!/^2/.test(status)) continue;
+      text += `\n**Response ${status}:** ${(response.description ?? '').trim()}\n`;
+      const content = response.content?.['application/json'];
+      const example = exampleOf(content);
+      if (example !== undefined) text += '\n' + json(example);
+    }
+    const errors = Object.keys(op.responses ?? {}).filter(status => !/^2/.test(status));
+    if (errors.length) text += `\nOther statuses: ${errors.join(', ')}.\n`;
+  }
   return text;
 }
 
@@ -60,6 +186,13 @@ export function eventsReference(openapi) {
     const when = (op?.summary || op?.description || '').split('\n')[0].replace(/\|/g, '\\|');
     text += `| \`${type}\` | ${when} |\n`;
   }
+  for (const [type, item] of Object.entries(openapi.webhooks ?? {})) {
+    const op = item.post ?? Object.values(item)[0];
+    text += `\n## \`${type}\`\n\n${op?.summary ?? ''}\n`;
+    if (op?.description) text += `\n${op.description.trim()}\n`;
+    const example = exampleOf(op?.requestBody?.content?.['application/json']);
+    if (example !== undefined) text += `\nExample delivery body:\n\n` + json(example);
+  }
   return text;
 }
 
@@ -68,13 +201,23 @@ export function generated() {
   const openapi = JSON.parse(readFileSync(new URL('apps/api/openapi.json', root), 'utf8'));
   const files = guides.map(name => [`${name}.md`, guideReference(name, readFileSync(new URL(`apps/docs/content/${name}.md`, root), 'utf8').replace(/\r\n/g, '\n'))]);
   files.push(['endpoints.md', endpointsReference(openapi)], ['events.md', eventsReference(openapi)]);
+  for (const [tag, operations] of keyOperations(openapi)) files.push([`api/${slug(tag)}.md`, areaReference(openapi, tag, operations)]);
   return files;
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const check = process.argv.includes('--check');
   const stale = [];
-  for (const [name, text] of generated()) {
+  const files = generated();
+  const apiDir = new URL('api/', out);
+  if (!check) mkdirSync(apiDir, { recursive: true });
+  const wanted = new Set(files.map(([name]) => name));
+  for (const name of existsSync(apiDir) ? readdirSync(apiDir) : []) {
+    if (wanted.has(`api/${name}`)) continue;
+    if (check) stale.push(`api/${name}`);
+    else rmSync(new URL(name, apiDir));
+  }
+  for (const [name, text] of files) {
     const target = new URL(name, out);
     const current = existsSync(target) ? readFileSync(target, 'utf8').replace(/\r\n/g, '\n') : null;
     if (current === text) continue;

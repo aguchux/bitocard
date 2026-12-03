@@ -30,3 +30,1200 @@ Every event type BitoCard can send. Each delivery's body is the event: `{ id, ob
 | `gift.failed` | A gift could not be delivered |
 | `gift.expired` | A gift was not claimed in time |
 | `gift.cancelled` | A gift was cancelled |
+
+## `order.completed`
+
+An order was delivered
+
+Fires once when the supplier confirms delivery: straight away for most orders, or after a later status check if the order was `processing` when you placed it. The wholesale cost and tax have been taken from your wallet.
+
+Does not fire for orders that fail, and never carries gift card codes, PINs or electricity tokens: call `GET /v1/orders/{id}` to fetch them.
+
+Comes after you place the order (`POST /v1/orders`). Can be followed by `order.refunded`.
+
+Example delivery body:
+
+```json
+{
+  "id": "1d2e3f4a-5b6c-4d7e-8f9a-0b1c2d3e4f5a",
+  "object": "event",
+  "type": "order.completed",
+  "api_version": "2026-10-01",
+  "mode": "live",
+  "created_at": "2026-10-06T09:15:04.870Z",
+  "data": {
+    "object": {
+      "object": "order",
+      "id": "5f0c6a8e-3b1d-4c9a-9e2f-7a1b2c3d4e5f",
+      "mode": "live",
+      "status": "completed",
+      "quote_id": "0b9d8c7e-6f5a-4b3c-8d2e-1f0a9b8c7d6e",
+      "product": {
+        "id": "c2a4e6f8-1b3d-4f5a-8c7e-9d0b1a2c3e4f",
+        "name": "MTN Nigeria airtime",
+        "category": "airtime"
+      },
+      "face_value": 100000,
+      "face_currency": "NGN",
+      "quantity": 1,
+      "currency": "NGN",
+      "wholesale": 97000,
+      "tax": 0,
+      "charged": 97000,
+      "price": 100000,
+      "reseller_profit": 3000,
+      "recipient": {
+        "phone": "+2348031234567"
+      },
+      "customer_reference": "cust-1042",
+      "source": "bitocard",
+      "integration": null,
+      "failure_reason": null,
+      "receipt_number": "BC-000123",
+      "created_at": "2026-10-06T09:15:02.114Z",
+      "updated_at": "2026-10-06T09:15:04.870Z",
+      "completed_at": "2026-10-06T09:15:04.870Z"
+    }
+  }
+}
+```
+
+## `order.failed`
+
+An order could not be fulfilled
+
+Fires once when an order fails for good: every eligible supplier refused it, or the supplier confirmed it failed. The amount held from your wallet has been returned.
+
+Does not fire while an order is still `processing` (an unclear supplier answer is checked again, not treated as failure).
+
+Comes after you place the order. Nothing follows it.
+
+Example delivery body:
+
+```json
+{
+  "id": "2e3f4a5b-6c7d-4e8f-9a0b-1c2d3e4f5a6b",
+  "object": "event",
+  "type": "order.failed",
+  "api_version": "2026-10-01",
+  "mode": "live",
+  "created_at": "2026-10-06T09:15:04.870Z",
+  "data": {
+    "object": {
+      "object": "order",
+      "id": "5f0c6a8e-3b1d-4c9a-9e2f-7a1b2c3d4e5f",
+      "mode": "live",
+      "status": "failed",
+      "quote_id": "0b9d8c7e-6f5a-4b3c-8d2e-1f0a9b8c7d6e",
+      "product": {
+        "id": "c2a4e6f8-1b3d-4f5a-8c7e-9d0b1a2c3e4f",
+        "name": "MTN Nigeria airtime",
+        "category": "airtime"
+      },
+      "face_value": 100000,
+      "face_currency": "NGN",
+      "quantity": 1,
+      "currency": "NGN",
+      "wholesale": 97000,
+      "tax": 0,
+      "charged": 97000,
+      "price": 100000,
+      "reseller_profit": 3000,
+      "recipient": {
+        "phone": "+2348031234567"
+      },
+      "customer_reference": "cust-1042",
+      "source": "bitocard",
+      "integration": null,
+      "failure_reason": "The order could not be fulfilled. The amount held has been returned to your wallet.",
+      "receipt_number": null,
+      "created_at": "2026-10-06T09:15:02.114Z",
+      "updated_at": "2026-10-06T09:15:04.870Z",
+      "completed_at": "2026-10-06T09:15:04.870Z"
+    }
+  }
+}
+```
+
+## `order.refunded`
+
+A completed order was refunded
+
+Fires when BitoCard refunds a completed order after reviewing it. The wholesale cost and tax are back in your wallet as topped-up funds.
+
+Does not fire for failed orders (their hold is simply released).
+
+Comes after `order.completed`. Nothing follows it.
+
+Example delivery body:
+
+```json
+{
+  "id": "3f4a5b6c-7d8e-4f9a-8b1c-2d3e4f5a6b7c",
+  "object": "event",
+  "type": "order.refunded",
+  "api_version": "2026-10-01",
+  "mode": "live",
+  "created_at": "2026-10-07T14:30:00.000Z",
+  "data": {
+    "object": {
+      "object": "order",
+      "id": "5f0c6a8e-3b1d-4c9a-9e2f-7a1b2c3d4e5f",
+      "mode": "live",
+      "status": "refunded",
+      "quote_id": "0b9d8c7e-6f5a-4b3c-8d2e-1f0a9b8c7d6e",
+      "product": {
+        "id": "c2a4e6f8-1b3d-4f5a-8c7e-9d0b1a2c3e4f",
+        "name": "MTN Nigeria airtime",
+        "category": "airtime"
+      },
+      "face_value": 100000,
+      "face_currency": "NGN",
+      "quantity": 1,
+      "currency": "NGN",
+      "wholesale": 97000,
+      "tax": 0,
+      "charged": 97000,
+      "price": 100000,
+      "reseller_profit": 3000,
+      "recipient": {
+        "phone": "+2348031234567"
+      },
+      "customer_reference": "cust-1042",
+      "source": "bitocard",
+      "integration": null,
+      "failure_reason": null,
+      "receipt_number": "BC-000123",
+      "created_at": "2026-10-06T09:15:02.114Z",
+      "updated_at": "2026-10-07T14:30:00.000Z",
+      "completed_at": "2026-10-06T09:15:04.870Z"
+    }
+  }
+}
+```
+
+## `top_up.succeeded`
+
+Money was added to your wallet
+
+Fires once when a payment into your wallet is confirmed: a checkout top-up (`source: checkout`) or a transfer into your reserved bank account (`source: bank_transfer`). The amount is available to spend.
+
+Does not fire for payments still pending with the payment provider.
+
+For checkout, comes after you create the top-up. Nothing follows it.
+
+Example delivery body:
+
+```json
+{
+  "id": "4a5b6c7d-8e9f-4a0b-9c2d-3e4f5a6b7c8d",
+  "object": "event",
+  "type": "top_up.succeeded",
+  "api_version": "2026-10-01",
+  "mode": "live",
+  "created_at": "2026-10-06T08:01:12.000Z",
+  "data": {
+    "object": {
+      "object": "top_up",
+      "id": "9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d",
+      "mode": "live",
+      "status": "succeeded",
+      "source": "checkout",
+      "amount": 5000000,
+      "currency": "NGN",
+      "method": "flutterwave",
+      "checkout_url": null,
+      "failure_reason": null,
+      "created_at": "2026-10-06T08:00:00.000Z",
+      "completed_at": "2026-10-06T08:01:12.000Z"
+    }
+  }
+}
+```
+
+## `top_up.failed`
+
+A checkout top-up failed
+
+Fires once when a checkout top-up fails or is abandoned, or the amount paid does not match. Nothing was added to your wallet.
+
+Does not fire for reserved bank account transfers (they only arrive once they have succeeded).
+
+Comes after you create the top-up. Nothing follows it.
+
+Example delivery body:
+
+```json
+{
+  "id": "5b6c7d8e-9f0a-4b1c-8d3e-4f5a6b7c8d9e",
+  "object": "event",
+  "type": "top_up.failed",
+  "api_version": "2026-10-01",
+  "mode": "live",
+  "created_at": "2026-10-06T08:01:12.000Z",
+  "data": {
+    "object": {
+      "object": "top_up",
+      "id": "9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d",
+      "mode": "live",
+      "status": "failed",
+      "source": "checkout",
+      "amount": 5000000,
+      "currency": "NGN",
+      "method": "flutterwave",
+      "checkout_url": null,
+      "failure_reason": "The payment failed.",
+      "created_at": "2026-10-06T08:00:00.000Z",
+      "completed_at": "2026-10-06T08:01:12.000Z"
+    }
+  }
+}
+```
+
+## `payout.paid`
+
+A withdrawal reached your bank
+
+Fires once when the bank transfer for a withdrawal of your earnings is confirmed.
+
+Does not fire while the transfer is still in progress.
+
+Comes after you request the payout. Nothing follows it.
+
+Example delivery body:
+
+```json
+{
+  "id": "6c7d8e9f-0a1b-4c2d-9e4f-5a6b7c8d9e0f",
+  "object": "event",
+  "type": "payout.paid",
+  "api_version": "2026-10-01",
+  "mode": "live",
+  "created_at": "2026-10-21T10:02:30.000Z",
+  "data": {
+    "object": {
+      "object": "payout",
+      "id": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
+      "mode": "live",
+      "status": "paid",
+      "amount": 2500000,
+      "fee": 0,
+      "sent": 2500000,
+      "currency": "NGN",
+      "bank_account_id": "7e6d5c4b-3a2f-4e1d-9c0b-8a7f6e5d4c3b",
+      "failure_reason": null,
+      "created_at": "2026-10-21T10:00:00.000Z",
+      "completed_at": "2026-10-21T10:02:30.000Z"
+    }
+  }
+}
+```
+
+## `payout.failed`
+
+A withdrawal failed
+
+Fires once when the bank refuses or fails the transfer. The amount is back in your withdrawable earnings.
+
+Does not fire while the outcome is unclear: BitoCard keeps checking with the bank.
+
+Comes after you request the payout. Nothing follows it.
+
+Example delivery body:
+
+```json
+{
+  "id": "7d8e9f0a-1b2c-4d3e-8f5a-6b7c8d9e0f1a",
+  "object": "event",
+  "type": "payout.failed",
+  "api_version": "2026-10-01",
+  "mode": "live",
+  "created_at": "2026-10-21T10:02:30.000Z",
+  "data": {
+    "object": {
+      "object": "payout",
+      "id": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
+      "mode": "live",
+      "status": "failed",
+      "amount": 2500000,
+      "fee": 0,
+      "sent": 2500000,
+      "currency": "NGN",
+      "bank_account_id": "7e6d5c4b-3a2f-4e1d-9c0b-8a7f6e5d4c3b",
+      "failure_reason": "The bank transfer was refused.",
+      "created_at": "2026-10-21T10:00:00.000Z",
+      "completed_at": "2026-10-21T10:02:30.000Z"
+    }
+  }
+}
+```
+
+## `customer_verification.approved`
+
+A customer's identity was verified
+
+Fires once when a customer check you started (`POST /v1/customers/{reference}/verification`) passes: the BVN record released with the customer’s consent matches their name, or their ID document and face check passed.
+
+Does not fire while the customer has not finished the check, or for checks still in review.
+
+Comes after you start the check. Nothing follows it.
+
+Example delivery body:
+
+```json
+{
+  "id": "8e9f0a1b-2c3d-4e5f-9a6b-7c8d9e0f1a2b",
+  "object": "event",
+  "type": "customer_verification.approved",
+  "api_version": "2026-10-01",
+  "mode": "live",
+  "created_at": "2026-10-06T09:04:10.000Z",
+  "data": {
+    "object": {
+      "object": "customer_verification",
+      "id": "8b9c0d1e-2f3a-4b4c-9d5e-6f7a8b9c0d1e",
+      "mode": "live",
+      "customer_reference": "cust-1042",
+      "status": "approved",
+      "method": "bvn",
+      "country": "NG",
+      "url": null,
+      "verified_name": "Chinedu Okafor",
+      "reason": null,
+      "created_at": "2026-10-06T09:00:00.000Z",
+      "decided_at": "2026-10-06T09:04:10.000Z"
+    }
+  }
+}
+```
+
+## `customer_verification.declined`
+
+A customer's identity check did not pass
+
+Fires once when a customer check fails: the name on the BVN record differs, the customer refused consent, or the document or face check failed. `reason` says which.
+
+Does not fire for checks that simply expire unfinished (the check shows `expired` when you get it).
+
+Comes after you start the check. You can start a new check for the same customer afterwards.
+
+Example delivery body:
+
+```json
+{
+  "id": "9f0a1b2c-3d4e-4f5a-8b7c-8d9e0f1a2b3c",
+  "object": "event",
+  "type": "customer_verification.declined",
+  "api_version": "2026-10-01",
+  "mode": "live",
+  "created_at": "2026-10-06T09:04:10.000Z",
+  "data": {
+    "object": {
+      "object": "customer_verification",
+      "id": "8b9c0d1e-2f3a-4b4c-9d5e-6f7a8b9c0d1e",
+      "mode": "live",
+      "customer_reference": "cust-1042",
+      "status": "declined",
+      "method": "bvn",
+      "country": "NG",
+      "url": null,
+      "verified_name": null,
+      "reason": "name_mismatch",
+      "created_at": "2026-10-06T09:00:00.000Z",
+      "decided_at": "2026-10-06T09:04:10.000Z"
+    }
+  }
+}
+```
+
+## `vpn_subscription.updated`
+
+VPN access changed
+
+Fires when VPN access bought by one of your orders changes `status`: it became `active` (with its order’s `order.completed`), its term ended (`expired`), it was stopped after its order was refunded (`revoked`) or by BitoCard (`suspended`), or BitoCard is checking it (`needs_review`).
+
+Does not fire for a password reset, and never carries the username or password: fetch them with `GET /v1/orders/{id}`.
+
+Comes after `order.completed`. Followed by more `vpn_subscription.updated` events; access never renews, so `expired` is the last.
+
+Example delivery body:
+
+```json
+{
+  "id": "5c03b4c5-d6e7-4f8a-9b9c-1d2e3f4a5b6c",
+  "object": "event",
+  "type": "vpn_subscription.updated",
+  "api_version": "2026-10-01",
+  "mode": "live",
+  "created_at": "2026-11-18T00:05:12.000Z",
+  "data": {
+    "object": {
+      "object": "vpn_subscription",
+      "id": "7a8b9c0d-1e2f-4a3b-9c4d-5e6f7a8b9c0d",
+      "order_id": "3d8b0f25-6c4e-4a7b-9f2d-1e0c8b6a4f32",
+      "mode": "live",
+      "status": "expired",
+      "term_days": 30,
+      "devices": 10,
+      "renews_automatically": false,
+      "starts_at": "2026-10-18T09:15:04.000Z",
+      "expires_at": "2026-11-18T00:00:00.000Z",
+      "ended_at": "2026-11-18T00:05:12.000Z",
+      "password_changed_at": null,
+      "created_at": "2026-10-18T09:15:01.870Z",
+      "updated_at": "2026-11-18T00:05:12.000Z"
+    }
+  }
+}
+```
+
+## `dispute.opened`
+
+A dispute was opened
+
+Fires once when a dispute is opened: by a customer on your hosted store (`kind: customer`, `status: open`), by you through SHQ or `POST /v1/disputes`, or by a chargeback on one of your payments (`kind: chargeback`). Your own disputes with BitoCard (`kind: reseller`) start `escalated`.
+
+Investigate `open` disputes: answer the customer, then resolve them or escalate them to BitoCard with your recommendation. The messages are not in the event: read them with `GET /v1/disputes/{id}`.
+
+Does not fire again for the same dispute: later changes are their own events.
+
+Nothing comes before it. Followed by `dispute.message_received`, `dispute.escalated` or `dispute.resolved`.
+
+Example delivery body:
+
+```json
+{
+  "id": "e5f6a7b8-c9d0-4e1f-8a2b-4c5d6e7f8a9b",
+  "object": "event",
+  "type": "dispute.opened",
+  "api_version": "2026-10-01",
+  "mode": "live",
+  "created_at": "2026-10-08T09:14:02.000Z",
+  "data": {
+    "object": {
+      "object": "dispute",
+      "id": "3e2d1c0b-9a8f-4e7d-a6c5-b4a3f2e1d0c9",
+      "reference": "D-000123",
+      "mode": "live",
+      "kind": "customer",
+      "topic": "order",
+      "status": "open",
+      "subject": "Gift card code says already used",
+      "customer_reference": null,
+      "customer_id": "6a5b4c3d-2e1f-4a0b-9c8d-7e6f5a4b3c2d",
+      "order_id": "2c7a9e14-5b3d-4f6a-8e1c-0d9b7a5f3e21",
+      "payment_id": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+      "checkout_id": "8f7e6d5c-4b3a-4291-8f7e-6d5c4b3a2918",
+      "chargeback_id": null,
+      "currency": "NGN",
+      "recommendation": null,
+      "recommended_amount": null,
+      "report": null,
+      "escalated_at": null,
+      "outcome": null,
+      "outcome_amount": null,
+      "outcome_note": null,
+      "resolved_at": null,
+      "created_at": "2026-10-08T09:14:02.000Z",
+      "updated_at": "2026-10-08T09:14:02.000Z"
+    }
+  }
+}
+```
+
+## `dispute.message_received`
+
+A dispute has a new message
+
+Fires for each message the customer or BitoCard adds to one of your disputes. Read it with `GET /v1/disputes/{id}`; the text is never in the event.
+
+Does not fire for your own messages, nor for BitoCard’s note with a decision or a return (`dispute.resolved`, `dispute.contested`, `dispute.returned` carry those).
+
+Comes after `dispute.opened`. Can come any number of times before `dispute.resolved`.
+
+Example delivery body:
+
+```json
+{
+  "id": "f6a7b8c9-d0e1-4f2a-9b3c-5d6e7f8a9b0c",
+  "object": "event",
+  "type": "dispute.message_received",
+  "api_version": "2026-10-01",
+  "mode": "live",
+  "created_at": "2026-10-08T10:20:11.000Z",
+  "data": {
+    "object": {
+      "object": "dispute",
+      "id": "3e2d1c0b-9a8f-4e7d-a6c5-b4a3f2e1d0c9",
+      "reference": "D-000123",
+      "mode": "live",
+      "kind": "customer",
+      "topic": "order",
+      "status": "open",
+      "subject": "Gift card code says already used",
+      "customer_reference": null,
+      "customer_id": "6a5b4c3d-2e1f-4a0b-9c8d-7e6f5a4b3c2d",
+      "order_id": "2c7a9e14-5b3d-4f6a-8e1c-0d9b7a5f3e21",
+      "payment_id": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+      "checkout_id": "8f7e6d5c-4b3a-4291-8f7e-6d5c4b3a2918",
+      "chargeback_id": null,
+      "currency": "NGN",
+      "recommendation": null,
+      "recommended_amount": null,
+      "report": null,
+      "escalated_at": null,
+      "outcome": null,
+      "outcome_amount": null,
+      "outcome_note": null,
+      "resolved_at": null,
+      "created_at": "2026-10-08T09:14:02.000Z",
+      "updated_at": "2026-10-08T10:20:11.000Z"
+    }
+  }
+}
+```
+
+## `dispute.escalated`
+
+A dispute was escalated to BitoCard
+
+Fires once each time you (or a team member) escalate a dispute to BitoCard with a report and a recommendation (`recommendation`, `report`). BitoCard now decides it.
+
+Does not fire for disputes that start with BitoCard (`kind: reseller`): `dispute.opened` shows them `escalated`.
+
+Comes after `dispute.opened` or `dispute.returned`. Followed by `dispute.resolved`, `dispute.contested` or `dispute.returned`.
+
+Example delivery body:
+
+```json
+{
+  "id": "07b8c9d0-e1f2-4a3b-8c4d-6e7f8a9b0c1d",
+  "object": "event",
+  "type": "dispute.escalated",
+  "api_version": "2026-10-01",
+  "mode": "live",
+  "created_at": "2026-10-08T11:02:40.000Z",
+  "data": {
+    "object": {
+      "object": "dispute",
+      "id": "3e2d1c0b-9a8f-4e7d-a6c5-b4a3f2e1d0c9",
+      "reference": "D-000123",
+      "mode": "live",
+      "kind": "customer",
+      "topic": "order",
+      "status": "escalated",
+      "subject": "Gift card code says already used",
+      "customer_reference": null,
+      "customer_id": "6a5b4c3d-2e1f-4a0b-9c8d-7e6f5a4b3c2d",
+      "order_id": "2c7a9e14-5b3d-4f6a-8e1c-0d9b7a5f3e21",
+      "payment_id": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+      "checkout_id": "8f7e6d5c-4b3a-4291-8f7e-6d5c4b3a2918",
+      "chargeback_id": null,
+      "currency": "NGN",
+      "recommendation": "refund_customer",
+      "recommended_amount": null,
+      "report": "The customer tried the code within the hour; the supplier confirms it was used elsewhere.",
+      "escalated_at": "2026-10-08T11:02:40.000Z",
+      "outcome": null,
+      "outcome_amount": null,
+      "outcome_note": null,
+      "resolved_at": null,
+      "created_at": "2026-10-08T09:14:02.000Z",
+      "updated_at": "2026-10-08T11:02:40.000Z"
+    }
+  }
+}
+```
+
+## `dispute.returned`
+
+BitoCard sent a dispute back to you
+
+Fires when BitoCard sends an escalated dispute back to you to investigate further. It is `open` again; BitoCard’s note on what is missing is its latest message.
+
+Does not fire for your own disputes with BitoCard, which it always decides itself.
+
+Comes after `dispute.escalated`. Followed by `dispute.escalated` again, or `dispute.resolved` if you settle it yourself.
+
+Example delivery body:
+
+```json
+{
+  "id": "18c9d0e1-f2a3-4b4c-9d5e-7f8a9b0c1d2e",
+  "object": "event",
+  "type": "dispute.returned",
+  "api_version": "2026-10-01",
+  "mode": "live",
+  "created_at": "2026-10-08T12:15:00.000Z",
+  "data": {
+    "object": {
+      "object": "dispute",
+      "id": "3e2d1c0b-9a8f-4e7d-a6c5-b4a3f2e1d0c9",
+      "reference": "D-000123",
+      "mode": "live",
+      "kind": "customer",
+      "topic": "order",
+      "status": "open",
+      "subject": "Gift card code says already used",
+      "customer_reference": null,
+      "customer_id": "6a5b4c3d-2e1f-4a0b-9c8d-7e6f5a4b3c2d",
+      "order_id": "2c7a9e14-5b3d-4f6a-8e1c-0d9b7a5f3e21",
+      "payment_id": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+      "checkout_id": "8f7e6d5c-4b3a-4291-8f7e-6d5c4b3a2918",
+      "chargeback_id": null,
+      "currency": "NGN",
+      "recommendation": "refund_customer",
+      "recommended_amount": null,
+      "report": "The customer tried the code within the hour; the supplier confirms it was used elsewhere.",
+      "escalated_at": null,
+      "outcome": null,
+      "outcome_amount": null,
+      "outcome_note": null,
+      "resolved_at": null,
+      "created_at": "2026-10-08T09:14:02.000Z",
+      "updated_at": "2026-10-08T12:15:00.000Z"
+    }
+  }
+}
+```
+
+## `dispute.contested`
+
+BitoCard is contesting a chargeback
+
+Fires once when BitoCard decides to contest a chargeback (`kind: chargeback`, `status: contested`). The disputed amount stays held from your wallet until the card network decides.
+
+Does not fire for accepted chargebacks (`dispute.resolved` with `outcome: chargeback_lost`).
+
+Comes after `dispute.escalated`. Followed by `dispute.resolved` with `outcome: chargeback_won` or `chargeback_lost`.
+
+Example delivery body:
+
+```json
+{
+  "id": "29d0e1f2-a3b4-4c5d-8e6f-8a9b0c1d2e3f",
+  "object": "event",
+  "type": "dispute.contested",
+  "api_version": "2026-10-01",
+  "mode": "live",
+  "created_at": "2026-10-08T13:00:00.000Z",
+  "data": {
+    "object": {
+      "object": "dispute",
+      "id": "3e2d1c0b-9a8f-4e7d-a6c5-b4a3f2e1d0c9",
+      "reference": "D-000123",
+      "mode": "live",
+      "kind": "chargeback",
+      "topic": "funding",
+      "status": "contested",
+      "subject": "Chargeback of ₦5,000.00",
+      "customer_reference": null,
+      "customer_id": null,
+      "order_id": null,
+      "payment_id": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+      "checkout_id": null,
+      "chargeback_id": "5d4c3b2a-1f0e-4d9c-8b7a-6f5e4d3c2b1a",
+      "currency": "NGN",
+      "recommendation": "contest_chargeback",
+      "recommended_amount": null,
+      "report": "This was my own card; the payment was mine.",
+      "escalated_at": "2026-10-08T11:02:40.000Z",
+      "outcome": null,
+      "outcome_amount": null,
+      "outcome_note": "Evidence submitted to the card network.",
+      "resolved_at": null,
+      "created_at": "2026-10-08T09:14:02.000Z",
+      "updated_at": "2026-10-08T13:00:00.000Z"
+    }
+  }
+}
+```
+
+## `dispute.resolved`
+
+A dispute was resolved
+
+Fires once when a dispute is closed, with `outcome`: `resolved_by_reseller` (you resolved it), `refunded_customer` (BitoCard refunded the customer: `order.refunded` also fires), `credited_reseller` (BitoCard credited your wallet, `outcome_amount`), `rejected`, or for chargebacks `chargeback_won` or `chargeback_lost` (the card network’s decision).
+
+Does not fire again: a resolved dispute takes no more messages.
+
+Comes after `dispute.opened`, `dispute.escalated` or `dispute.contested`. Nothing follows it.
+
+Example delivery body:
+
+```json
+{
+  "id": "3ae1f2a3-b4c5-4d6e-9f7a-9b0c1d2e3f4a",
+  "object": "event",
+  "type": "dispute.resolved",
+  "api_version": "2026-10-01",
+  "mode": "live",
+  "created_at": "2026-10-08T14:30:00.000Z",
+  "data": {
+    "object": {
+      "object": "dispute",
+      "id": "3e2d1c0b-9a8f-4e7d-a6c5-b4a3f2e1d0c9",
+      "reference": "D-000123",
+      "mode": "live",
+      "kind": "customer",
+      "topic": "order",
+      "status": "resolved",
+      "subject": "Gift card code says already used",
+      "customer_reference": null,
+      "customer_id": "6a5b4c3d-2e1f-4a0b-9c8d-7e6f5a4b3c2d",
+      "order_id": "2c7a9e14-5b3d-4f6a-8e1c-0d9b7a5f3e21",
+      "payment_id": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+      "checkout_id": "8f7e6d5c-4b3a-4291-8f7e-6d5c4b3a2918",
+      "chargeback_id": null,
+      "currency": "NGN",
+      "recommendation": "refund_customer",
+      "recommended_amount": null,
+      "report": "The customer tried the code within the hour; the supplier confirms it was used elsewhere.",
+      "escalated_at": "2026-10-08T11:02:40.000Z",
+      "outcome": "refunded_customer",
+      "outcome_amount": null,
+      "outcome_note": "Refunded in full: the code was used before delivery.",
+      "resolved_at": "2026-10-08T14:30:00.000Z",
+      "created_at": "2026-10-08T09:14:02.000Z",
+      "updated_at": "2026-10-08T14:30:00.000Z"
+    }
+  }
+}
+```
+
+## `support_ticket.created`
+
+A support ticket was opened
+
+Fires once when a support ticket is opened: by a customer on your hosted store (`requester: customer`, `queue: reseller`), by you for one of your own customers (`POST /v1/support/tickets`), or by you to BitoCard (`requester: reseller`, `queue: bitocard`).
+
+Answer customers’ tickets with `POST /v1/support/tickets/{id}/messages`, resolve them, or pass them to BitoCard. The messages are not in the event: read them with `GET /v1/support/tickets/{id}`.
+
+Does not fire again for the same ticket: replies and changes are their own events.
+
+Nothing comes before it. Followed by `support_ticket.message_received` and `support_ticket.updated`.
+
+Example delivery body:
+
+```json
+{
+  "id": "4bf2a3b4-c5d6-4e7f-8a8b-0c1d2e3f4a6c",
+  "object": "event",
+  "type": "support_ticket.created",
+  "api_version": "2026-10-01",
+  "mode": "live",
+  "created_at": "2026-10-19T09:12:00.000Z",
+  "data": {
+    "object": {
+      "object": "support_ticket",
+      "id": "6a5b4c3d-2e1f-4a0b-9c8d-7e6f5a4b3c2d",
+      "reference": "T-000042",
+      "mode": "live",
+      "requester": "customer",
+      "queue": "reseller",
+      "status": "open",
+      "category": "order",
+      "priority": "normal",
+      "subject": "Where is my electricity token?",
+      "source": "form",
+      "store_id": "0f1e2d3c-4b5a-4968-8778-695a4b3c2d1e",
+      "customer_id": "1a2b3c4d-5e6f-4071-8293-a4b5c6d7e8f9",
+      "customer_reference": null,
+      "order_id": null,
+      "checkout_id": null,
+      "assignee_id": null,
+      "tagged_ids": [],
+      "escalated_at": null,
+      "resolved_at": null,
+      "last_message_at": "2026-10-19T09:12:00.000Z",
+      "created_at": "2026-10-19T09:12:00.000Z",
+      "updated_at": "2026-10-19T09:12:00.000Z"
+    }
+  }
+}
+```
+
+## `support_ticket.updated`
+
+A support ticket changed
+
+Fires when a ticket’s `status` or `queue` changes: answered and now waiting for the requester (`pending`), back to `open` when the requester replies, passed to BitoCard (`queue: bitocard`, `escalated_at`), sent back to you by BitoCard (`queue: reseller`), or `resolved`.
+
+Does not fire for a message that changes neither (a staff note, or a reply on a ticket BitoCard is handling): see `support_ticket.message_received`.
+
+Comes after `support_ticket.created`. Can come any number of times; a resolved ticket reopens when its requester replies.
+
+Example delivery body:
+
+```json
+{
+  "id": "5c03b4c5-d6e7-4f8a-9b9c-1d2e3f4a5b7d",
+  "object": "event",
+  "type": "support_ticket.updated",
+  "api_version": "2026-10-01",
+  "mode": "live",
+  "created_at": "2026-10-19T09:40:00.000Z",
+  "data": {
+    "object": {
+      "object": "support_ticket",
+      "id": "6a5b4c3d-2e1f-4a0b-9c8d-7e6f5a4b3c2d",
+      "reference": "T-000042",
+      "mode": "live",
+      "requester": "customer",
+      "queue": "reseller",
+      "status": "pending",
+      "category": "order",
+      "priority": "normal",
+      "subject": "Where is my electricity token?",
+      "source": "form",
+      "store_id": "0f1e2d3c-4b5a-4968-8778-695a4b3c2d1e",
+      "customer_id": "1a2b3c4d-5e6f-4071-8293-a4b5c6d7e8f9",
+      "customer_reference": null,
+      "order_id": null,
+      "checkout_id": null,
+      "assignee_id": null,
+      "tagged_ids": [],
+      "escalated_at": null,
+      "resolved_at": null,
+      "last_message_at": "2026-10-19T09:40:00.000Z",
+      "created_at": "2026-10-19T09:12:00.000Z",
+      "updated_at": "2026-10-19T09:40:00.000Z"
+    }
+  }
+}
+```
+
+## `support_ticket.message_received`
+
+A support ticket has a new message
+
+Fires for each message the customer or BitoCard adds to one of your tickets. Read it with `GET /v1/support/tickets/{id}`; the text is never in the event.
+
+Does not fire for your own messages.
+
+Comes after `support_ticket.created`. Often comes with `support_ticket.updated` when the message reopens the ticket.
+
+Example delivery body:
+
+```json
+{
+  "id": "6d14c5d6-e7f8-4a9b-8cad-2e3f4a5b6c8e",
+  "object": "event",
+  "type": "support_ticket.message_received",
+  "api_version": "2026-10-01",
+  "mode": "live",
+  "created_at": "2026-10-19T10:05:00.000Z",
+  "data": {
+    "object": {
+      "object": "support_ticket",
+      "id": "6a5b4c3d-2e1f-4a0b-9c8d-7e6f5a4b3c2d",
+      "reference": "T-000042",
+      "mode": "live",
+      "requester": "customer",
+      "queue": "reseller",
+      "status": "open",
+      "category": "order",
+      "priority": "normal",
+      "subject": "Where is my electricity token?",
+      "source": "form",
+      "store_id": "0f1e2d3c-4b5a-4968-8778-695a4b3c2d1e",
+      "customer_id": "1a2b3c4d-5e6f-4071-8293-a4b5c6d7e8f9",
+      "customer_reference": null,
+      "order_id": null,
+      "checkout_id": null,
+      "assignee_id": null,
+      "tagged_ids": [],
+      "escalated_at": null,
+      "resolved_at": null,
+      "last_message_at": "2026-10-19T10:05:00.000Z",
+      "created_at": "2026-10-19T09:12:00.000Z",
+      "updated_at": "2026-10-19T10:05:00.000Z"
+    }
+  }
+}
+```
+
+## `gift.created`
+
+A gift was made
+
+Fires once when a gift is made: by you for one of your customers (`POST /v1/gifts`, `source: api`, its cost held from your wallet), or by a customer of your hosted store from their store wallet (`source: store`).
+
+The link is never in the event: read it with `GET /v1/gifts/{id}` (your own gifts only) and give it to your customer.
+
+Does not fire for a `preview`, which makes nothing, nor for gifts on BitoCard’s own store.
+
+Nothing comes before it. Followed by `gift.claimed`, or by one of `gift.expired`, `gift.cancelled` and `gift.failed`.
+
+Example delivery body:
+
+```json
+{
+  "id": "9a47f8a9-b0c1-4d2e-9fd0-5b6c7d8e9f1b",
+  "object": "event",
+  "type": "gift.created",
+  "api_version": "2026-10-01",
+  "mode": "live",
+  "created_at": "2026-12-01T09:00:00.000Z",
+  "data": {
+    "object": {
+      "object": "gift",
+      "id": "0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+      "number": "G-000123",
+      "mode": "live",
+      "source": "api",
+      "kind": "airtime",
+      "visibility": "public",
+      "status": "open",
+      "store_id": "5a1d7c3e-2b4f-4e6a-9c8d-7f0e1b2a3c4d",
+      "customer_reference": "cust_8842",
+      "sender_name": "Chidi O.",
+      "country": "NG",
+      "network": "mtn",
+      "product_id": "8c1f4e2a-5b3d-4a7e-9f6c-2d1e0b9a8c7f",
+      "product_name": "MTN Nigeria airtime",
+      "face_value": 200000,
+      "face_currency": "NGN",
+      "locked": 196000,
+      "currency": "NGN",
+      "giveaway": null,
+      "message": "Happy birthday!",
+      "expires_at": "2026-12-31T09:00:00.000Z",
+      "claimed_at": null,
+      "claimed_by": null,
+      "order_id": null,
+      "claim_failures": 0,
+      "failure_reason": null,
+      "created_at": "2026-12-01T09:00:00.000Z",
+      "updated_at": "2026-12-01T09:00:00.000Z"
+    }
+  }
+}
+```
+
+## `gift.claimed`
+
+A gift was claimed and delivered
+
+Fires once when the claim’s order is delivered. For your own gifts, `claimed_by` says who claimed it (the number in full, an email masked) and `order_id` is the order: its cost was taken from your wallet as for any order, and the gift’s hold went back.
+
+Does not fire while the order is still on its way (`claiming`), nor for a claim whose order failed: the gift reopens then, and ends `failed` after its third failed claim.
+
+Comes after `gift.created`. Nothing follows it.
+
+Example delivery body:
+
+```json
+{
+  "id": "ab58a9b0-c1d2-4e3f-8ae1-6c7d8e9f0a2c",
+  "object": "event",
+  "type": "gift.claimed",
+  "api_version": "2026-10-01",
+  "mode": "live",
+  "created_at": "2026-12-02T14:05:00.000Z",
+  "data": {
+    "object": {
+      "object": "gift",
+      "id": "0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+      "number": "G-000123",
+      "mode": "live",
+      "source": "api",
+      "kind": "airtime",
+      "visibility": "public",
+      "status": "claimed",
+      "store_id": "5a1d7c3e-2b4f-4e6a-9c8d-7f0e1b2a3c4d",
+      "customer_reference": "cust_8842",
+      "sender_name": "Chidi O.",
+      "country": "NG",
+      "network": "mtn",
+      "product_id": "8c1f4e2a-5b3d-4a7e-9f6c-2d1e0b9a8c7f",
+      "product_name": "MTN Nigeria airtime",
+      "face_value": 200000,
+      "face_currency": "NGN",
+      "locked": 196000,
+      "currency": "NGN",
+      "giveaway": null,
+      "message": "Happy birthday!",
+      "expires_at": "2026-12-31T09:00:00.000Z",
+      "claimed_at": "2026-12-02T14:05:00.000Z",
+      "claimed_by": {
+        "phone": "+2348031234567",
+        "email": null
+      },
+      "order_id": "3d8b0f25-6c4e-4a7b-9f2d-1e0c8b6a4f32",
+      "claim_failures": 0,
+      "failure_reason": null,
+      "created_at": "2026-12-01T09:00:00.000Z",
+      "updated_at": "2026-12-02T14:05:00.000Z"
+    }
+  }
+}
+```
+
+## `gift.failed`
+
+A gift could not be delivered
+
+Fires once when a gift ends because its claims failed three times, or (your own gifts) because your wallet no longer covered it after a failed claim. Everything held for it is back in your wallet (or the sender’s store wallet).
+
+Does not fire for each failed claim: the gift reopens after the first and second, with `claim_failures` and `failure_reason` updated.
+
+Comes after `gift.created`. Nothing follows it.
+
+Example delivery body:
+
+```json
+{
+  "id": "bc69b0c1-d2e3-4f4a-9bf2-7d8e9f0a1b3d",
+  "object": "event",
+  "type": "gift.failed",
+  "api_version": "2026-10-01",
+  "mode": "live",
+  "created_at": "2026-12-03T10:00:00.000Z",
+  "data": {
+    "object": {
+      "object": "gift",
+      "id": "0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+      "number": "G-000123",
+      "mode": "live",
+      "source": "api",
+      "kind": "airtime",
+      "visibility": "public",
+      "status": "failed",
+      "store_id": "5a1d7c3e-2b4f-4e6a-9c8d-7f0e1b2a3c4d",
+      "customer_reference": "cust_8842",
+      "sender_name": "Chidi O.",
+      "country": "NG",
+      "network": "mtn",
+      "product_id": "8c1f4e2a-5b3d-4a7e-9f6c-2d1e0b9a8c7f",
+      "product_name": "MTN Nigeria airtime",
+      "face_value": 200000,
+      "face_currency": "NGN",
+      "locked": 196000,
+      "currency": "NGN",
+      "giveaway": null,
+      "message": "Happy birthday!",
+      "expires_at": "2026-12-31T09:00:00.000Z",
+      "claimed_at": null,
+      "claimed_by": null,
+      "order_id": null,
+      "claim_failures": 3,
+      "failure_reason": "The gift could not be delivered.",
+      "created_at": "2026-12-01T09:00:00.000Z",
+      "updated_at": "2026-12-03T10:00:00.000Z"
+    }
+  }
+}
+```
+
+## `gift.expired`
+
+A gift was not claimed in time
+
+Fires once when an open gift reaches `expires_at` without being claimed (checked hourly). Everything held for it is back in your wallet (or the sender’s store wallet), and its link stops working.
+
+Does not fire for a gift being claimed at that moment (`claiming`): its order decides, and it ends `claimed` or reopens.
+
+Comes after `gift.created`. Nothing follows it.
+
+Example delivery body:
+
+```json
+{
+  "id": "cd7ac1d2-e3f4-4a5b-8c03-8e9f0a1b2c4e",
+  "object": "event",
+  "type": "gift.expired",
+  "api_version": "2026-10-01",
+  "mode": "live",
+  "created_at": "2026-12-31T09:23:00.000Z",
+  "data": {
+    "object": {
+      "object": "gift",
+      "id": "0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+      "number": "G-000123",
+      "mode": "live",
+      "source": "api",
+      "kind": "airtime",
+      "visibility": "public",
+      "status": "expired",
+      "store_id": "5a1d7c3e-2b4f-4e6a-9c8d-7f0e1b2a3c4d",
+      "customer_reference": "cust_8842",
+      "sender_name": "Chidi O.",
+      "country": "NG",
+      "network": "mtn",
+      "product_id": "8c1f4e2a-5b3d-4a7e-9f6c-2d1e0b9a8c7f",
+      "product_name": "MTN Nigeria airtime",
+      "face_value": 200000,
+      "face_currency": "NGN",
+      "locked": 196000,
+      "currency": "NGN",
+      "giveaway": null,
+      "message": "Happy birthday!",
+      "expires_at": "2026-12-31T09:00:00.000Z",
+      "claimed_at": null,
+      "claimed_by": null,
+      "order_id": null,
+      "claim_failures": 0,
+      "failure_reason": null,
+      "created_at": "2026-12-01T09:00:00.000Z",
+      "updated_at": "2026-12-31T09:23:00.000Z"
+    }
+  }
+}
+```
+
+## `gift.cancelled`
+
+A gift was cancelled
+
+Fires once when an open gift is cancelled: by you (`POST /v1/gifts/{id}/cancel`), by the store customer who sent it, or by BitoCard. Everything held for it is back where it came from, and its link stops working.
+
+Does not fire for a gift being claimed (`claiming`), which cannot be cancelled.
+
+Comes after `gift.created`. Nothing follows it.
+
+Example delivery body:
+
+```json
+{
+  "id": "de8bd2e3-f4a5-4b6c-9d14-9f0a1b2c3d5f",
+  "object": "event",
+  "type": "gift.cancelled",
+  "api_version": "2026-10-01",
+  "mode": "live",
+  "created_at": "2026-12-01T12:00:00.000Z",
+  "data": {
+    "object": {
+      "object": "gift",
+      "id": "0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+      "number": "G-000123",
+      "mode": "live",
+      "source": "api",
+      "kind": "airtime",
+      "visibility": "public",
+      "status": "cancelled",
+      "store_id": "5a1d7c3e-2b4f-4e6a-9c8d-7f0e1b2a3c4d",
+      "customer_reference": "cust_8842",
+      "sender_name": "Chidi O.",
+      "country": "NG",
+      "network": "mtn",
+      "product_id": "8c1f4e2a-5b3d-4a7e-9f6c-2d1e0b9a8c7f",
+      "product_name": "MTN Nigeria airtime",
+      "face_value": 200000,
+      "face_currency": "NGN",
+      "locked": 196000,
+      "currency": "NGN",
+      "giveaway": null,
+      "message": "Happy birthday!",
+      "expires_at": "2026-12-31T09:00:00.000Z",
+      "claimed_at": null,
+      "claimed_by": null,
+      "order_id": null,
+      "claim_failures": 0,
+      "failure_reason": null,
+      "created_at": "2026-12-01T09:00:00.000Z",
+      "updated_at": "2026-12-01T12:00:00.000Z"
+    }
+  }
+}
+```

@@ -6,12 +6,16 @@ Every operation an API key can call, with the scope it needs (`public`: no key).
 
 ## Countries
 
+In full: [api/countries.md](api/countries.md)
+
 | Operation | Scope | What it does |
 | --- | --- | --- |
 | `GET /v1/countries` | public | List countries open to resellers |
 | `GET /v1/countries/{code}` | public | Retrieve a country |
 
 ## Stores
+
+In full: [api/stores.md](api/stores.md)
 
 | Operation | Scope | What it does |
 | --- | --- | --- |
@@ -28,11 +32,15 @@ Every operation an API key can call, with the scope it needs (`public`: no key).
 
 ## Account
 
+In full: [api/account.md](api/account.md)
+
 | Operation | Scope | What it does |
 | --- | --- | --- |
 | `GET /v1/account` | any key | Retrieve the account |
 
 ## Wallet
+
+In full: [api/wallet.md](api/wallet.md)
 
 | Operation | Scope | What it does |
 | --- | --- | --- |
@@ -56,11 +64,15 @@ Every operation an API key can call, with the scope it needs (`public`: no key).
 
 ## Exchange rates
 
+In full: [api/exchange-rates.md](api/exchange-rates.md)
+
 | Operation | Scope | What it does |
 | --- | --- | --- |
 | `GET /v1/exchange-rates` | public | List exchange rates |
 
 ## Payouts
+
+In full: [api/payouts.md](api/payouts.md)
 
 | Operation | Scope | What it does |
 | --- | --- | --- |
@@ -71,6 +83,8 @@ Every operation an API key can call, with the scope it needs (`public`: no key).
 
 ## Invoices
 
+In full: [api/invoices.md](api/invoices.md)
+
 | Operation | Scope | What it does |
 | --- | --- | --- |
 | `GET /v1/invoices` | `wallet:read` | List invoices |
@@ -78,6 +92,8 @@ Every operation an API key can call, with the scope it needs (`public`: no key).
 | `GET /v1/billing/credit` | `wallet:read` | Get your credit limit |
 
 ## Catalogue
+
+In full: [api/catalogue.md](api/catalogue.md)
 
 | Operation | Scope | What it does |
 | --- | --- | --- |
@@ -93,12 +109,16 @@ Every operation an API key can call, with the scope it needs (`public`: no key).
 
 ## Quotes
 
+In full: [api/quotes.md](api/quotes.md)
+
 | Operation | Scope | What it does |
 | --- | --- | --- |
 | `POST /v1/quotes` | `quotes:write` | Create a quote |
 | `GET /v1/quotes/{id}` | `quotes:write` | Get a quote |
 
 ## Webhooks
+
+In full: [api/webhooks.md](api/webhooks.md)
 
 | Operation | Scope | What it does |
 | --- | --- | --- |
@@ -115,12 +135,16 @@ Every operation an API key can call, with the scope it needs (`public`: no key).
 
 ## Events
 
+In full: [api/events.md](api/events.md)
+
 | Operation | Scope | What it does |
 | --- | --- | --- |
 | `GET /v1/events` | `events:read` | List events |
 | `GET /v1/events/{id}` | `events:read` | Get an event |
 
 ## Customers
+
+In full: [api/customers.md](api/customers.md)
 
 | Operation | Scope | What it does |
 | --- | --- | --- |
@@ -129,6 +153,8 @@ Every operation an API key can call, with the scope it needs (`public`: no key).
 | `POST /v1/customers/{reference}/verification/simulate` | `customers:verify` | Simulate the outcome of a customer identity check (test mode) |
 
 ## Storefront
+
+In full: [api/storefront.md](api/storefront.md)
 
 | Operation | Scope | What it does |
 | --- | --- | --- |
@@ -145,6 +171,8 @@ Every operation an API key can call, with the scope it needs (`public`: no key).
 
 ## Orders
 
+In full: [api/orders.md](api/orders.md)
+
 | Operation | Scope | What it does |
 | --- | --- | --- |
 | `GET /v1/orders` | `orders:read` | List orders |
@@ -156,6 +184,8 @@ Every operation an API key can call, with the scope it needs (`public`: no key).
 
 ## Disputes
 
+In full: [api/disputes.md](api/disputes.md)
+
 | Operation | Scope | What it does |
 | --- | --- | --- |
 | `GET /v1/disputes` | `disputes:read` | List disputes |
@@ -166,6 +196,8 @@ Every operation an API key can call, with the scope it needs (`public`: no key).
 | `POST /v1/disputes/{id}/resolve` | `disputes:write` | Resolve a customer dispute |
 
 ## Support
+
+In full: [api/support.md](api/support.md)
 
 | Operation | Scope | What it does |
 | --- | --- | --- |
@@ -181,6 +213,8 @@ Every operation an API key can call, with the scope it needs (`public`: no key).
 
 ## Gifts
 
+In full: [api/gifts.md](api/gifts.md)
+
 | Operation | Scope | What it does |
 | --- | --- | --- |
 | `GET /v1/gifts` | `gifts:read` | List gifts |
@@ -189,6 +223,8 @@ Every operation an API key can call, with the scope it needs (`public`: no key).
 | `POST /v1/gifts/{id}/cancel` | `gifts:write` | Cancel a gift |
 
 ## VPN
+
+In full: [api/vpn.md](api/vpn.md)
 
 | Operation | Scope | What it does |
 | --- | --- | --- |

@@ -4,7 +4,7 @@ description: Build and debug integrations with the BitoCard reseller API (api.bi
 license: Proprietary. For BitoCard resellers and their developers.
 metadata:
   author: Golojan Ltd (BitoCard)
-  version: "1.0.0"
+  version: "1.1.0"
   homepage: https://docs.bitocard.com
 ---
 
@@ -14,8 +14,8 @@ BitoCard (a Golojan Ltd venture) lets approved resellers sell digital products f
 wallet with BitoCard; each sale is priced by a **quote**, paid from that wallet as an **order**, and fulfilled by BitoCard.
 The reseller owns their customers: customers never need BitoCard accounts. This skill is for writing the reseller's side.
 
-The guides and endpoint list in `references/` are generated from BitoCard's own API document and docs, so trust them over
-memory. When a detail is not there, read the live reference: https://docs.bitocard.com/reference and the OpenAPI document
+The guides, the endpoint list and every area's full reference in `references/` are generated from BitoCard's own API
+document and docs, so trust them over memory. When a detail is not there, read the live reference: https://docs.bitocard.com/reference and the OpenAPI document
 at `https://api.bitocard.com/v1/openapi.json`.
 
 ## Setup
@@ -128,21 +128,75 @@ A minimal client in Node.js and Python, with retries and idempotency done right,
 
 Full list and retry table: [references/errors.md](references/errors.md).
 
-## Lists, limits and other areas
+## Lists and limits
 
 - **Pagination:** lists are `{ object: "list", data, has_more }`, newest first (events oldest first); pass the last `id`
   as `starting_after`, `limit` up to 100. [references/pagination.md](references/pagination.md)
 - **Rate limits:** 600 requests a minute per key; headers `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`.
   Prefer webhooks to polling. [references/rate-limits.md](references/rate-limits.md)
-- **Pricing your customers' prices:** `GET /v1/pricing`, `PUT /v1/pricing/markups` (markups are capped by BitoCard's
-  Markup Protection Scheme), `GET /v1/catalogue/products/{id}/price-preview` to preview a markup.
-- **Gifts** (a link your customer sends, claimed by its recipient): [references/gifts.md](references/gifts.md).
-- **Support tickets and disputes** for your customers: [references/support.md](references/support.md); disputes under
-  `/v1/disputes` in [references/endpoints.md](references/endpoints.md).
-- **Customer identity checks** where a category or country needs them: `/v1/customers/{reference}/verification`.
-- **VPN orders:** username in `serial`, password in `code`, 30 days, never auto-renewed; follow with
-  `/v1/vpn-subscriptions`.
-- **Every endpoint and its scope:** [references/endpoints.md](references/endpoints.md).
+
+## Every area of the API
+
+Each area's file in `references/api/` has every operation in full: access, parameters, request fields with their limits,
+and a complete response example. Read the area's file before writing calls to it; the list of every operation and its
+scope is [references/endpoints.md](references/endpoints.md).
+
+| Area | What it is for | In full |
+| --- | --- | --- |
+| Account | `GET /v1/account`: who the key belongs to, its mode and scopes, the account's status | [account](references/api/account.md) |
+| Countries, exchange rates | Markets open to resellers and their money rules (public); BitoCard's rates | [countries](references/api/countries.md), [exchange-rates](references/api/exchange-rates.md) |
+| Catalogue and pricing | Products, gift card facets, your price and profit per product; listing products on your hosted store; your markups | [catalogue](references/api/catalogue.md) |
+| Quotes, orders | The sale (above); receipts, the customer's order page link, sandbox outcomes | [quotes](references/api/quotes.md), [orders](references/api/orders.md) |
+| Wallet | Balances, transactions, top-ups, account numbers, moving money between your two wallets, chargebacks, BitoCard's fees | [wallet](references/api/wallet.md) |
+| Payouts, invoices | Withdrawals and invoices to read; your credit limit | [payouts](references/api/payouts.md), [invoices](references/api/invoices.md) |
+| Webhooks, events | Endpoints, deliveries, resends, secret rotation; the event log | [webhooks](references/api/webhooks.md), [events](references/api/events.md) |
+| Customers | Identity checks for your own customers, by your reference | [customers](references/api/customers.md) |
+| Stores | Your hosted stores: create, design (template, variant, theme), publish, traffic | [stores](references/api/stores.md) |
+| Storefront | The public catalogue reads a store's pages use; finding a number's network | [storefront](references/api/storefront.md) |
+| Disputes | Customers' problems with orders, chargebacks, your own disputes with BitoCard | [disputes](references/api/disputes.md) |
+| Support | Tickets for your customers, or your own questions to BitoCard | [support](references/api/support.md) |
+| Gifts | A link your customer sends; its recipient claims it | [gifts](references/api/gifts.md) |
+| VPN | VPN access sold through orders, and password resets | [vpn](references/api/vpn.md) |
+
+What each area needs to get right:
+
+- **Wallets.** You have two: your country's currency (orders, earnings, withdrawals) and US dollars. `GET /v1/wallet?currency=USD`
+  shows the dollar one; `POST /v1/wallet/conversions { from, to, amount, preview? }` moves money between them (preview
+  first). An order the country wallet cannot cover is topped up from the dollar wallet automatically. Top-ups
+  (`POST /v1/wallet/top-ups { amount, currency?, method?, return_url }`) return a payment page; credit arrives as
+  `top_up.succeeded`. In Nigeria and Ghana the local wallet is funded only by transfer to your own account number
+  (`POST /v1/wallet/reserved-accounts`), and US dollar top-ups are held for a time before they are spendable.
+- **Withdrawals, payout bank accounts, API keys and team members are dashboard-only.** Keys can read payouts
+  (`GET /v1/payouts`) but never create them; people do that in SHQ (https://shq.bitocard.com).
+- **Invoices and the credit limit:** usage BitoCard bills (AI replies past the allowance, some deposit fees) is charged
+  to your wallet and, when it is short, owed up to your credit limit (`GET /v1/billing/credit`); at the limit, billed
+  usage stops until a top-up pays it.
+- **Pricing:** `GET /v1/catalogue/products/{id}/price-preview?markup_bps=` shows price and profit before saving;
+  `PUT /v1/pricing/markups` changes only the fields sent. Markups are capped by the Markup Protection Scheme
+  (`markup_above_cap`). Discount products (airtime, data, bills, pay-TV) never sell above face value; gift cards are sold
+  by a rate per unit of the card's currency.
+- **Customers' identity checks** (`customers:verify`): `POST /v1/customers/{reference}/verification { country,
+  first_name, last_name, bvn?, redirect_url, consent: true }`, then send the customer to the returned `url`; the outcome
+  is `customer_verification.approved` or `.declined`. Consent is required (face checks are biometric data). Never store
+  the BVN.
+- **Disputes:** `POST /v1/disputes { kind: customer | reseller, topic, subject, message, order_id? }`. You investigate a
+  customer's dispute first: reply with `POST /v1/disputes/{id}/messages`, resolve it yourself
+  (`…/resolve { note }`, nothing that moves money) or escalate it to BitoCard with a recommendation and report
+  (`…/escalate { recommendation, amount?, report }`). Chargebacks open a dispute for you automatically; only BitoCard
+  decides money.
+- **Support tickets:** `POST /v1/support/tickets { requester: reseller | customer, subject, category, message,
+  customer_reference? }`; `visibility: staff` messages never reach the customer; `…/escalate { note }` passes a
+  customer's ticket to BitoCard.
+- **Gifts:** `POST /v1/gifts { kind, customer_reference, sender_name, product_id | country, amount, preview? }` holds the
+  value from your wallet and returns a link to send; preview first and pass `expected_amount`
+  (`price_changed` otherwise). Each claim becomes an ordinary order on your account; unclaimed gifts return the hold at
+  expiry. Events `gift.*`.
+- **Stores:** a store needs a confirmed owner email to publish; `checkout_mode: live` needs a verified business. API
+  keys and webhook endpoints belong to one store: a key sees only its store's orders.
+- **VPN orders:** username in `serial`, password in `code`, 30 days on up to 10 devices, never renewed automatically;
+  `POST /v1/vpn-subscriptions/{id}/password-reset` sets a new password (pending until confirmed;
+  `vpn_subscription.updated`).
+- **Every event type**, when it fires and an example body: [references/events.md](references/events.md).
 
 ## Going live checklist
 

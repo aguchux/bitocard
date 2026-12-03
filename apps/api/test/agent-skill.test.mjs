@@ -1,9 +1,10 @@
 // BitoCard's agent skill for resellers (skills/bitocard-api, installed with `npx skills add`): its generated references
 // match the API document and the docs guides, its metadata follows the Agent Skills format, every reference it links
-// exists, and the client it hands to resellers keeps one Idempotency-Key across retries and never retries a refusal.
+// exists, every operation and event a key can meet is described in full, and the client it hands to resellers keeps
+// one Idempotency-Key across retries and never retries a refusal.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -42,8 +43,25 @@ describe('the bitocard-api agent skill', () => {
     for (const op of named) assert.ok(known.has(op), `${op} is in the API document`);
   });
 
+  test('every operation and event an API key can meet has its full reference, linked from SKILL.md', () => {
+    const openapi = JSON.parse(readFileSync(join(root, 'apps', 'api', 'openapi.json'), 'utf8'));
+    const text = read('SKILL.md');
+    const areas = readdirSync(join(skill, 'references', 'api'));
+    for (const area of areas) assert.ok(text.includes(`(references/api/${area})`), `SKILL.md links api/${area}`);
+    const all = areas.map(area => read(`references/api/${area}`)).join('\n');
+    for (const [path, item] of Object.entries(openapi.paths)) {
+      for (const [method, op] of Object.entries(item)) {
+        if (!['get', 'post', 'put', 'patch', 'delete'].includes(method) || op['x-bitocard-auth'] === 'session' || op.tags?.[0] === 'Authentication') continue;
+        assert.ok(all.includes(`## \`${method.toUpperCase()} ${path}\``), `${method.toUpperCase()} ${path} is described in full`);
+      }
+    }
+    const events = read('references/events.md');
+    for (const type of Object.keys(openapi.webhooks ?? {})) assert.ok(events.includes(`## \`${type}\``), `${type} is described in full`);
+  });
+
   test('it never names a supplier', () => {
-    const all = ['SKILL.md', 'references/client-examples.md', 'references/endpoints.md', 'references/events.md'].map(read).join('\n');
+    const references = readdirSync(join(skill, 'references'), { recursive: true }).filter(name => String(name).endsWith('.md')).map(name => `references/${String(name).replace(/\\/g, '/')}`);
+    const all = ['SKILL.md', ...references].map(read).join('\n');
     for (const supplier of ['Reloadly', 'Zendit', 'VTpass', 'Prestmit', 'pawaPay', 'Remita', "Africa's Talking", 'VPNresellers', 'Nexway']) {
       assert.ok(!all.includes(supplier), `${supplier} is never named`);
     }
