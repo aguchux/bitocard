@@ -1,0 +1,48 @@
+# EAS Build archives this whole repository (its root is the git root) and reads only this file, never an app's own
+# .easignore. Only the two mobile apps belong in a build: they need nothing outside their own folders (mobile/bitocard,
+# mobile/udozo: outside the npm workspaces). The root package.json and lockfile stay, as every successful build so far
+# had them. EAS's matcher does not take a folder back after `/*`, so each top-level folder is named here: a new one
+# must be added. Never upload the websites, the APIs, deploy/ or terraform/ (secrets live there).
+/.claude/
+/.github/
+/.turbo/
+/.vercel/
+/apps/
+/assets/
+/deploy/
+/docker/
+/docs/
+/node_modules/
+/packages/
+/scripts/
+/terraform/
+/afrippa/
+/.env*
+/.dockerignore
+/.gitattributes
+/*.md
+/*.cdr
+/app.json
+/turbo.json
+/docker-compose*.yml
+
+# What EAS Build never needs in either app: it installs the packages itself.
+/mobile/*/node_modules/
+/mobile/*/.expo/
+/mobile/*/dist/
+/mobile/*/web-build/
+/mobile/*/test/
+/mobile/*/store-listing/
+/mobile/*/android/
+/mobile/*/ios/
+*.log
+.env*.local
+
+# Keys that never go in a build: the Play service account (eas submit only) and Firebase Admin keys (the API's).
+google-service-account.json
+*firebase-adminsdk*.json
+*.jks
+*.p8
+*.p12
+*.pem
+*.key
