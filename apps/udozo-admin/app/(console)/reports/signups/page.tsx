@@ -176,6 +176,7 @@ function Overview({ data, onPick }: { data: SignupSummary; onPick: (filter: { st
       <Card>
         <CardHeader title="What refuses people" description="Each step Udozo refused, and why, by how many people it stopped at least once. Choose one to see their journeys." />
         <DataTable
+          searchable={false}
           caption="Refused steps"
           rows={data.blockers}
           rowKey={row => `${row.step}:${row.code}`}
@@ -255,6 +256,7 @@ function Journeys(props: { surface: SignupSurface; country: string; show: Show; 
         <Input id="journey-search" type="search" placeholder="Search by email" value={props.q} onChange={event => { props.setQ(event.target.value); setOffset(0); }} />
       </div>
       <DataTable<SignupJourney>
+        searchable={false}
         caption="Sign-up journeys"
         rows={query.isLoading ? undefined : query.data?.data}
         loading={query.isLoading}

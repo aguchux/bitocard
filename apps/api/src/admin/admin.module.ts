@@ -5,6 +5,7 @@ import { IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Max, Min } from 'cla
 import { AdminRoles, RealmOnly } from '../auth/caller.js';
 import type { LedgerMode, Platform } from '../generated/prisma/client.js';
 import { PrismaService } from '../database/prisma.service.js';
+import { asUuid, like, searchWords, userIdsMatching } from '../database/search.js';
 import { FxModule } from '../fx/fx.module.js';
 import { AdminOverviewService } from './overview.service.js';
 
@@ -32,13 +33,28 @@ class ActivityQueryDto {
   @IsOptional() @IsUUID() actor_id?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) limit?: number;
   @IsOptional() @IsUUID() starting_after?: string;
+  /** Words to find: the change, what it changed (its type or id) or who made it (name or email). */
+  @IsOptional() @IsString() @Length(0, 100) q?: string;
 }
 
 /** The audit trail, newest first. */
 async function auditTrail(prisma: PrismaService, platform: Platform, query: ActivityQueryDto) {
     const limit = query.limit ?? 50;
+    const q = searchWords(query.q);
+    const search = q
+      ? {
+          OR: [
+            // "support ticket opened" finds `support_ticket.opened`: every word in the change's name.
+            { AND: q.split(/\s+/).map(word => ({ action: like(word) })) },
+            { targetType: like(q) },
+            { targetId: like(q) },
+            ...(asUuid(q) ? [{ actorId: asUuid(q) }] : []),
+            { actorId: { in: await userIdsMatching(prisma, q, 'admin') } },
+          ],
+        }
+      : {};
     const entries = await prisma.auditLog.findMany({
-      where: { platform, targetType: query.target_type, actorId: query.actor_id },
+      where: { platform, targetType: query.target_type, actorId: query.actor_id, ...search },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,
       ...(query.starting_after ? { cursor: { id: query.starting_after }, skip: 1 } : {}),

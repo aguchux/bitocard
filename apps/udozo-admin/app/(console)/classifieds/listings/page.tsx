@@ -75,6 +75,7 @@ function Listings() {
       </div>
       <Card className="mt-4">
         <DataTable
+          searchable={false}
           columns={columns}
           rows={listings.data?.data}
           rowKey={item => item.id}

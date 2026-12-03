@@ -7,19 +7,64 @@ import type { List } from './types';
 export type { Ticket, TicketCategory, TicketMessage, TicketPriority, TicketQueue, TicketRequester, TicketStatus, TicketSummary } from '../reseller/support';
 export { ticketCategories, ticketPriorities } from '../reseller/support';
 
-/** As admins see it: with the reseller it belongs to. */
-export type AdminTicketSummary = TicketSummary & { reseller_id: string };
+/** BitoCard's teams a ticket can be handed to (admin roles). */
+export const ticketTeams = ['support', 'operations', 'finance'] as const;
+export type TicketTeam = (typeof ticketTeams)[number];
+export const ticketTeamLabels: Record<TicketTeam, string> = { support: 'Support', operations: 'Operations', finance: 'Finance' };
+
+/** As admins see it: with the reseller it belongs to, the teams it is handed to and the admin who opened it for the requester. */
+export type AdminTicketSummary = TicketSummary & { reseller_id: string; teams: TicketTeam[]; opened_by_id: string | null };
 export type TicketIssue = { number: number; url: string | null; state: string | null };
-export type AdminTicket = Ticket & { reseller_id: string; github_issue: TicketIssue | null };
+export type AdminTicket = Ticket & { reseller_id: string; teams: TicketTeam[]; opened_by_id: string | null; github_issue: TicketIssue | null };
+
+/** Someone to open a ticket for, found as an admin types. */
+export type TicketRequesterMatch =
+  | {
+      object: 'customer';
+      kind: 'customer';
+      id: string;
+      name: string;
+      email: string;
+      phone: string | null;
+      country: string | null;
+      status: string;
+      store: { id: string; name: string; reseller_name: string | null };
+    }
+  | { object: 'reseller'; kind: 'reseller'; id: string; name: string; country: string | null; status: string; owner: { name: string | null; email: string } | null };
+
+export type AdminOpenTicketInput = {
+  requester: TicketRequester;
+  customer_id?: string;
+  reseller_id?: string;
+  subject: string;
+  category: TicketCategory;
+  priority?: TicketPriority;
+  message: string;
+  message_html?: string;
+  assignee_id?: string | null;
+  teams?: TicketTeam[];
+};
 
 const tags = (id: string) => [{ type: 'SupportTicket' as const, id }, { type: 'SupportTicket' as const, id: 'LIST' }, 'Activity' as const];
 
 /** BitoCard's support queue: resellers' tickets, tickets stores passed on, and bitocard.com's customers. */
 export const adminSupportApi = bitocardApi.injectEndpoints({
   endpoints: build => ({
-    adminTickets: build.query<List<AdminTicketSummary>, { status?: TicketStatus; queue?: TicketQueue; requester?: TicketRequester; reseller_id?: string }>({
+    adminTickets: build.query<List<AdminTicketSummary>, { status?: TicketStatus; queue?: TicketQueue; requester?: TicketRequester; reseller_id?: string; q?: string; team?: TicketTeam; assigned?: 'me' }>({
       query: params => ({ url: '/v1/admin/support/tickets', params: { limit: 100, ...params } }),
       providesTags: [{ type: 'SupportTicket', id: 'LIST' }],
+    }),
+    ticketRequesters: build.query<List<TicketRequesterMatch>, { kind: TicketRequester; q: string }>({
+      query: params => ({ url: '/v1/admin/support/tickets/requesters', params }),
+      keepUnusedDataFor: 30,
+    }),
+    ticketAssignees: build.query<List<{ object: 'admin'; id: string; name: string | null; email: string; roles: string[] }>, void>({
+      query: () => '/v1/admin/support/tickets/assignees',
+      keepUnusedDataFor: 300,
+    }),
+    openAdminTicket: build.mutation<AdminTicket, AdminOpenTicketInput>({
+      query: body => ({ url: '/v1/admin/support/tickets', method: 'POST', body }),
+      invalidatesTags: result => (result ? tags(result.id) : [{ type: 'SupportTicket' as const, id: 'LIST' }]),
     }),
     adminTicket: build.query<AdminTicket, string>({ query: id => `/v1/admin/support/tickets/${id}`, providesTags: (_result, _error, id) => [{ type: 'SupportTicket', id }] }),
     replyAdminTicket: build.mutation<AdminTicket, { id: string; body: string; body_html?: string; visibility: 'all' | 'staff' }>({
@@ -47,7 +92,7 @@ export const adminSupportApi = bitocardApi.injectEndpoints({
       query: ({ id, draft }) => ({ url: `/v1/admin/support/tickets/${id}/drafts/${draft}/discard`, method: 'POST' }),
       invalidatesTags: (_result, _error, { id }) => tags(id),
     }),
-    updateAdminTicket: build.mutation<AdminTicket, { id: string; priority?: TicketPriority; assignee_id?: string | null }>({
+    updateAdminTicket: build.mutation<AdminTicket, { id: string; priority?: TicketPriority; assignee_id?: string | null; teams?: TicketTeam[] }>({
       query: ({ id, ...body }) => ({ url: `/v1/admin/support/tickets/${id}`, method: 'PATCH', body }),
       invalidatesTags: (_result, _error, { id }) => tags(id),
     }),
@@ -57,6 +102,9 @@ export const adminSupportApi = bitocardApi.injectEndpoints({
 export const {
   useAdminTicketsQuery,
   useAdminTicketQuery,
+  useTicketRequestersQuery,
+  useTicketAssigneesQuery,
+  useOpenAdminTicketMutation,
   useReplyAdminTicketMutation,
   useReturnTicketMutation,
   useResolveAdminTicketMutation,
@@ -77,7 +125,7 @@ const chatTags = (id: string) => [{ type: 'SupportChat' as const, id }, { type: 
 /** BitoCard's chats: resellers' teams and bitocard.com's customers. */
 export const adminChatsApi = bitocardApi.injectEndpoints({
   endpoints: build => ({
-    adminChats: build.query<List<AdminChatSummary>, { status?: ChatStatus } | void>({
+    adminChats: build.query<List<AdminChatSummary>, { status?: ChatStatus; q?: string } | void>({
       query: params => ({ url: '/v1/admin/support/chats', params: { limit: 100, ...(params ?? {}) } }),
       providesTags: [{ type: 'SupportChat', id: 'LIST' }],
     }),

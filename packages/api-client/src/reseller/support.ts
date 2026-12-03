@@ -39,7 +39,7 @@ export type TicketSummary = {
   category: TicketCategory;
   priority: TicketPriority;
   subject: string;
-  source: 'form' | 'api' | 'chat' | 'bot';
+  source: 'form' | 'api' | 'chat' | 'bot' | 'staff';
   store_id: string | null;
   customer_id: string | null;
   customer_reference: string | null;
@@ -74,7 +74,7 @@ const tags = (id: string) => [{ type: 'SupportTicket' as const, id }, { type: 'S
  */
 export const resellerSupportApi = bitocardApi.injectEndpoints({
   endpoints: build => ({
-    tickets: build.query<List<TicketSummary>, { status?: TicketStatus; queue?: TicketQueue; requester?: TicketRequester } | void>({
+    tickets: build.query<List<TicketSummary>, { status?: TicketStatus; queue?: TicketQueue; requester?: TicketRequester; q?: string } | void>({
       query: filter => ({ url: '/v1/support/tickets', params: params({ limit: 100, ...(filter ?? {}) }) }),
       providesTags: [{ type: 'SupportTicket', id: 'LIST' }],
     }),
@@ -179,7 +179,7 @@ const chatTags = (id: string) => [{ type: 'SupportChat' as const, id }, { type: 
  */
 export const resellerChatsApi = bitocardApi.injectEndpoints({
   endpoints: build => ({
-    chats: build.query<List<ChatSummary>, { status?: ChatStatus } | void>({
+    chats: build.query<List<ChatSummary>, { status?: ChatStatus; q?: string } | void>({
       query: filter => ({ url: '/v1/support/chats', params: params({ limit: 100, ...(filter ?? {}) }) }),
       providesTags: [{ type: 'SupportChat', id: 'LIST' }],
     }),

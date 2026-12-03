@@ -100,6 +100,7 @@ export default function ClassifiedSellersPage() {
       </div>
       <Card className="mt-4">
         <DataTable
+          searchable={false}
           columns={columns}
           rows={sellers.data?.data}
           rowKey={item => item.id}

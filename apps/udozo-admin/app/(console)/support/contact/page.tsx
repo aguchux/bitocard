@@ -44,6 +44,7 @@ export default function ContactMessagesPage() {
           <Input id="contact-search" type="search" placeholder="Search by name, email, words or C-000123" value={q} onChange={event => setQ(event.target.value)} />
         </div>
         <DataTable<ContactMessage>
+          searchable={false}
           caption="Contact us messages"
           rows={query.isLoading ? undefined : query.data?.data}
           loading={query.isLoading}

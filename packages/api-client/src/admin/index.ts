@@ -103,14 +103,14 @@ export const adminApi = bitocardApi.injectEndpoints({
 
     // -- Overview and activity --------------------------------------------------------------------------------------
     overview: build.query<Overview, { days: number; mode: Mode }>({ query: args => ({ url: '/v1/admin/overview', params: args }), providesTags: ['Overview'] }),
-    activity: build.infiniteQuery<List<AuditEntry>, { target_type?: string }, string>({
+    activity: build.infiniteQuery<List<AuditEntry>, { target_type?: string; q?: string }, string>({
       infiniteQueryOptions: cursorPages,
       query: ({ queryArg, pageParam }) => ({ url: '/v1/admin/activity', params: params({ ...queryArg, limit: 50, starting_after: pageParam }) }),
       providesTags: ['Activity'],
     }),
 
     // -- Resellers and identity checks ------------------------------------------------------------------------------
-    resellers: build.query<List<ResellerSummary>, { status?: ResellerStatus; country?: string }>({
+    resellers: build.query<List<ResellerSummary>, { status?: ResellerStatus; country?: string; q?: string }>({
       query: args => ({ url: '/v1/admin/resellers', params: params(args) }),
       providesTags: result => [...(result?.data.map(reseller => ({ type: 'Reseller' as const, id: reseller.id })) ?? []), { type: 'Reseller', id: 'LIST' }],
     }),

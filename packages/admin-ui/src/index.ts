@@ -1,5 +1,5 @@
 export * from './format';
-export { DataTable, Dialog, LoadMore, StatCard, Tabs, type Column } from './ui/data';
+export { DataTable, Dialog, LoadMore, rowMatches, rowSearchText, SearchBox, StatCard, Tabs, useDebounced, type Column } from './ui/data';
 export { LineChart, type ChartSeries } from './ui/line-chart';
 export { PanelNav, SettingsPanel } from './ui/settings-panel';
 export { Button, Card, CardHeader, Field, FilterSelect, Input, KeyValue, MoneyInput, PageHeader, PasswordInput, PasswordToggleButton, Select, Skeleton, Textarea, Toggle, type ButtonProps } from './ui/primitives';

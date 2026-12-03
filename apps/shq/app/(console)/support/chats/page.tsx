@@ -1,5 +1,6 @@
 "use client";
 
+import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Card, chatStatusLabels, DataTable, errorMessage, formatRelative, Notice, PageHeader, StatusBadge } from "@bitocard/admin-ui";
@@ -17,7 +18,10 @@ export default function ChatsPage() {
   const prefetchDetail = usePrefetchQuery("chat");
   const { membership, mode } = useReseller();
   const allowed = can(membership, "admin", "support");
-  const query = useChatsQuery(undefined, { skip: !allowed, pollingInterval: 10_000, skipPollingIfUnfocused: true });
+  const [search, setSearch] = useState("");
+  const onSearch = useCallback((words: string) => setSearch(words), []);
+  // A search looks through ended chats too.
+  const query = useChatsQuery(search ? { q: search } : undefined, { skip: !allowed, pollingInterval: 10_000, skipPollingIfUnfocused: true });
   const rows = query.data?.data;
   const waiting = rows?.filter(row => row.status === "waiting").length ?? 0;
 
@@ -38,6 +42,9 @@ export default function ChatsPage() {
               loading={query.isLoading}
               error={query.error ? errorMessage(query.error) : null}
               onRetry={query.refetch}
+              onSearch={onSearch}
+              searching={query.isFetching}
+              searchPlaceholder="Customer’s name or email"
               rowKey={row => row.id}
               onRowClick={row => router.push(`/support/chats/${row.id}`)}
           onRowIntent={row => { router.prefetch(`/support/chats/${row.id}`); prefetchDetail(row.id); }}

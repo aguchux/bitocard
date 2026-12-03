@@ -230,6 +230,7 @@ export default function CataloguePage() {
       {bulkState.error ? <Notice tone="red">{errorMessage(bulkState.error)}</Notice> : null}
       <Card>
         <DataTable
+          searchable={false}
           caption="Products"
           rows={rows}
           loading={query.isLoading}

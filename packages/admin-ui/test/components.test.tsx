@@ -47,6 +47,55 @@ describe('status and trends', () => {
   });
 });
 
+describe('DataTable search', () => {
+  type Person = { id: string; name: string; email: string; status: string; store?: { name: string } };
+  const people: Person[] = [
+    { id: 'a1', name: 'Ada Obi', email: 'ada@example.com', status: 'active', store: { name: 'Ada Digital' } },
+    { id: 'b2', name: 'Bola Ade', email: 'bola@shop.ng', status: 'pending_review' },
+    { id: 'c3', name: 'Chidi', email: 'chidi@example.com', status: 'active' },
+    { id: 'd4', name: 'Dayo', email: 'dayo@example.com', status: 'suspended' },
+    { id: 'e5', name: 'Efe', email: 'efe@example.com', status: 'active' },
+  ];
+  const columns = [{ key: 'name', header: 'Name', cell: (row: Person) => row.name }];
+
+  test('finds loaded rows by every word they hold (nested too), any order and case; Escape and Clear show them all again', () => {
+    render(<DataTable columns={columns} rows={people} rowKey={row => row.id} caption="People" />);
+    const box = screen.getByRole('searchbox', { name: 'Search people' });
+    const table = () => screen.getByRole('table');
+    fireEvent.change(box, { target: { value: 'DIGITAL ada' } });
+    expect(within(table()).getAllByRole('row')).toHaveLength(2);
+    expect(within(table()).getByText('Ada Obi')).toBeTruthy();
+    expect(screen.getByText('1 of 5 shown')).toBeTruthy();
+    fireEvent.change(box, { target: { value: 'pending review' } });
+    expect(within(table()).getByText('Bola Ade')).toBeTruthy();
+    fireEvent.change(box, { target: { value: 'nobody' } });
+    expect(screen.getByText('Nothing matches “nobody”.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear the search' }));
+    expect(within(table()).getAllByRole('row')).toHaveLength(6);
+    fireEvent.change(box, { target: { value: 'efe' } });
+    fireEvent.keyDown(box, { key: 'Escape' });
+    expect((box as HTMLInputElement).value).toBe('');
+  });
+
+  test('short tables have no box, a page with its own search turns it off, and searching the server is reported once the person pauses', async () => {
+    const { unmount } = render(<DataTable columns={columns} rows={people.slice(0, 2)} rowKey={row => row.id} caption="Few" />);
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    unmount();
+    const second = render(<DataTable columns={columns} rows={people} rowKey={row => row.id} caption="Own" searchable={false} />);
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    second.unmount();
+
+    const onSearch = vi.fn();
+    render(<DataTable columns={columns} rows={[]} rowKey={row => row.id} caption="Tickets" onSearch={onSearch} empty="No tickets." />);
+    const box = screen.getByRole('searchbox', { name: 'Search tickets' });
+    fireEvent.change(box, { target: { value: 'T-0001' } });
+    fireEvent.change(box, { target: { value: 'T-00012' } });
+    await waitFor(() => expect(onSearch).toHaveBeenCalledWith('T-00012'));
+    expect(onSearch).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText('Nothing matches “T-00012”.')).toBeTruthy();
+  });
+});
+
 describe('DataTable', () => {
   const columns = [
     { key: 'name', header: 'Name', cell: (row: { id: string; name: string }) => row.name },

@@ -118,7 +118,7 @@ export default function BrandModelsPage() {
               </Select>
             </label>
           </div>
-          <DataTable columns={columns} rows={models.data?.data} rowKey={item => item.id} loading={models.isLoading} error={models.error ? errorMessage(models.error) : null} onRetry={models.refetch} empty="No models match." />
+          <DataTable searchable={false} columns={columns} rows={models.data?.data} rowKey={item => item.id} loading={models.isLoading} error={models.error ? errorMessage(models.error) : null} onRetry={models.refetch} empty="No models match." />
           {total > perPage ? (
             <div className="flex items-center justify-between gap-3 border-t border-line px-5 py-3 text-sm text-muted sm:px-6">
               <span>

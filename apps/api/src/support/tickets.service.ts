@@ -6,6 +6,7 @@ import { StoreSellers } from '../checkout/store-sellers.js';
 import { ApiError } from '../common/errors/api-error.js';
 import type { CustomerWithStore } from '../customers/customers.service.js';
 import { PrismaService } from '../database/prisma.service.js';
+import { asUuid, customerIdsMatching, like, referenceNumber, resellerIdsMatching, searchWords, userIdsMatching } from '../database/search.js';
 import type { LedgerMode, Prisma, SupportBot, SupportTicket, SupportTicketMessage } from '../generated/prisma/client.js';
 import type { Tx } from '../ledger/ledger.service.js';
 import { InboxService } from '../notifications/inbox.service.js';
@@ -18,7 +19,10 @@ export const ticketStatuses = ['open', 'pending', 'resolved'] as const;
 export const ticketQueues = ['reseller', 'bitocard'] as const;
 export const ticketPriorities = ['low', 'normal', 'high', 'urgent'] as const;
 export const ticketVisibilities = ['all', 'staff'] as const;
-export const ticketSources = ['form', 'api', 'chat', 'bot'] as const;
+export const ticketSources = ['form', 'api', 'chat', 'bot', 'staff'] as const;
+/** BitoCard's teams a ticket can be handed to (admin roles). */
+export const ticketTeams = ['support', 'operations', 'finance'] as const;
+export type TicketTeam = (typeof ticketTeams)[number];
 
 export type TicketCategory = (typeof ticketCategories)[number];
 export type TicketStatus = (typeof ticketStatuses)[number];
@@ -112,7 +116,7 @@ export function presentTicket(ticket: TicketWithMessages, audience: Audience) {
     created_at: ticket.createdAt.toISOString(),
     updated_at: ticket.updatedAt.toISOString(),
     ...(audience === 'admin'
-      ? { reseller_id: ticket.resellerId, github_issue: ticket.githubIssueNumber ? { number: ticket.githubIssueNumber, url: ticket.githubIssueUrl, state: ticket.githubIssueState } : null }
+      ? { teams: ticket.teams as TicketTeam[], opened_by_id: ticket.openedById, reseller_id: ticket.resellerId, github_issue: ticket.githubIssueNumber ? { number: ticket.githubIssueNumber, url: ticket.githubIssueUrl, state: ticket.githubIssueState } : null }
       : {}),
     messages,
   };
@@ -274,8 +278,28 @@ export class TicketsService {
     return presentTicket(ticket, 'reseller');
   }
 
-  async listForReseller(resellerId: string, mode: LedgerMode, filter: Page & { status?: TicketStatus; queue?: TicketQueue; requester?: 'customer' | 'reseller' }, storeId?: string) {
-    return this.page({ resellerId, mode, status: filter.status, queue: filter.queue, requester: filter.requester, ...inStoreOrAccount(storeId) }, filter, 'reseller');
+  async listForReseller(resellerId: string, mode: LedgerMode, filter: Page & { status?: TicketStatus; queue?: TicketQueue; requester?: 'customer' | 'reseller'; q?: string }, storeId?: string) {
+    const q = searchWords(filter.q);
+    return this.page({ AND: [{ resellerId, mode, status: filter.status, queue: filter.queue, requester: filter.requester, ...inStoreOrAccount(storeId) }, ...(q ? [await this.matching(q, resellerId)] : [])] }, filter, 'reseller');
+  }
+
+  /**
+   * Tickets matching what was typed: the reference (`T-000123`), the subject, the reseller's customer reference, or the
+   * customer's or team member's name, email or phone (and, for BitoCard, the business).
+   */
+  private async matching(q: string, resellerId?: string): Promise<Prisma.SupportTicketWhereInput> {
+    const number = referenceNumber(q, 'T');
+    return {
+      OR: [
+        ...(number !== undefined ? [{ number }] : []),
+        ...(asUuid(q) ? [{ id: asUuid(q) }, { orderId: asUuid(q) }, { customerId: asUuid(q) }] : []),
+        { subject: like(q) },
+        { customerReference: like(q) },
+        { customerId: { in: await customerIdsMatching(this.prisma, q, resellerId) } },
+        { userId: { in: await userIdsMatching(this.prisma, q, 'reseller') } },
+        ...(resellerId ? [] : [{ resellerId: { in: await resellerIdsMatching(this.prisma, q) } }]),
+      ],
+    };
   }
 
   async getForReseller(resellerId: string, mode: LedgerMode, id: string) {
@@ -352,9 +376,188 @@ export class TicketsService {
   // -- BitoCard ----------------------------------------------------------------------------------------------------
 
   /** BitoCard's admins' queue: its `bitocard` queue by default, or the stores'. */
-  async listForAdmin(filter: Page & { status?: TicketStatus; queue?: TicketQueue; reseller_id?: string; requester?: 'customer' | 'reseller' }) {
-    const queue = filter.queue ?? 'bitocard';
-    return this.page({ status: filter.status, queue, resellerId: filter.reseller_id, requester: filter.requester }, filter, 'admin', [{ lastMessageAt: 'asc' }, { id: 'asc' }]);
+  async listForAdmin(
+    filter: Page & { status?: TicketStatus; queue?: TicketQueue; reseller_id?: string; requester?: 'customer' | 'reseller'; q?: string; team?: TicketTeam; assigned?: 'me' },
+    me?: { id: string; roles: readonly string[] },
+  ) {
+    const q = searchWords(filter.q);
+    // A search looks through both queues unless one is asked for.
+    const queue = filter.queue ?? (q ? undefined : 'bitocard');
+    const mine: Prisma.SupportTicketWhereInput[] =
+      filter.assigned === 'me' && me
+        ? [{ OR: [{ assigneeId: me.id }, ...(me.roles.length ? [{ teams: { hasSome: me.roles.filter(role => (ticketTeams as readonly string[]).includes(role)) } }] : [])] }]
+        : [];
+    return this.page(
+      {
+        AND: [
+          { status: filter.status, queue, resellerId: filter.reseller_id, requester: filter.requester, ...(filter.team ? { teams: { has: filter.team } } : {}) },
+          ...mine,
+          ...(q ? [await this.matching(q)] : []),
+        ],
+      },
+      filter,
+      'admin',
+      // Searches show the most recent first; the queue the longest waiting first.
+      q ? [{ lastMessageAt: 'desc' }, { id: 'desc' }] : [{ lastMessageAt: 'asc' }, { id: 'asc' }],
+    );
+  }
+
+  /**
+   * Customers or resellers to open a ticket for, found as an admin types (two characters at least): customers of every
+   * store by name, email or phone; resellers by business, or a team member's name or email. At most 10.
+   */
+  async findRequesters(kind: 'customer' | 'reseller', words: string) {
+    const q = searchWords(words);
+    if (!q || q.length < 2) return { object: 'list' as const, data: [] };
+    if (kind === 'customer') {
+      const customers = await this.prisma.customer.findMany({
+        where: { deletedAt: null, OR: [{ email: like(q) }, { name: like(q) }, { phone: like(q) }, ...(asUuid(q) ? [{ id: asUuid(q) }] : [])] },
+        include: { store: { select: { id: true, name: true, subdomain: true, reseller: { select: { house: true, name: true } } } } },
+        orderBy: [{ lastSignInAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }],
+        take: 10,
+      });
+      return {
+        object: 'list' as const,
+        data: customers.map(customer => ({
+          object: 'customer' as const,
+          kind: 'customer' as const,
+          id: customer.id,
+          name: customer.name,
+          email: customer.email,
+          phone: customer.phone,
+          country: customer.country,
+          status: customer.status,
+          store: { id: customer.store.id, name: customer.store.reseller.house ? 'bitocard.com' : customer.store.name, reseller_name: customer.store.reseller.house ? null : customer.store.reseller.name },
+        })),
+      };
+    }
+    const resellers = await this.prisma.reseller.findMany({
+      where: {
+        house: false,
+        platform: 'bitocard',
+        OR: [{ name: like(q) }, { signupPhone: like(q) }, ...(asUuid(q) ? [{ id: asUuid(q) }] : []), { members: { some: { user: { OR: [{ email: like(q) }, { name: like(q) }] } } } }],
+      },
+      include: { members: { where: { role: 'owner' }, include: { user: { select: { name: true, email: true } } }, take: 1 } },
+      orderBy: { createdAt: 'desc' },
+      take: 10,
+    });
+    return {
+      object: 'list' as const,
+      data: resellers.map(reseller => ({
+        object: 'reseller' as const,
+        kind: 'reseller' as const,
+        id: reseller.id,
+        name: reseller.name,
+        country: reseller.country,
+        status: reseller.status,
+        owner: reseller.members[0] ? { name: reseller.members[0].user.name, email: reseller.members[0].user.email } : null,
+      })),
+    };
+  }
+
+  /**
+   * BitoCard opens a ticket for a customer or a reseller who reached it another way (WhatsApp, a call): BitoCard answers
+   * it, the first message is the admin's account of what they need, and the requester can read and reply as on any
+   * ticket. Handed to an admin and to teams, who are told.
+   */
+  async openForRequesterAsAdmin(
+    actor: { id: string; name: string | null },
+    input: {
+      requester: 'customer' | 'reseller';
+      customer_id?: string;
+      reseller_id?: string;
+      subject: string;
+      category: TicketCategory;
+      priority?: TicketPriority;
+      message: MessageBody;
+      assignee_id?: string | null;
+      teams?: TicketTeam[];
+    },
+  ) {
+    const author: TicketAuthor = { kind: 'bitocard', id: actor.id, name: actor.name };
+    const teams = [...new Set(input.teams ?? [])];
+    if (input.assignee_id) await this.requireAdmin(input.assignee_id);
+    let ticket: TicketWithMessages;
+    if (input.requester === 'customer') {
+      if (!input.customer_id) throw invalid('parameter_missing', 'Choose the customer.', 'customer_id');
+      const customer = await this.prisma.customer.findUnique({ where: { id: input.customer_id }, include: { store: { include: { reseller: { select: { house: true } } } } } });
+      if (!customer || customer.deletedAt) throw invalid('parameter_invalid', 'No such customer.', 'customer_id');
+      const house = customer.store.reseller.house;
+      const resellerId = house ? (customer.country ? (await this.house.resellerFor(customer.country)).id : houseRootId) : customer.store.resellerId;
+      ticket = await this.create(
+        {
+          resellerId,
+          mode: this.sellers.mode(customer.store),
+          requester: 'customer',
+          queue: 'bitocard',
+          category: input.category,
+          priority: input.priority ?? 'normal',
+          subject: input.subject,
+          storeId: customer.storeId,
+          customerId: customer.id,
+          source: 'staff',
+          assigneeId: input.assignee_id ?? null,
+          teams,
+          openedById: actor.id,
+          // A store's customer's ticket that BitoCard took on: shown to the store as passed to BitoCard.
+          escalatedAt: house ? null : new Date(),
+        },
+        author,
+        input.message,
+      );
+      await this.tellCustomer(ticket, 'customer.support.ticket_replied', 'We opened a support ticket for you');
+      if (!house) await this.tellReseller(ticket, 'support.ticket_created', 'BitoCard opened a ticket for one of your customers', `${ticketReference(ticket.number)}: ${ticket.subject}`);
+    } else {
+      if (!input.reseller_id) throw invalid('parameter_missing', 'Choose the reseller.', 'reseller_id');
+      const reseller = await this.prisma.reseller.findFirst({
+        where: { id: input.reseller_id, house: false, platform: 'bitocard' },
+        include: { members: { where: { role: 'owner' }, select: { userId: true }, take: 1 } },
+      });
+      if (!reseller) throw invalid('parameter_invalid', 'No such reseller.', 'reseller_id');
+      ticket = await this.create(
+        {
+          resellerId: reseller.id,
+          mode: 'live',
+          requester: 'reseller',
+          queue: 'bitocard',
+          category: input.category,
+          priority: input.priority ?? 'normal',
+          subject: input.subject,
+          userId: reseller.members[0]?.userId ?? null,
+          source: 'staff',
+          assigneeId: input.assignee_id ?? null,
+          teams,
+          openedById: actor.id,
+        },
+        author,
+        input.message,
+      );
+      await this.tellReseller(ticket, 'support.ticket_created', 'BitoCard opened a support ticket for you', `${ticketReference(ticket.number)}: ${ticket.subject}`);
+    }
+    await this.audit.record({ actorId: actor.id, action: 'support_ticket.opened', targetType: 'support_ticket', targetId: ticket.id, before: null, after: presentTicketSummary(ticket, 'admin') });
+    await this.tellAssigned(ticket, { teams, assigneeId: input.assignee_id ?? null }, actor.id, 'A support ticket was handed to you');
+    return presentTicket(ticket, 'admin');
+  }
+
+  /** Active admins, by name, with the teams (roles) they are in: for assigning tickets. */
+  async assignees() {
+    const admins = await this.prisma.user.findMany({ where: { realm: 'admin', status: 'active' }, select: { id: true, name: true, email: true, adminRoles: true }, orderBy: [{ name: 'asc' }, { email: 'asc' }], take: 500 });
+    return { object: 'list' as const, data: admins.map(admin => ({ object: 'admin' as const, id: admin.id, name: admin.name, email: admin.email, roles: admin.adminRoles })) };
+  }
+
+  private async requireAdmin(id: string) {
+    const admin = await this.prisma.user.findFirst({ where: { id, realm: 'admin', status: 'active' } });
+    if (!admin) throw invalid('parameter_invalid', 'Assign it to an admin.', 'assignee_id');
+  }
+
+  /** The admin and teams a ticket was just handed to are told (never the admin who did it). */
+  private tellAssigned(ticket: SupportTicket, to: { teams: readonly string[]; assigneeId: string | null }, actorId: string | null, title: string) {
+    if (!to.teams.length && !to.assigneeId) return Promise.resolve();
+    return this.inbox.adminsTagged(
+      'admin.support.ticket_assigned',
+      { subject: `${ticket.id}:${Date.now()}`, title, body: `${ticketReference(ticket.number)}: ${ticket.subject}`, link: `/support/${ticket.id}`, mode: ticket.mode },
+      { roles: to.teams, userIds: to.assigneeId ? [to.assigneeId] : [], except: actorId },
+    );
   }
 
   async getForAdmin(id: string) {
@@ -405,18 +608,22 @@ export class TicketsService {
     return presentTicket(after, 'admin');
   }
 
-  /** Priority and the admin it is assigned to (tickets on BitoCard's queue). */
-  async updateAsAdmin(id: string, input: { priority?: TicketPriority; assignee_id?: string | null }) {
+  /** Priority, the admin it is assigned to and the teams it is handed to (tickets on BitoCard's queue); the newly handed are told. */
+  async updateAsAdmin(id: string, input: { priority?: TicketPriority; assignee_id?: string | null; teams?: TicketTeam[] }, actorId: string | null = null) {
     const ticket = await this.load({ id });
     if (!ticket) throw notFound();
-    if (input.assignee_id) {
-      // Assigned to one of that product's own admins.
-      const admin = await this.prisma.user.findFirst({ where: { id: input.assignee_id, realm: 'admin' } });
-      if (!admin) throw invalid('parameter_invalid', 'Assign it to an admin.', 'assignee_id');
-      if (ticket.queue !== 'bitocard') throw conflict('ticket_not_yours', 'Only tickets with BitoCard are assigned to admins.');
+    if (input.assignee_id || input.teams?.length) {
+      if (ticket.queue !== 'bitocard') throw conflict('ticket_not_yours', 'Only tickets with BitoCard are assigned to admins and teams.');
     }
-    await this.prisma.supportTicket.update({ where: { id }, data: { priority: input.priority, assigneeId: input.assignee_id } });
-    return presentTicket((await this.load({ id }))!, 'admin');
+    // Assigned to one of that product's own admins.
+    if (input.assignee_id) await this.requireAdmin(input.assignee_id);
+    const teams = input.teams ? [...new Set(input.teams)] : undefined;
+    await this.prisma.supportTicket.update({ where: { id }, data: { priority: input.priority, assigneeId: input.assignee_id, teams } });
+    const after = (await this.load({ id }))!;
+    const addedTeams = (teams ?? []).filter(team => !ticket.teams.includes(team));
+    const newAssignee = input.assignee_id && input.assignee_id !== ticket.assigneeId ? input.assignee_id : null;
+    await this.tellAssigned(after, { teams: addedTeams, assigneeId: newAssignee }, actorId, 'A support ticket was handed to you');
+    return presentTicket(after, 'admin');
   }
 
   /**

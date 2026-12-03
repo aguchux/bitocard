@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Plus } from "lucide-react";
@@ -42,9 +42,13 @@ export default function SupportPage() {
   const { membership, mode } = useReseller();
   const allowed = can(membership, "admin", "support");
   const [filter, setFilter] = useState<Filter>("answer");
+  const [search, setSearch] = useState("");
+  const onSearch = useCallback((words: string) => setSearch(words), []);
   const query = useTicketsQuery(undefined, { skip: !allowed });
+  // A search asks for every ticket matching, whichever tab is shown.
+  const found = useTicketsQuery({ q: search }, { skip: !allowed || !search });
   const all = query.data?.data;
-  const rows = all?.filter(shows[filter]);
+  const rows = search ? found.data?.data : all?.filter(shows[filter]);
   const waiting = all?.filter(shows.answer).length ?? 0;
   const answered = all?.filter(row => row.requester === "reseller" && row.status === "pending").length ?? 0;
 
@@ -70,12 +74,15 @@ export default function SupportPage() {
         <>
           {waiting ? <Notice tone="amber" title={`${waiting} ${waiting === 1 ? "customer is" : "customers are"} waiting for an answer`}>Answer them, or pass the ticket to BitoCard.</Notice> : null}
           {answered ? <Notice tone="blue" title={`BitoCard answered ${answered === 1 ? "one of your questions" : `${answered} of your questions`}`}>Reply if you need more, or resolve it.</Notice> : null}
-          <Tabs label="Show" value={filter} onChange={setFilter} items={filters.map(item => ({ value: item.value, label: item.label }))} />
+          {search ? <p className="text-sm text-muted">Searching every ticket, open or resolved.</p> : <Tabs label="Show" value={filter} onChange={setFilter} items={filters.map(item => ({ value: item.value, label: item.label }))} />}
           <Card>
             <DataTable<TicketSummary>
               caption="Support tickets"
-              rows={query.isLoading ? undefined : rows}
-              loading={query.isLoading}
+              rows={query.isLoading || (search && found.isLoading) ? undefined : rows}
+              loading={query.isLoading || (Boolean(search) && found.isLoading)}
+              onSearch={onSearch}
+              searching={found.isFetching}
+              searchPlaceholder="Reference, subject, name or email"
               error={query.error ? errorMessage(query.error) : null}
               onRetry={query.refetch}
               rowKey={row => row.id}

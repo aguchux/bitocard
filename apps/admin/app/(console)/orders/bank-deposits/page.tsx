@@ -60,6 +60,7 @@ function BankDeposits() {
       {list.error && !list.data ? <Notice tone="red">{errorMessage(list.error)}</Notice> : null}
       <Card>
         <DataTable
+          searchable={false}
           caption="Bank deposits"
           rows={list.data?.data}
           loading={list.isLoading}

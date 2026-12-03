@@ -112,6 +112,7 @@ export default function ConnectApplicationsPage() {
           />
         </div>
         <DataTable<ConnectApplicationListItem>
+          searchable={false}
           caption="Connect Centre applications"
           columns={columns}
           rows={query.isLoading ? undefined : query.data?.data}

@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Search, X } from 'lucide-react';
 import { cn } from '../format';
 import { EmptyState, ErrorState, RefreshFailed } from './status';
 import { Skeleton } from './primitives';
@@ -40,9 +40,79 @@ export type Column<T> = {
   className?: string;
 };
 
+/** Every word and number in a row (nested objects too, a few levels down), for finding it by what was typed. */
+export function rowSearchText(value: unknown, depth = 0): string {
+  if (value === null || value === undefined || depth > 4) return '';
+  if (typeof value === 'string') return value.includes('_') ? `${value} ${value.replace(/_/g, ' ')}` : value;
+  if (typeof value === 'number' || typeof value === 'bigint') return String(value);
+  if (Array.isArray(value)) return value.map(item => rowSearchText(item, depth + 1)).join(' ');
+  if (typeof value === 'object') return Object.values(value as Record<string, unknown>).map(item => rowSearchText(item, depth + 1)).join(' ');
+  return '';
+}
+
+/** Whether a row's text holds every word typed (any order, any case). */
+export function rowMatches(text: string, query: string) {
+  const haystack = text.toLowerCase();
+  return query
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean)
+    .every(word => haystack.includes(word));
+}
+
+/** Tables search themselves once they hold this many rows (or always, when the page searches the server). */
+const searchFrom = 5;
+
+/**
+ * A search box: the icon inside on the left, a clear button, and Escape clears. Laid out on the right of the bar it sits
+ * in (full width on phones).
+ */
+export function SearchBox({ value, onChange, label, placeholder, busy }: { value: string; onChange: (value: string) => void; label: string; placeholder?: string; busy?: boolean }) {
+  return (
+    <label className="relative flex w-full items-center sm:w-72">
+      <span className="sr-only">{label}</span>
+      <Search className="pointer-events-none absolute left-3.5 size-4 text-subtle" aria-hidden />
+      <input
+        type="search"
+        value={value}
+        placeholder={placeholder ?? 'Search…'}
+        onChange={event => onChange(event.target.value)}
+        onKeyDown={event => {
+          if (event.key === 'Escape' && value) {
+            event.preventDefault();
+            onChange('');
+          }
+        }}
+        aria-busy={busy || undefined}
+        className="min-h-10 w-full rounded-xl border border-line bg-white pr-10 pl-10 text-sm text-ink placeholder:text-subtle focus:border-brand-400 focus:ring-2 focus:ring-brand-100 [&::-webkit-search-cancel-button]:hidden"
+      />
+      {value ? (
+        <button type="button" onClick={() => onChange('')} aria-label="Clear search" className="absolute right-1.5 grid size-8 place-items-center rounded-lg text-muted hover:bg-canvas hover:text-ink">
+          <X className="size-4" aria-hidden />
+        </button>
+      ) : null}
+    </label>
+  );
+}
+
+/** The value after it has stopped changing for `delay` milliseconds (what was typed, sent once the person pauses). */
+export function useDebounced<V>(value: V, delay = 300): V {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), delay);
+    return () => clearTimeout(timer);
+  }, [value, delay]);
+  return settled;
+}
+
 /**
  * A table on wide screens and stacked cards on phones. Rows can link somewhere (whole row clickable via `onRowClick`).
  * Handles loading, error and empty states so every list behaves the same.
+ *
+ * Every table can be searched from a box at its top right. By itself it finds rows among those loaded, by every word and
+ * number they hold (`searchText` to say what instead), and shows from five rows. A page that searches the server passes
+ * `onSearch` (called once the person pauses typing; the table then shows what the page gives it) and the box is always
+ * there. `searchable={false}` leaves it out (a page with its own search).
  */
 export function DataTable<T>({
   columns,
@@ -55,6 +125,12 @@ export function DataTable<T>({
   onRowClick,
   onRowIntent,
   caption,
+  searchable = true,
+  onSearch,
+  searchText,
+  searchPlaceholder,
+  searching,
+  toolbar,
 }: {
   columns: Array<Column<T>>;
   rows: T[] | undefined;
@@ -70,6 +146,89 @@ export function DataTable<T>({
    */
   onRowIntent?: (row: T) => void;
   caption?: string;
+  /** False: no search box (the page has its own). */
+  searchable?: boolean;
+  /** The page searches the server: called with what was typed once the person pauses (an empty string clears it). */
+  onSearch?: (query: string) => void;
+  /** What a row is found by when the table searches the rows it holds (every word and number in it by default). */
+  searchText?: (row: T) => string;
+  searchPlaceholder?: string;
+  /** The page's search is on its way (the box says so to screen readers). */
+  searching?: boolean;
+  /** Controls drawn on the left of the search bar (filters). */
+  toolbar?: ReactNode;
+}) {
+  const [query, setQuery] = useState('');
+  const settled = useDebounced(query, 300);
+  const reported = useRef('');
+  useEffect(() => {
+    if (!onSearch) return;
+    const next = settled.trim();
+    if (next === reported.current) return;
+    reported.current = next;
+    onSearch(next);
+  }, [settled, onSearch]);
+  const words = query.trim();
+  const shown = useMemo(() => {
+    if (!rows || onSearch || !words) return rows;
+    return rows.filter(row => rowMatches(searchText ? searchText(row) : rowSearchText(row), words));
+  }, [rows, onSearch, words, searchText]);
+  const withSearch = searchable && (Boolean(onSearch) || Boolean(words) || (rows?.length ?? 0) >= searchFrom);
+  const bar =
+    withSearch || toolbar ? (
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3 sm:px-5">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">{toolbar}</div>
+        {withSearch ? <SearchBox value={query} onChange={setQuery} label={`Search ${caption ? caption.toLowerCase() : 'this list'}`} placeholder={searchPlaceholder} busy={searching} /> : null}
+      </div>
+    ) : null;
+  const filtered = Boolean(words) && (Boolean(onSearch) ? settled.trim() === words : true);
+  return (
+    <>
+      {bar}
+      <TableBody
+        columns={columns}
+        rows={shown}
+        rowKey={rowKey}
+        loading={loading}
+        error={error}
+        onRetry={onRetry}
+        empty={filtered ? `Nothing matches “${words}”.` : empty}
+        onRowClick={onRowClick}
+        onRowIntent={onRowIntent}
+        caption={caption}
+        onClear={filtered ? () => setQuery('') : undefined}
+      />
+      {words && !onSearch && rows && shown && shown.length > 0 && shown.length < rows.length ? (
+        <p className="border-t border-line px-6 py-2.5 text-xs text-muted" aria-live="polite">{`${shown.length} of ${rows.length} shown`}</p>
+      ) : null}
+    </>
+  );
+}
+
+function TableBody<T>({
+  columns,
+  rows,
+  rowKey,
+  loading,
+  error,
+  onRetry,
+  empty = 'Nothing here yet.',
+  onRowClick,
+  onRowIntent,
+  caption,
+  onClear,
+}: {
+  columns: Array<Column<T>>;
+  rows: T[] | undefined;
+  rowKey: (row: T) => string;
+  loading?: boolean;
+  error?: string | null;
+  onRetry?: () => void;
+  empty?: string;
+  onRowClick?: (row: T) => void;
+  onRowIntent?: (row: T) => void;
+  caption?: string;
+  onClear?: () => void;
 }) {
   // A plain set kept for the table's life (never rendered from), so a row's intent is reported once per mount.
   const [intended] = useState(() => new Set<string>());
@@ -91,7 +250,17 @@ export function DataTable<T>({
       </div>
     );
   }
-  if (!rows?.length) return <EmptyState title={empty} />;
+  if (!rows?.length) {
+    return (
+      <EmptyState title={empty}>
+        {onClear ? (
+          <button type="button" onClick={onClear} className="font-semibold text-brand-600 hover:underline">
+            Clear the search
+          </button>
+        ) : null}
+      </EmptyState>
+    );
+  }
   type RowProps = { onClick?: () => void; onKeyDown?: (event: React.KeyboardEvent) => void; onPointerEnter?: () => void; onFocus?: () => void; tabIndex?: number; role?: 'link'; className?: string };
   const clickable = onRowClick
     ? (row: T): RowProps => ({

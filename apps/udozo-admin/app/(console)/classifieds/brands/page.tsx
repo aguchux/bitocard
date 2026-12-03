@@ -151,7 +151,7 @@ export default function ClassifiedBrandsPage() {
               </Select>
             </label>
           </div>
-          <DataTable columns={columns} rows={brands.data?.data} rowKey={item => item.slug} loading={brands.isLoading} error={brands.error ? errorMessage(brands.error) : null} onRetry={brands.refetch} empty="No brands match." />
+          <DataTable searchable={false} columns={columns} rows={brands.data?.data} rowKey={item => item.slug} loading={brands.isLoading} error={brands.error ? errorMessage(brands.error) : null} onRetry={brands.refetch} empty="No brands match." />
           {total > perPage ? (
             <div className="flex items-center justify-between gap-3 border-t border-line px-5 py-3 text-sm text-muted sm:px-6">
               <span>

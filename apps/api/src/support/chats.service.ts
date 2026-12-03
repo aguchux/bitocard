@@ -5,6 +5,7 @@ import { StoreSellers } from '../checkout/store-sellers.js';
 import { ApiError } from '../common/errors/api-error.js';
 import type { CustomerWithStore } from '../customers/customers.service.js';
 import { PrismaService } from '../database/prisma.service.js';
+import { asUuid, customerIdsMatching, like, resellerIdsMatching, searchWords, userIdsMatching } from '../database/search.js';
 import type { LedgerMode, Prisma, Store, SupportBot, SupportChatAttachment, SupportChatMessage, SupportConversation, SupportVisitor } from '../generated/prisma/client.js';
 import { IntegrationsService } from '../integrations/integrations.service.js';
 import { type CheckedFile, checkDocument } from '../kyc/files.js';
@@ -328,12 +329,28 @@ export class ChatsService {
 
   // -- Staff (the store for its customers, BitoCard for its queue) -------------------------------------------------
 
-  async listForReseller(resellerId: string, mode: LedgerMode, filter: { status?: ChatStatus; limit?: number; starting_after?: string }) {
-    return this.page({ resellerId, mode, requester: 'customer', queue: 'reseller', status: filter.status ?? { not: 'closed' } }, filter, 'reseller');
+  async listForReseller(resellerId: string, mode: LedgerMode, filter: { status?: ChatStatus; limit?: number; starting_after?: string; q?: string }) {
+    const q = searchWords(filter.q);
+    // Searching looks through closed chats too.
+    return this.page({ resellerId, mode, requester: 'customer', queue: 'reseller', status: filter.status ?? (q ? undefined : { not: 'closed' }), ...(q ? await this.matching(q, resellerId) : {}) }, filter, 'reseller');
   }
 
-  async listForAdmin(filter: { status?: ChatStatus; limit?: number; starting_after?: string }) {
-    return this.page({ queue: 'bitocard', status: filter.status ?? { not: 'closed' } }, filter, 'admin');
+  async listForAdmin(filter: { status?: ChatStatus; limit?: number; starting_after?: string; q?: string }) {
+    const q = searchWords(filter.q);
+    return this.page({ queue: 'bitocard', status: filter.status ?? (q ? undefined : { not: 'closed' }), ...(q ? await this.matching(q) : {}) }, filter, 'admin');
+  }
+
+  /** Chats whose customer, visitor or team member (and, for BitoCard, business) matches what was typed. */
+  private async matching(q: string, resellerId?: string): Promise<Prisma.SupportConversationWhereInput> {
+    return {
+      OR: [
+        ...(asUuid(q) ? [{ id: asUuid(q) }] : []),
+        { customerId: { in: await customerIdsMatching(this.prisma, q, resellerId) } },
+        { visitor: { OR: [{ name: like(q) }, { email: like(q) }] } },
+        { userId: { in: await userIdsMatching(this.prisma, q, 'reseller') } },
+        ...(resellerId ? [] : [{ resellerId: { in: await resellerIdsMatching(this.prisma, q) } }]),
+      ],
+    };
   }
 
   /** A chat the reseller can see: their customers' (to answer) and their own with BitoCard. */

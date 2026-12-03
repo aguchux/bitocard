@@ -320,6 +320,7 @@ function Products() {
           </div>
           <Card>
             <DataTable
+              searchable={false}
               caption="Products"
               rows={rows}
               loading={products.isLoading}

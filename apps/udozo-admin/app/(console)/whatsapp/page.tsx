@@ -72,6 +72,7 @@ function Overview() {
             </dl>
             {data.failures.length ? (
               <DataTable
+                searchable={false}
                 columns={[
                   { key: "when", header: "When", cell: row => formatDateTime(row.created_at) },
                   { key: "to", header: "To", cell: row => row.phone },
@@ -115,6 +116,7 @@ function Templates() {
         <QueryView query={templates} loading={<Skeleton className="h-32" />}>
           {data => (
             <DataTable<WhatsappTemplate>
+              searchable={false}
               columns={[
                 {
                   key: "name",
@@ -198,6 +200,7 @@ function Contact() {
               </Button>
             ) : null}
             <DataTable
+              searchable={false}
               columns={[
                 { key: "when", header: "When", cell: row => formatDateTime(row.created_at) },
                 { key: "dir", header: "", cell: row => (row.direction === "in" ? "In" : "Out") },

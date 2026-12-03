@@ -240,6 +240,134 @@ describe('BitoCard’s own store and resellers’ questions', () => {
   });
 });
 
+describe('BitoCard opens tickets for people who reached it another way, and finds tickets by search', () => {
+  const adminIdOf = async email => (await prisma.user.findFirst({ where: { email, realm: 'admin' } })).id;
+
+  test('finds customers and resellers as an admin types, and opens a ticket for a store’s customer handed to teams', async () => {
+    const store = await resellerStore();
+    const shopper = await customer(store.subdomain);
+    const email = (await prisma.customer.findUnique({ where: { id: shopper.id } })).email;
+    const finance = await adminClient(server, ['finance']);
+    const support = await adminClient(server, ['support']);
+
+    assert.deepEqual((await admin.get(`/v1/admin/support/tickets/requesters?kind=customer&q=a`)).json.data, [], 'one character finds nothing');
+    const found = await admin.get(`/v1/admin/support/tickets/requesters?kind=customer&q=${encodeURIComponent(email.slice(0, 12))}`);
+    assert.equal(found.status, 200);
+    const match = found.json.data.find(item => item.id === shopper.id);
+    assert.ok(match, 'the customer is found by their email');
+    assert.equal(match.store.name, 'Ada Digital');
+
+    const resellers = await admin.get(`/v1/admin/support/tickets/requesters?kind=reseller&q=${encodeURIComponent(store.email)}`);
+    assert.ok(resellers.json.data.some(item => item.id === store.resellerId), 'a reseller is found by its owner’s email');
+
+    const assignees = await admin.get('/v1/admin/support/tickets/assignees');
+    assert.ok(assignees.json.data.some(item => item.email === support.admin.email && item.roles.includes('support')));
+
+    const missing = await admin.post('/v1/admin/support/tickets', { requester: 'customer', subject: 'Help', category: 'order', message: 'From WhatsApp' });
+    assert.equal(missing.status, 400);
+
+    const supportId = await adminIdOf(support.admin.email);
+    const opened = await admin.post('/v1/admin/support/tickets', {
+      requester: 'customer',
+      customer_id: shopper.id,
+      subject: 'Card not received (WhatsApp)',
+      category: 'order',
+      priority: 'high',
+      message: 'They paid an hour ago and have no code yet.',
+      teams: ['finance'],
+      assignee_id: supportId,
+    });
+    assert.equal(opened.status, 201, JSON.stringify(opened.json));
+    assert.equal(opened.json.source, 'staff');
+    assert.equal(opened.json.queue, 'bitocard');
+    assert.equal(opened.json.status, 'open');
+    assert.equal(opened.json.priority, 'high');
+    assert.deepEqual(opened.json.teams, ['finance']);
+    assert.equal(opened.json.assignee_id, supportId);
+    assert.equal(opened.json.customer_id, shopper.id);
+    assert.ok(opened.json.opened_by_id);
+
+    // The customer reads it and replies; the store sees it as passed to BitoCard; the teams and assignee are told.
+    const theirs = await shopper.get(`/v1/store/support/tickets/${opened.json.id}`);
+    assert.equal(theirs.status, 200);
+    assert.equal(theirs.json.messages[0].body, 'They paid an hour ago and have no code yet.');
+    assert.ok((await prisma.notification.findFirst({ where: { customerId: shopper.id, type: 'customer.support.ticket_replied' } })));
+    const storeView = await store.browser.get(`/v1/support/tickets/${opened.json.id}`);
+    assert.equal(storeView.status, 200);
+    assert.ok(storeView.json.escalated_at);
+    for (const who of [finance, support]) {
+      const told = await prisma.notification.findFirst({ where: { userId: await adminIdOf(who.admin.email), type: 'admin.support.ticket_assigned' } });
+      assert.ok(told, `${who.admin.email} is told`);
+    }
+    assert.ok(await prisma.auditLog.findFirst({ where: { action: 'support_ticket.opened', targetId: opened.json.id } }));
+
+    // Finance may now read the queue, and finds it under Assigned to me (its team).
+    const mine = await finance.get('/v1/admin/support/tickets?assigned=me');
+    assert.equal(mine.status, 200);
+    assert.ok(mine.json.data.some(item => item.id === opened.json.id));
+    assert.ok(!(await support.get('/v1/admin/support/tickets?team=operations')).json.data.some(item => item.id === opened.json.id));
+
+    // Handing it to another team tells only the newly handed.
+    const operations = await adminClient(server, ['operations']);
+    const updated = await admin.patch(`/v1/admin/support/tickets/${opened.json.id}`, { teams: ['finance', 'operations'] });
+    assert.equal(updated.status, 200);
+    assert.deepEqual(updated.json.teams.sort(), ['finance', 'operations']);
+    assert.ok(await prisma.notification.findFirst({ where: { userId: await adminIdOf(operations.admin.email), type: 'admin.support.ticket_assigned' } }));
+    assert.equal((await admin.patch(`/v1/admin/support/tickets/${opened.json.id}`, { teams: ['nobody'] })).status, 400);
+
+    // Search: by reference, subject and the customer's email, across both queues and every status.
+    for (const words of [opened.json.reference, 'not received (whatsapp', email]) {
+      const result = await admin.get(`/v1/admin/support/tickets?q=${encodeURIComponent(words)}`);
+      assert.equal(result.status, 200);
+      assert.ok(result.json.data.some(item => item.id === opened.json.id), `found by ${words}`);
+    }
+    assert.ok(!(await admin.get('/v1/admin/support/tickets?q=zzzz-nothing-like-this')).json.data.some(item => item.id === opened.json.id));
+    // The store finds it the same way; another store never does.
+    assert.ok((await store.browser.get(`/v1/support/tickets?q=${encodeURIComponent(email)}`)).json.data.some(item => item.id === opened.json.id));
+    const other = await resellerStore();
+    assert.equal((await other.browser.get(`/v1/support/tickets?q=${encodeURIComponent(email)}`)).json.data.length, 0);
+  });
+
+  test('a ticket for a reseller is theirs to read and reply to; a support-only admin cannot open one for nobody', async () => {
+    const store = await resellerStore();
+    const opened = await admin.post('/v1/admin/support/tickets', { requester: 'reseller', reseller_id: store.resellerId, subject: 'Payout account', category: 'account', message: 'Called about changing their payout bank.' });
+    assert.equal(opened.status, 201, JSON.stringify(opened.json));
+    assert.equal(opened.json.requester, 'reseller');
+    const theirs = await store.browser.get(`/v1/support/tickets/${opened.json.id}`);
+    assert.equal(theirs.status, 200);
+    assert.equal(theirs.json.source, 'staff');
+    assert.equal((await store.browser.post(`/v1/support/tickets/${opened.json.id}/messages`, { body: 'Thanks, here is the new account.' })).status, 201);
+    assert.ok(await prisma.notification.findFirst({ where: { resellerId: store.resellerId, type: 'support.ticket_created' } }));
+    assert.equal((await admin.post('/v1/admin/support/tickets', { requester: 'reseller', reseller_id: '00000000-0000-4000-8000-000000000000', subject: 'X y z', category: 'other', message: 'Nobody' })).status, 400);
+  });
+});
+
+describe('searching lists', () => {
+  test('resellers by business, owner email or id; activity by change or who; chats by the customer', async () => {
+    const store = await resellerStore();
+    const byEmail = await admin.get(`/v1/admin/resellers?q=${encodeURIComponent(store.email.toUpperCase())}`);
+    assert.equal(byEmail.status, 200);
+    assert.deepEqual(byEmail.json.data.map(item => item.id), [store.resellerId]);
+    assert.ok((await admin.get(`/v1/admin/resellers?q=${store.resellerId}`)).json.data.some(item => item.id === store.resellerId));
+    assert.equal((await admin.get('/v1/admin/resellers?q=zzzz-no-such-business')).json.data.length, 0);
+
+    await admin.patch(`/v1/admin/support/tickets/${(await admin.post('/v1/admin/support/tickets', { requester: 'reseller', reseller_id: store.resellerId, subject: 'Audit me', category: 'other', message: 'Something' })).json.id}`, { priority: 'low' });
+    const activity = await admin.get(`/v1/admin/activity?q=${encodeURIComponent('support ticket opened')}`);
+    assert.equal(activity.status, 200);
+    assert.ok(activity.json.data.length > 0 && activity.json.data.every(entry => entry.action.includes('support_ticket')));
+    assert.ok((await admin.get(`/v1/admin/activity?q=${encodeURIComponent(admin.admin.email)}`)).json.data.length > 0, 'found by who made the change');
+
+    const shopper = await customer(store.subdomain);
+    const email = (await prisma.customer.findUnique({ where: { id: shopper.id } })).email;
+    const started = await shopper.post('/v1/store/support/chat/messages', { body: 'Hello, anyone there?' });
+    assert.equal(started.status, 201, JSON.stringify(started.json));
+    const chats = await store.browser.get(`/v1/support/chats?q=${encodeURIComponent(email)}`);
+    assert.equal(chats.status, 200);
+    assert.equal(chats.json.data.length, 1);
+    assert.equal((await store.browser.get('/v1/support/chats?q=zzzz-nobody')).json.data.length, 0);
+  });
+});
+
 describe('retention', () => {
   test('tickets resolved more than two years ago are deleted; open and recent ones stay', async () => {
     const tickets = server.app.get((await import('../dist/support/tickets.service.js')).TicketsService);

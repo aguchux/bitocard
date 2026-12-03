@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { Card, DataTable, Dialog, errorMessage, FilterSelect, formatDateTime, humanise, LoadMore, PageHeader } from "@bitocard/admin-ui";
 import { AdminShell } from "@bitocard/admin-ui/shell";
 import { type AuditEntry, useActivityInfiniteQuery } from "@bitocard/api-client/admin";
@@ -12,7 +12,9 @@ const json = (value: unknown) => (value === null || value === undefined ? "—" 
 export default function ActivityPage() {
   const [target, setTarget] = useState("");
   const [open, setOpen] = useState<AuditEntry | null>(null);
-  const query = useActivityInfiniteQuery({ target_type: target || undefined });
+  const [search, setSearch] = useState("");
+  const onSearch = useCallback((words: string) => setSearch(words), []);
+  const query = useActivityInfiniteQuery({ target_type: target || undefined, q: search || undefined });
   const rows = query.data?.pages.flatMap(page => page.data);
 
   return (
@@ -34,6 +36,9 @@ export default function ActivityPage() {
           loading={query.isLoading}
           error={query.error ? errorMessage(query.error) : null}
           onRetry={query.refetch}
+          onSearch={onSearch}
+          searching={query.isFetching}
+          searchPlaceholder="Change, record ID or who"
           rowKey={entry => entry.id}
           onRowClick={setOpen}
           empty="No admin changes yet."

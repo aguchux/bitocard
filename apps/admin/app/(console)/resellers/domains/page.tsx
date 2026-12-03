@@ -79,7 +79,7 @@ export default function DomainsPage() {
         items={[{ value: "", label: "All" }, ...(["active", "pending", "purchasing", "expired", "suspended", "failed"] as const).map(value => ({ value, label: statusLabels[value] }))]}
       />
       <Card>
-        <DataTable columns={columns} rows={data?.data} rowKey={row => row.id} loading={isLoading} error={error ? errorMessage(error) : null} onRetry={refetch} empty="No domains here." caption="Store domains" />
+        <DataTable searchable={false} columns={columns} rows={data?.data} rowKey={row => row.id} loading={isLoading} error={error ? errorMessage(error) : null} onRetry={refetch} empty="No domains here." caption="Store domains" />
       </Card>
       {pending ? (
         <ActionDialog

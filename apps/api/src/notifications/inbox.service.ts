@@ -80,6 +80,27 @@ export class InboxService {
     });
   }
 
+  /**
+   * To the admins a piece of work was handed to: those holding one of `roles` (a team) and the people named, never
+   * anyone else (super admins hold every role, so a team includes them only through it).
+   */
+  async adminsTagged(type: AdminNotificationType, content: NotificationContent, to: { roles?: readonly string[]; userIds?: readonly string[]; except?: string | null }) {
+    const roles = [...(to.roles ?? [])];
+    const userIds = [...(to.userIds ?? [])];
+    if (!roles.length && !userIds.length) return;
+    await this.safely(type, async () => {
+      const admins = await this.prisma.user.findMany({
+        where: { realm: 'admin', status: 'active', ...(to.except ? { id: { not: to.except } } : {}), OR: [...(roles.length ? [{ adminRoles: { hasSome: roles } }] : []), ...(userIds.length ? [{ id: { in: userIds } }] : [])] },
+        select: { id: true },
+      });
+      return this.create(
+        admins.map(admin => ({ audience: 'admin', userId: admin.id, resellerId: null })),
+        type,
+        content,
+      );
+    });
+  }
+
   /** To one person only (security notices), shown whichever reseller account they are using. */
   async person(userId: string, type: PersonalNotificationType, content: NotificationContent) {
     await this.safely(type, async () => {

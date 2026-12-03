@@ -47,6 +47,10 @@ class AfterDto {
 class ChatFilterDto extends PageDto {
   @IsOptional() @IsIn(chatStatuses)
   status?: ChatStatus;
+
+  /** Words to find: the customer's, visitor's or team member's name or email, or the business. */
+  @IsOptional() @IsString() @MaxLength(100)
+  q?: string;
 }
 
 class ChatTicketDto {

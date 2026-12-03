@@ -3509,6 +3509,10 @@ model SupportTicket {
   source            String                 @default("form")
   /// The staff member it is assigned to: a reseller team member on the reseller queue, an admin on BitoCard's.
   assigneeId        String?                @map("assignee_id") @db.Uuid
+  /// BitoCard's teams it is handed to (admin roles: support, operations, finance), beside its assignee.
+  teams             String[]               @default([])
+  /// The admin who opened it for the requester (source `staff`): a ticket logged from WhatsApp or a call.
+  openedById        String?                @map("opened_by_id") @db.Uuid
   /// When an assistant run claimed the next reply (so two runs never reply at once).
   botClaimedAt      DateTime?              @map("bot_claimed_at")
   /// The engineering issue it became (GitHub): its repository, number, address and state (open or closed).

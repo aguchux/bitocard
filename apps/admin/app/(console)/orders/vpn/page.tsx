@@ -82,6 +82,7 @@ function Reconciliations() {
       {state.error ? <div className="px-5 sm:px-6"><Notice tone="red">{errorMessage(state.error)}</Notice></div> : null}
       {state.data && "skipped" in state.data ? <div className="px-5 sm:px-6"><Notice tone="amber">The supplier is not set up yet (Settings &gt; Integrations &gt; Suppliers).</Notice></div> : null}
       <DataTable
+        searchable={false}
         caption="Reconciliations"
         rows={list.data?.data}
         loading={list.isLoading}
@@ -146,6 +147,7 @@ function Subscriptions() {
       </div>
       {syncing.error ? <div className="px-5 pb-4 sm:px-6"><Notice tone="red">{errorMessage(syncing.error)}</Notice></div> : null}
       <DataTable
+        searchable={false}
         caption="VPN access"
         rows={query.data?.data}
         loading={query.isLoading}

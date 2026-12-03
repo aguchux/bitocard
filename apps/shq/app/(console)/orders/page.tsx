@@ -71,6 +71,7 @@ export default function OrdersPage() {
       </div>
       <Card>
         <DataTable
+          searchable={false}
           caption="Orders"
           rows={rows}
           loading={query.isLoading}

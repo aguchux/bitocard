@@ -1,7 +1,7 @@
 import { StoreScope } from '../stores/store-scope.js';
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiExcludeController, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
-import { IsIn, IsOptional, IsString, IsUUID, Length, MaxLength, ValidateIf } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsIn, IsOptional, IsString, IsUUID, Length, MaxLength, ValidateIf } from 'class-validator';
 import { messageBody } from './rich-text.js';
 import { AdminRoles, type Caller, CurrentCaller, Public, RealmOnly, resellerOf, Roles, Scopes, storeScopeOf } from '../auth/caller.js';
 import { adminId } from '../countries/countries.controller.js';
@@ -23,6 +23,8 @@ import {
   TicketsService,
   type TicketStatus,
   ticketStatuses,
+  type TicketTeam,
+  ticketTeams,
   type TicketVisibility,
   ticketVisibilities,
 } from './tickets.service.js';
@@ -39,6 +41,10 @@ class TicketFilterDto extends PageDto {
   @ApiPropertyOptional({ enum: ['customer', 'reseller'], description: '`customer` (your customers’ tickets) or `reseller` (yours to BitoCard).' })
   @IsOptional() @IsIn(['customer', 'reseller'])
   requester?: 'customer' | 'reseller';
+
+  @ApiPropertyOptional({ description: 'Words to find: the reference (`T-000123`), the subject, your customer reference, or the customer’s or team member’s name, email or phone.', maxLength: 100 })
+  @IsOptional() @IsString() @MaxLength(100)
+  q?: string;
 }
 
 class OpenTicketDto {
@@ -115,6 +121,12 @@ class UpdateTicketDto {
   assignee_id?: string | null;
 }
 
+class AdminUpdateTicketDto extends UpdateTicketDto {
+  /** BitoCard's teams it is handed to (all of them: an empty list hands it to none). */
+  @IsOptional() @IsArray() @ArrayMaxSize(3) @IsIn(ticketTeams, { each: true })
+  teams?: TicketTeam[];
+}
+
 class CustomerOpenTicketDto {
   @IsString() @Length(3, 200)
   subject: string;
@@ -148,6 +160,56 @@ class CustomerFilterDto extends PageDto {
 class AdminTicketFilterDto extends TicketFilterDto {
   @IsOptional() @IsUUID()
   reseller_id?: string;
+
+  /** Tickets handed to one team. */
+  @IsOptional() @IsIn(ticketTeams)
+  team?: TicketTeam;
+
+  /** `me`: tickets assigned to the admin asking, or handed to one of their teams. */
+  @IsOptional() @IsIn(['me'])
+  assigned?: 'me';
+}
+
+class AdminOpenTicketDto {
+  /** Who it is for: a store customer or a reseller. */
+  @IsIn(['customer', 'reseller'])
+  requester: 'customer' | 'reseller';
+
+  @ValidateIf((body: AdminOpenTicketDto) => body.requester === 'customer') @IsUUID()
+  customer_id?: string;
+
+  @ValidateIf((body: AdminOpenTicketDto) => body.requester === 'reseller') @IsUUID()
+  reseller_id?: string;
+
+  @IsString() @Length(3, 200)
+  subject: string;
+
+  @IsIn(ticketCategories)
+  category: TicketCategory;
+
+  @IsOptional() @IsIn(ticketPriorities)
+  priority?: TicketPriority;
+
+  /** What they need, as the admin heard it: the first message, which the requester reads. */
+  @IsString() @Length(3, 5000)
+  message: string;
+
+  @IsOptional() @IsString() @MaxLength(20000)
+  message_html?: string;
+
+  @IsOptional() @ValidateIf((_object, value) => value !== null) @IsUUID()
+  assignee_id?: string | null;
+
+  @IsOptional() @IsArray() @ArrayMaxSize(3) @IsIn(ticketTeams, { each: true })
+  teams?: TicketTeam[];
+}
+
+class RequesterSearchDto {
+  @IsIn(['customer', 'reseller'])
+  kind: 'customer' | 'reseller';
+
+  @IsString() @MaxLength(100)
+  q: string;
 }
 
 class SendDraftDto {
@@ -319,7 +381,7 @@ export class CustomerTicketsController {
 /** Admin: BitoCard's support queue (resellers' tickets, passed tickets and bitocard.com's customers). */
 @ApiExcludeController()
 @RealmOnly('admin')
-@AdminRoles('support', 'operations')
+@AdminRoles('support', 'operations', 'finance')
 @Controller('admin/support/tickets')
 export class AdminTicketsController {
   constructor(
@@ -344,8 +406,27 @@ export class AdminTicketsController {
   }
 
   @Get()
-  list(@Query() filter: AdminTicketFilterDto) {
-    return this.tickets.listForAdmin(filter);
+  list(@CurrentCaller() caller: Caller, @Query() filter: AdminTicketFilterDto) {
+    return this.tickets.listForAdmin(filter, caller.kind === 'session' ? { id: caller.userId, roles: caller.adminRoles } : undefined);
+  }
+
+  /** BitoCard's admins a ticket can be assigned to (active ones), with their teams. */
+  @Get('assignees')
+  assignees() {
+    return this.tickets.assignees();
+  }
+
+  /** Customers (every store's) or resellers to open a ticket for, found as the admin types. */
+  @Get('requesters')
+  requesters(@Query() query: RequesterSearchDto) {
+    return this.tickets.findRequesters(query.kind, query.q);
+  }
+
+  /** Opens a ticket for a customer or reseller who reached BitoCard another way (WhatsApp, a call), handed to an admin and teams. */
+  @Post()
+  async open(@CurrentCaller() caller: Caller, @Body() body: AdminOpenTicketDto) {
+    const author = await authorOf(this.prisma, caller, 'bitocard');
+    return this.tickets.openForRequesterAsAdmin({ id: adminId(caller)!, name: author.name }, { ...body, message: messageBody(body.message, body.message_html, 'message') });
   }
 
   @Get(':id')
@@ -371,8 +452,8 @@ export class AdminTicketsController {
   }
 
   @Patch(':id')
-  update(@Param('id', ParseUUIDPipe) id: string, @Body() body: UpdateTicketDto) {
-    return this.tickets.updateAsAdmin(id, body);
+  update(@CurrentCaller() caller: Caller, @Param('id', ParseUUIDPipe) id: string, @Body() body: AdminUpdateTicketDto) {
+    return this.tickets.updateAsAdmin(id, body, adminId(caller));
   }
 
   @Post(':id/drafts/:draft/send')

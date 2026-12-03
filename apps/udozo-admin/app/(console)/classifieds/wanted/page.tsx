@@ -98,7 +98,7 @@ export default function WantedRequestsPage() {
         <Input aria-label="Words" placeholder="Search words" value={q} onChange={event => { setQ(event.target.value); setOffset(0); }} className="w-56" />
       </div>
       <Card className="mt-4">
-        <DataTable columns={columns} rows={requests.data?.data} rowKey={row => row.id} loading={requests.isLoading} error={requests.error ? errorMessage(requests.error) : null} onRetry={requests.refetch} empty="No requests match." />
+        <DataTable searchable={false} columns={columns} rows={requests.data?.data} rowKey={row => row.id} loading={requests.isLoading} error={requests.error ? errorMessage(requests.error) : null} onRetry={requests.refetch} empty="No requests match." />
       </Card>
       {total > pageSize ? (
         <div className="mt-4 flex items-center justify-between gap-3 text-sm text-muted">

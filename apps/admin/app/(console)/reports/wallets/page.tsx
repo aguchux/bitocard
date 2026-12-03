@@ -142,6 +142,7 @@ export default function WalletLeaderboardPage() {
           <Input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search by name or email" aria-label="Search holders" />
         </div>
         <DataTable
+          searchable={false}
           columns={columns}
           rows={data?.data}
           rowKey={row => `${row.holder.type}:${row.holder.id}`}

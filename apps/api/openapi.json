@@ -1717,7 +1717,9 @@
                     "reseller_airtime_exchange": false,
                     "airtime_exchange": false,
                     "bank_deposits": false,
-                    "gifts": false
+                    "gifts": false,
+                    "static_account_funding": true,
+                    "paystack_bank_validation": false
                   }
                 }
               }
@@ -30439,6 +30441,16 @@
                 "reseller"
               ]
             }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "description": "Words to find: the reference (`T-000123`), the subject, your customer reference, or the customer’s or team member’s name, email or phone.",
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -36538,12 +36550,13 @@
           },
           "source": {
             "type": "string",
-            "description": "Where it was opened: `form` (your store or SHQ), `api`, `chat` or `bot`.",
+            "description": "Where it was opened: `form` (your store or SHQ), `api`, `chat`, `bot` or `staff` (BitoCard opened it for the requester, for example from a call or WhatsApp).",
             "enum": [
               "form",
               "api",
               "chat",
-              "bot"
+              "bot",
+              "staff"
             ]
           },
           "store_id": {
@@ -39296,6 +39309,7 @@
               "gifts",
               "bank_deposits",
               "static_account_funding",
+              "paystack_bank_validation",
               "spin_rewards",
               "store_template_all_in_one",
               "store_template_topups",
@@ -39365,6 +39379,10 @@
               "static_account_funding": {
                 "type": "boolean",
                 "description": "Funding in the market's own currency only by bank transfer to each customer's and reseller's own account number: card, Paystack and other gateway top-ups are not offered for it (US dollar wallets keep theirs). Opening the account asks for the BVN and date of birth in Nigeria, a Ghanaian phone and date of birth in Ghana. On for Nigeria and Ghana."
+              },
+              "paystack_bank_validation": {
+                "type": "boolean",
+                "description": "Paystack validates people with a bank account linked to their BVN before opening their account number (Nigeria, where Paystack is in the market's gateway order): the forms then also ask for the bank and account number, and the account opens only once Paystack's validation passes, which can take a while. Off: only the BVN is sent and the account opens at once."
               },
               "spin_rewards": {
                 "type": "boolean",
@@ -48714,12 +48732,13 @@
           },
           "source": {
             "type": "string",
-            "description": "Where it was opened: `form` (your store or SHQ), `api`, `chat` or `bot`.",
+            "description": "Where it was opened: `form` (your store or SHQ), `api`, `chat`, `bot` or `staff` (BitoCard opened it for the requester, for example from a call or WhatsApp).",
             "enum": [
               "form",
               "api",
               "chat",
-              "bot"
+              "bot",
+              "staff"
             ]
           },
           "store_id": {

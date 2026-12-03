@@ -101,7 +101,7 @@ export default function ClassifiedFeaturesPage() {
               <Input type="search" placeholder="Search keys and search words" value={words} onChange={event => setWords(event.target.value)} />
             </label>
           </div>
-          <DataTable columns={columns} rows={features.data?.data} rowKey={item => item.key} loading={features.isLoading} error={features.error ? errorMessage(features.error) : null} onRetry={features.refetch} empty="No keys match." />
+          <DataTable searchable={false} columns={columns} rows={features.data?.data} rowKey={item => item.key} loading={features.isLoading} error={features.error ? errorMessage(features.error) : null} onRetry={features.refetch} empty="No keys match." />
         </Card>
         <div className="space-y-6">
           {editing ? <FeatureEditor key={editing.mode === "edit" ? editing.feature.key : `new:${editing.suggestion ?? ""}`} editing={editing} changes={changes} onDone={setEditing} /> : (

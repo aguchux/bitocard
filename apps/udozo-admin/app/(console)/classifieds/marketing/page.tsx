@@ -215,6 +215,7 @@ function MarketingPipeline() {
       </div>
       <Card className="mt-4">
         <DataTable
+          searchable={false}
           columns={columns}
           rows={prospects.data?.data}
           rowKey={item => item.id}

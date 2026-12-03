@@ -32,7 +32,10 @@ import {
   type AdminTicket,
   type TicketPriority,
   ticketPriorities,
+  ticketTeamLabels,
+  ticketTeams,
   useAdminTicketQuery,
+  useTicketAssigneesQuery,
   useDiscardAdminTicketDraftMutation,
   useReplyAdminTicketMutation,
   useResolveAdminTicketMutation,
@@ -132,11 +135,29 @@ function TicketView({ ticket, adminId, canEscalate }: { ticket: AdminTicket; adm
                   ))}
                 </Select>
               </Field>
+              <AssignTo ticket={ticket} onChange={value => void update({ id: ticket.id, assignee_id: value || null })} />
               {adminId ? (
                 <Button variant="secondary" size="sm" onClick={() => void update({ id: ticket.id, assignee_id: ticket.assignee_id === adminId ? null : adminId })}>
                   {ticket.assignee_id === adminId ? "Unassign me" : ticket.assignee_id ? "Take it over" : "Assign to me"}
                 </Button>
               ) : null}
+              <fieldset className="space-y-1">
+                <legend className="text-sm font-semibold text-ink">Teams</legend>
+                {ticketTeams.map(team => {
+                  const on = (ticket.teams ?? []).includes(team);
+                  return (
+                    <label key={team} className="flex min-h-9 cursor-pointer items-center gap-3 rounded-lg px-2 hover:bg-canvas">
+                      <input
+                        type="checkbox"
+                        className="size-4 accent-brand-500"
+                        checked={on}
+                        onChange={() => void update({ id: ticket.id, teams: on ? (ticket.teams ?? []).filter(item => item !== team) : [...(ticket.teams ?? []), team] })}
+                      />
+                      <span className="text-sm text-ink">{ticketTeamLabels[team]}</span>
+                    </label>
+                  );
+                })}
+              </fieldset>
             </Card>
           ) : null}
         </div>
@@ -193,5 +214,24 @@ export default function SupportTicketPage() {
         {ticket => <TicketView ticket={ticket} adminId={admin.id} canEscalate={can(admin, "operations")} />}
       </QueryView>
     </AdminShell>
+  );
+}
+
+/** The admin the ticket is assigned to, chosen from BitoCard's team. */
+function AssignTo({ ticket, onChange }: { ticket: AdminTicket; onChange: (id: string) => void }) {
+  const assignees = useTicketAssigneesQuery();
+  const list = assignees.data?.data ?? [];
+  return (
+    <Field label="Assigned to" htmlFor="ticket-assignee">
+      <Select id="ticket-assignee" value={ticket.assignee_id ?? ""} onChange={event => onChange(event.target.value)}>
+        <option value="">Nobody</option>
+        {ticket.assignee_id && !list.some(admin => admin.id === ticket.assignee_id) ? <option value={ticket.assignee_id}>Someone no longer on the team</option> : null}
+        {list.map(admin => (
+          <option key={admin.id} value={admin.id}>
+            {admin.name ? `${admin.name} (${admin.email})` : admin.email}
+          </option>
+        ))}
+      </Select>
+    </Field>
   );
 }

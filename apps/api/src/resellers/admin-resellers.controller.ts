@@ -30,6 +30,8 @@ class TestAccountDto extends ReasonDto {
 class ResellerFilterDto {
   @IsOptional() @IsIn(statuses) status?: ResellerStatus;
   @IsOptional() @IsString() country?: string;
+  /** Words to find: the business name, its id, the owner's or a team member's name or email, or the sign-up phone. */
+  @IsOptional() @IsString() @Length(0, 100) q?: string;
 }
 
 class StoreLimitDto {

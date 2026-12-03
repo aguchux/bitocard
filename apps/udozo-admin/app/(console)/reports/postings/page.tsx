@@ -209,6 +209,7 @@ function Overview({ data, onPick }: { data: PostingSummary; onPick: (filter: Pic
         <Card className="xl:col-span-3">
           <CardHeader title="What refuses sellers" description="Each step the form or Udozo refused, and why, by how many ads it stopped at least once. Choose one to see their journeys." />
           <DataTable
+            searchable={false}
             caption="Refused steps"
             rows={data.blockers}
             rowKey={row => `${row.origin}:${row.step}:${row.code}:${row.param ?? ""}`}
@@ -345,6 +346,7 @@ function Journeys(props: { country: string; source: string; category: string; sh
         <Input id="posting-search" type="search" placeholder="Search by seller, email, ad number or SKU" value={props.q} onChange={event => { props.setQ(event.target.value); setOffset(0); }} />
       </div>
       <DataTable<PostingJourney>
+        searchable={false}
         caption="Posting journeys"
         rows={query.isLoading ? undefined : query.data?.data}
         loading={query.isLoading}

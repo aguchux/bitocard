@@ -65,6 +65,7 @@ export default function FundingsPage() {
 
       <Card>
         <DataTable
+          searchable={false}
           caption="Wallet fundings"
           rows={fundings.data?.data}
           loading={fundings.isLoading}

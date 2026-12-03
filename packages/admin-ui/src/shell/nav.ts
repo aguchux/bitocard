@@ -31,7 +31,7 @@ export const menus: Record<SectionKey, { title: string; items: SubNavItem[] }> =
   support: {
     title: 'Support',
     items: [
-      { label: 'Tickets', href: '/support', icon: Inbox, roles: operationsSupport },
+      { label: 'Tickets', href: '/support', icon: Inbox, roles: everyone },
       { label: 'Chats', href: '/support/chats', icon: MessagesSquare, roles: operationsSupport },
       { label: 'Assistants', href: '/support/assistants', icon: Bot, roles: operationsSupport },
       { label: 'AI usage', href: '/support/ai', icon: Cpu, roles: operationsSupport },

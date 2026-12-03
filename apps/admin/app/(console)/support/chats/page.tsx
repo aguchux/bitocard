@@ -1,5 +1,6 @@
 "use client";
 
+import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Card, chatStatusLabels, DataTable, errorMessage, formatRelative, PageHeader, StatusBadge } from "@bitocard/admin-ui";
 import { AdminShell, AppLink } from "@bitocard/admin-ui/shell";
@@ -13,7 +14,10 @@ export default function AdminChatsPage() {
   const router = useRouter();
   // Opening a row draws at once: its page's code and data are fetched as the pointer reaches it.
   const prefetchDetail = usePrefetchQuery("adminChat");
-  const query = useAdminChatsQuery(undefined, { pollingInterval: 10_000, skipPollingIfUnfocused: true });
+  const [search, setSearch] = useState("");
+  const onSearch = useCallback((words: string) => setSearch(words), []);
+  // A search looks through ended chats too.
+  const query = useAdminChatsQuery(search ? { q: search } : undefined, { pollingInterval: 10_000, skipPollingIfUnfocused: true });
   return (
     <AdminShell section="support" current="/support/chats" crumbs={[{ label: "Support", href: "/support" }, { label: "Chats" }]}>
       <PageHeader title="Chats" description="Resellers and bitocard.com’s customers chatting with BitoCard now." />
@@ -24,6 +28,9 @@ export default function AdminChatsPage() {
           loading={query.isLoading}
           error={query.error ? errorMessage(query.error) : null}
           onRetry={query.refetch}
+          onSearch={onSearch}
+          searching={query.isFetching}
+          searchPlaceholder="Name, email or business"
           rowKey={row => row.id}
           onRowClick={row => router.push(`/support/chats/${row.id}`)}
           onRowIntent={row => { router.prefetch(`/support/chats/${row.id}`); prefetchDetail(row.id); }}

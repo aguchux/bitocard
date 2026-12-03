@@ -266,6 +266,7 @@ export default function BrandsPage() {
       </label>
       <Card>
         <DataTable
+          searchable={false}
           caption="Brands"
           columns={columns}
           rows={rows}

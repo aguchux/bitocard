@@ -88,6 +88,7 @@ export function StoreCustomersTable({
         <Input type="search" placeholder="Search by name or email…" value={search} onChange={event => onSearch(event.target.value)} className="pl-11" />
       </label>
       <DataTable
+        searchable={false}
         caption="Customers"
         rows={customers}
         loading={loading}
@@ -268,6 +269,7 @@ export function StoreCustomerView({
       <Card>
         <CardHeader title="Purchases" description="Paid purchases, newest first (the latest 50). Codes are only ever shown to the customer." />
         <DataTable
+          searchable={false}
           caption="Purchases"
           rows={customer.purchases_list}
           rowKey={purchase => purchase.id}

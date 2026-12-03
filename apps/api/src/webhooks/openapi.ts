@@ -168,7 +168,7 @@ export const eventObjectSchemas: Record<string, Schema> = {
       category: str('What it is about.', { enum: ['order', 'payment', 'account', 'product', 'technical', 'other'] }),
       priority: str('Set by whoever answers.', { enum: ['low', 'normal', 'high', 'urgent'] }),
       subject: str('A short summary.'),
-      source: str('Where it was opened: `form` (your store or SHQ), `api`, `chat` or `bot`.', { enum: ['form', 'api', 'chat', 'bot'] }),
+      source: str('Where it was opened: `form` (your store or SHQ), `api`, `chat`, `bot` or `staff` (BitoCard opened it for the requester, for example from a call or WhatsApp).', { enum: ['form', 'api', 'chat', 'bot', 'staff'] }),
       store_id: nullableStr('The store it was opened at, for customers’ tickets on your hosted store.', { format: 'uuid' }),
       customer_id: nullableStr('The store customer, for tickets opened on your hosted store.', { format: 'uuid' }),
       customer_reference: nullableStr('Your own reference for the customer, for tickets you logged.'),

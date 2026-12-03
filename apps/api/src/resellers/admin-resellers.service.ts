@@ -1,3 +1,4 @@
+import { asUuid, like, searchWords } from '../database/search.js';
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service.js';
 import { ApiError } from '../common/errors/api-error.js';
@@ -20,10 +21,26 @@ export class AdminResellersService {
     private readonly limits: ResellerLimitsService,
   ) {}
 
-  async listResellers(filter: { status?: ResellerStatus; country?: string }) {
+  async listResellers(filter: { status?: ResellerStatus; country?: string; q?: string }) {
+    const q = searchWords(filter.q);
     const resellers = await this.prisma.reseller.findMany({
       // BitoCard's own store accounts are not resellers.
-      where: { status: filter.status, country: filter.country?.toUpperCase(), house: false, platform: 'bitocard' },
+      where: {
+        status: filter.status,
+        country: filter.country?.toUpperCase(),
+        house: false,
+        platform: 'bitocard',
+        ...(q
+          ? {
+              OR: [
+                { name: like(q) },
+                { signupPhone: like(q) },
+                ...(asUuid(q) ? [{ id: asUuid(q) }] : []),
+                { members: { some: { user: { OR: [{ email: like(q) }, { name: like(q) }] } } } },
+              ],
+            }
+          : {}),
+      },
       orderBy: { createdAt: 'desc' },
       take: 100,
     });

@@ -327,6 +327,7 @@ function StockDialog({ item, onClose }: { item: StockItem; onClose: () => void }
             <FilterSelect id="stock-code-status" label="Show" value={status} onChange={value => setStatus(value as "" | StockCodeStatus)} options={codeStatuses} />
           </div>
           <DataTable
+            searchable={false}
             caption="Codes"
             rows={codes.data?.data}
             loading={codes.isLoading}
@@ -418,6 +419,7 @@ export default function StockPage() {
       </div>
       <Card>
         <DataTable
+          searchable={false}
           caption="Stock"
           rows={stock.data?.data}
           loading={stock.isLoading}

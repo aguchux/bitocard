@@ -91,6 +91,7 @@ export default function ReservedAccountsPage() {
 
       <Card>
         <DataTable
+          searchable={false}
           caption="Static accounts"
           rows={accounts.data?.data}
           loading={accounts.isLoading}

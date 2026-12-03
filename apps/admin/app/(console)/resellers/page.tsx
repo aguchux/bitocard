@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Card, DataTable, errorMessage, FilterSelect, formatDate, PageHeader, StatusBadge, Tabs } from "@bitocard/admin-ui";
 import { AdminShell } from "@bitocard/admin-ui/shell";
@@ -15,8 +15,10 @@ export default function ResellersPage() {
   const prefetchDetail = usePrefetchQuery("reseller");
   const [status, setStatus] = useState<Filter>("all");
   const [country, setCountry] = useState("");
+  const [search, setSearch] = useState("");
+  const onSearch = useCallback((words: string) => setSearch(words), []);
   const countries = useCountriesQuery();
-  const { data, error, isLoading, refetch } = useResellersQuery({ status: status === "all" ? undefined : status, country: country || undefined });
+  const { data, error, isLoading, isFetching, refetch } = useResellersQuery({ status: status === "all" ? undefined : status, country: country || undefined, q: search || undefined });
 
   return (
     <AdminShell section="resellers" current="/resellers" crumbs={[{ label: "Resellers", href: "/resellers" }, { label: "All resellers" }]}>
@@ -48,6 +50,9 @@ export default function ResellersPage() {
           loading={isLoading}
           error={error ? errorMessage(error) : null}
           onRetry={refetch}
+          onSearch={onSearch}
+          searching={isFetching}
+          searchPlaceholder="Business, owner, email or phone"
           rowKey={reseller => reseller.id}
           onRowClick={reseller => router.push(`/resellers/${reseller.id}`)}
           onRowIntent={reseller => { router.prefetch(`/resellers/${reseller.id}`); prefetchDetail(reseller.id); }}
@@ -64,7 +69,7 @@ export default function ResellersPage() {
             { key: "joined", header: "Joined", cell: reseller => <span className="text-muted">{formatDate(reseller.created_at)}</span>, hideOnMobile: true },
           ]}
         />
-        {data && data.data.length >= 100 ? <p className="border-t border-line px-6 py-3 text-xs text-muted">Showing the newest 100. Filter by status or country to narrow the list.</p> : null}
+        {data && data.data.length >= 100 ? <p className="border-t border-line px-6 py-3 text-xs text-muted">Showing the newest 100. Search, or filter by status or country, to narrow the list.</p> : null}
       </Card>
     </AdminShell>
   );
