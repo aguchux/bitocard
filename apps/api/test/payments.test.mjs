@@ -280,8 +280,22 @@ describe('reserved bank accounts', () => {
     await prisma.reseller.update({ where: { id: reseller.resellerId }, data: { verifiedAt: new Date(), verifiedName: 'Ada Obi' } });
     assert.equal((await reseller.browser.post('/v1/account/bvn', { bvn: '44444444444', consent: false })).json.error.code, 'consent_required');
 
+    // Flutterwave refusing to start it (BVN consent not enabled on the account): the owner is told to check the details,
+    // and operations are told why, once a day, with no BVN in it.
+    flw.state.bvnRefusal = 'BVN consent is not enabled for 22222222223';
+    const refused = await reseller.browser.post('/v1/account/bvn', { bvn: '44444444444', consent: true });
+    assert.deepEqual([refused.status, refused.json.error.code], [400, 'verification_refused']);
+    await reseller.browser.post('/v1/account/bvn', { bvn: '44444444444', consent: true });
+    await new Promise(resolve => setTimeout(resolve, 50));
+    const told = await prisma.notification.findMany({ where: { type: 'admin.identity.provider_refused' } });
+    assert.ok(told.length >= 1, 'operations are told');
+    assert.equal(new Set(told.map(item => item.userId)).size, told.length, 'once each, however often it is refused');
+    assert.match(told[0].body, /BVN consent is not enabled for •+2223/);
+    assert.doesNotMatch(told[0].body, /22222222223/);
+    delete flw.state.bvnRefusal;
+
     flw.state.bvns['44444444444'] = 'SOMEONE ELSE';
-    const started = await reseller.browser.post('/v1/account/bvn', { bvn: '44444444444', consent: true });
+    const started =await reseller.browser.post('/v1/account/bvn', { bvn: '44444444444', consent: true });
     assert.equal(started.json.status, 'in_progress');
     assert.match(started.json.url, /nibss-consent/);
     assert.equal(flw.calls.findLast(c => c.url === '/bvn/verifications').body.redirect_url, 'https://shq.bitocard.com/wallet/reserved-accounts');

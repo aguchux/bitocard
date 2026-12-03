@@ -147,6 +147,16 @@ export class IdentityService {
 
   private providerFailure(error: unknown, what: string) {
     if (error instanceof ProviderError && error.definite) {
+      // A clear refusal (a product not enabled on the account, wrong credentials, a record the provider rejects): say
+      // why in the log and to operations once a day per provider, with any long run of digits (a BVN) masked.
+      const reason = error.message.replace(/\d{6,}/g, digits => `${'•'.repeat(digits.length - 4)}${digits.slice(-4)}`);
+      this.logger.warn({ provider: error.provider, status: error.status, reason }, `The ${what} was refused by the provider`);
+      void this.inbox.admins('admin.identity.provider_refused', {
+        subject: `${error.provider}:${what}:${new Date().toISOString().slice(0, 10)}`,
+        title: `${error.provider === 'flutterwave' ? 'Flutterwave' : error.provider} refused to start a ${what}`,
+        body: `${reason} People starting a ${what} see "The ${what} could not be started" until this is fixed. Check that the product is enabled on the account.`,
+        link: '/settings/integrations',
+      });
       return new ApiError(HttpStatus.BAD_REQUEST, 'invalid_request_error', 'verification_refused', `The ${what} could not be started. Check the details and try again.`);
     }
     this.logger.warn({ err: error }, 'Identity provider failed');

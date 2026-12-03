@@ -82,6 +82,7 @@ export async function fakeFlutterwave() {
     }
     if (method === 'POST' && path === '/bvn/verifications') {
       if (!/^\d{11}$/.test(body.bvn ?? '')) return flwError(400, 'Invalid BVN');
+      if (state.bvnRefusal) return flwError(400, state.bvnRefusal);
       const reference = `FLWBVN${(state.nextId += 1)}`;
       state.bvnChecks[reference] = { bvn: body.bvn, status: 'PENDING', redirect_url: body.redirect_url };
       return flwOk({ url: `https://nibss-consent.flutterwave.test/cms/BvnConsent?session=${reference}`, reference });
