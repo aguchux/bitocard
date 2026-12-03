@@ -195,6 +195,24 @@ test('sending a gift: the price set aside first, the terms ticked, then confirme
   expect(last[1]).toMatchObject({ idempotencyKey: 'key', transaction: true });
 });
 
+test('From (a name or a brand, spaces tidied) and who can claim it, on one row, are sent with the gift', async () => {
+  (useLocalSearchParams as jest.Mock).mockReturnValue({});
+  account.customer = { id: 'c1', name: 'Ada Obi', country: 'NG', currency: 'NGN', email_verified: true };
+  const sent: unknown[] = [];
+  answers({
+    'GET /v1/store/gifts/options': { object: 'gift_options', available: true, kinds: ['airtime', 'data', 'gift_card'], visibilities: ['public', 'private'], terms_version: '2026-12-01', default_expiry_days: 30, max_expiry_days: 90 },
+    'GET /v1/store/products': { object: 'list', data: [mtn], has_more: false },
+    'POST /v1/store/gifts': (body: unknown) => (sent.push(body), { object: 'gift_preview', amount: 196000, currency: 'NGN', face_value: 200000, face_currency: 'NGN', expires_at: '2026-12-31T09:00:00.000Z', terms_version: '2026-12-01' }),
+  });
+  await renderScreen(<SendGift />);
+  await fireEvent.press(await screen.findByRole('radio', { name: 'MTN' }));
+  await fireEvent.press(screen.getByRole('radio', { name: '₦2,000' }));
+  await fireEvent.press(screen.getByRole('tab', { name: 'Signed-in only' }));
+  await fireEvent.changeText(screen.getByLabelText('From (optional)'), '  Ada   Foods  ');
+  await fireEvent.press(screen.getByRole('button', { name: 'See the price' }));
+  await waitFor(() => expect(sent).toEqual([{ kind: 'airtime', visibility: 'private', from_name: 'Ada Foods', product_id: 'p1', amount: 200000, preview: true }]));
+});
+
 test('a banner is chosen, cut to the card and uploaded, then sent with the gift by its id', async () => {
   (useLocalSearchParams as jest.Mock).mockReturnValue({});
   account.customer = { id: 'c1', name: 'Ada Obi', country: 'NG', currency: 'NGN', email_verified: true };

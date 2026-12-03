@@ -41,6 +41,7 @@ export default function SendGift() {
   const [recipient, setRecipient] = useState('');
   const [people, setPeople] = useState('1');
   const [message, setMessage] = useState('');
+  const [from, setFrom] = useState('');
   // The optional banner behind the gift's card: uploaded as soon as it is chosen, then sent with the gift by its id.
   const [banner, setBanner] = useState<{ id: string; url: string } | null>(null);
   const [days, setDays] = useState<number | null>(null);
@@ -90,10 +91,14 @@ export default function SendGift() {
   const request = (): Record<string, unknown> | string => {
     const claims = claimsOf(people);
     if (!claims) return 'Enter how many people can claim it.';
+    // Who it is from, spaces tidied (the API checks the rest: letters and numbers, no links, numbers or codes).
+    const fromName = from.trim().replace(/\s+/g, ' ');
+    if (fromName.length === 1) return 'Write at least 2 characters in From, or leave it empty.';
     const base: Record<string, unknown> = {
       kind,
       visibility,
       ...(message.trim() ? { message: message.trim() } : {}),
+      ...(fromName ? { from_name: fromName } : {}),
       ...(days ? { expires_in_days: days } : {}),
       ...(visibility === 'private' && claims === 1 && recipient.trim() ? { recipient_email: recipient.trim() } : {}),
       ...(claims > 1 ? { claims } : {}),
@@ -313,26 +318,23 @@ export default function SendGift() {
         </View>
       ) : null}
 
-      <View style={{ gap: 8 }} accessibilityRole="radiogroup" accessibilityLabel="Who can claim it">
+      <View style={{ gap: 8 }}>
         <T kind="label">Who can claim it</T>
-        <View style={styles.wrap}>
-          <Chip
-            label="Anyone with the link"
-            selected={visibility === 'public'}
-            onPress={() => {
-              setVisibility('public');
-              changed();
-            }}
-          />
-          <Chip
-            label="Signed-in customers only"
-            selected={visibility === 'private'}
-            onPress={() => {
-              setVisibility('private');
-              changed();
-            }}
-          />
-        </View>
+        <Segmented
+          label="Who can claim it"
+          value={visibility}
+          onChange={next => {
+            setVisibility(next);
+            changed();
+          }}
+          options={[
+            { key: 'public', label: 'Anyone with link' },
+            { key: 'private', label: 'Signed-in only' },
+          ]}
+        />
+        <T kind="small" muted>
+          {visibility === 'public' ? 'Anyone who opens the link can claim it, no account needed.' : 'Only customers signed in to BitoCard can claim it.'}
+        </T>
       </View>
       <Field
         label="How many people can claim it"
@@ -356,6 +358,17 @@ export default function SendGift() {
           autoCapitalize="none"
         />
       ) : null}
+      <Field
+        label="From (optional)"
+        value={from}
+        onChangeText={text => {
+          setFrom(text.slice(0, 40));
+          changed();
+        }}
+        placeholder="Your name or your brand"
+        autoCapitalize="words"
+        hint="Shown large on the card in place of your name. Leave it empty to use your name."
+      />
       <Field
         label="Message (optional)"
         value={message}
