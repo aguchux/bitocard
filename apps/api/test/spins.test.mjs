@@ -556,13 +556,14 @@ describe('customer catcher: public spins', () => {
     assert.equal((await firstVisit.spin()).status, 200);
     const firstToken = firstVisit.token;
     const shopper = await customer(null, email);
-    const claimed = await shopper.post('/v1/store/spins/public-claim', { currency: 'USD' }, { 'bitocard-spin-claim': firstToken });
+    // Naira: a ₦10 win is under a US cent, so the dollar wallet is not always offered.
+    const claimed = await shopper.post('/v1/store/spins/public-claim', { currency: 'NGN' }, { 'bitocard-spin-claim': firstToken });
     assert.equal(claimed.status, 200, JSON.stringify(claimed.json));
 
     // The same claim token, asked again (by anyone signed in): already claimed, reported plainly, never re-credited.
     const again = await shopper.get('/v1/store/spins/public-claim', { 'bitocard-spin-claim': firstToken });
     assert.equal(again.json.status, 'claimed');
-    const reclaim = await shopper.post('/v1/store/spins/public-claim', { currency: 'USD' }, { 'bitocard-spin-claim': firstToken });
+    const reclaim = await shopper.post('/v1/store/spins/public-claim', { currency: 'NGN' }, { 'bitocard-spin-claim': firstToken });
     assert.deepEqual([reclaim.status, reclaim.json.error.code], [409, 'claim_invalid']);
 
     // A second, distinct visitor claim, signed in under the same email: refused, because this account already claimed once.
@@ -571,7 +572,7 @@ describe('customer catcher: public spins', () => {
     const secondToken = secondVisit.token;
     const again2 = await shopper.get('/v1/store/spins/public-claim', { 'bitocard-spin-claim': secondToken });
     assert.deepEqual([again2.json.status, again2.json.reason], ['invalidated', 'already_claimed']);
-    const secondClaimAttempt = await shopper.post('/v1/store/spins/public-claim', { currency: 'USD' }, { 'bitocard-spin-claim': secondToken });
+    const secondClaimAttempt = await shopper.post('/v1/store/spins/public-claim', { currency: 'NGN' }, { 'bitocard-spin-claim': secondToken });
     assert.deepEqual([secondClaimAttempt.status, secondClaimAttempt.json.error.code], [409, 'claim_invalid']);
 
     const noToken = await shopper.get('/v1/store/spins/public-claim');
