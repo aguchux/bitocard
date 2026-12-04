@@ -28,7 +28,6 @@ let admin;
 let support;
 let prisma;
 let index;
-let helen;
 let counter = 0;
 
 const until = async (probe, tries = 80) => {
@@ -50,7 +49,6 @@ before(async () => {
   support = await adminClient(server, ['support']);
   prisma = server.app.get((await import('../dist/database/prisma.service.js')).PrismaService);
   index = server.app.get((await import('../dist/helen/index.service.js')).HelenIndexService);
-  helen = server.app.get((await import('../dist/helen/helen.service.js')).HelenService);
 });
 
 after(async () => {
