@@ -1,9 +1,10 @@
 import { useMutation } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Fingerprint } from 'lucide-react-native';
-import { AppState, Image, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, View } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AppState, Image, StyleSheet, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { Sheet } from '@/components/sheet';
 import { Button, Card, Field, Notice, T, useTheme } from '@/components/ui';
 import { useAccount } from '@/lib/account';
 import { api, ApiError } from '@/lib/api';
@@ -54,7 +55,6 @@ function AppLockSession({ children, configured, enrolling, refresh }: { children
   const [asking, setAsking] = useState<Asking | null>(null);
   const [askedPin, setAskedPin] = useState('');
   const [settingUp, setSettingUp] = useState<SettingUp | null>(null);
-  const insets = useSafeAreaInsets();
   const trying = useRef(false);
   const minutes = useRef(2);
   const lastTouch = useRef(0);
@@ -292,43 +292,37 @@ function AppLockSession({ children, configured, enrolling, refresh }: { children
           )}
         </SafeAreaView>
       ) : null}
-      <Modal visible={Boolean(asking) || Boolean(settingUp)} transparent animationType="slide" onRequestClose={() => (settingUp ? cancelSetup() : answerPin(null))}>
-        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.sheetHolder}>
-          <Pressable style={StyleSheet.absoluteFill} accessibilityLabel="Cancel" onPress={() => (settingUp ? cancelSetup() : answerPin(null))} />
-          <View style={[styles.sheet, { backgroundColor: theme.background, paddingBottom: insets.bottom + 20 }]} accessibilityViewIsModal>
-            <View style={[styles.handle, { backgroundColor: theme.line }]} />
-            {settingUp ? (
+      <Sheet visible={Boolean(asking) || Boolean(settingUp)} onClose={() => (settingUp ? cancelSetup() : answerPin(null))}>
+        {settingUp ? (
+          <>
+            <T kind="heading" accessibilityRole="header">
+              {settingUp.reason}
+            </T>
+            <T muted>Purchases and money leaving your wallet are approved with a six-digit PIN, or your phone’s lock once it is set. We email a code first to check it is you.</T>
+            {setupFields}
+            <Button label="Set PIN and continue" busy={enroll.isPending} disabled={code.length !== 6 || pin.length !== 6 || pin !== pinAgain} onPress={() => enroll.mutate()} />
+            <Button kind="secondary" label="Cancel" onPress={cancelSetup} />
+          </>
+        ) : (
+          <>
+            <T kind="heading" accessibilityRole="header">
+              {asking?.reason ?? 'Confirm'}
+            </T>
+            {asking?.device ? (
               <>
-                <T kind="heading" accessibilityRole="header">
-                  {settingUp.reason}
-                </T>
-                <T muted>Purchases and money leaving your wallet are approved with a six-digit PIN, or your phone’s lock once it is set. We email a code first to check it is you.</T>
-                {setupFields}
-                <Button label="Set PIN and continue" busy={enroll.isPending} disabled={code.length !== 6 || pin.length !== 6 || pin !== pinAgain} onPress={() => enroll.mutate()} />
-                <Button kind="secondary" label="Cancel" onPress={cancelSetup} />
+                <Button label="Use Face ID or phone lock" icon={Fingerprint} onPress={() => void approveWithDevice()} />
+                <T muted>Or enter your transaction PIN.</T>
               </>
             ) : (
-              <>
-                <T kind="heading" accessibilityRole="header">
-                  {asking?.reason ?? 'Confirm'}
-                </T>
-                {asking?.device ? (
-                  <>
-                    <Button label="Use Face ID or phone lock" icon={Fingerprint} onPress={() => void approveWithDevice()} />
-                    <T muted>Or enter your transaction PIN.</T>
-                  </>
-                ) : (
-                  <T muted>Enter your transaction PIN to confirm.</T>
-                )}
-                <Field label="Your transaction PIN" value={askedPin} onChangeText={value => setAskedPin(pinDigits(value))} keyboardType="number-pad" secureTextEntry maxLength={6} autoFocus={!asking?.device} />
-                {verifyError && asking ? <Notice tone="bad">{verifyError}</Notice> : null}
-                <Button kind={asking?.device ? 'secondary' : 'primary'} label="Confirm with PIN" busy={verify.isPending} disabled={askedPin.length !== 6} onPress={confirmAsked} />
-                <Button kind="secondary" label="Cancel" onPress={() => answerPin(null)} />
-              </>
+              <T muted>Enter your transaction PIN to confirm.</T>
             )}
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
+            <Field label="Your transaction PIN" value={askedPin} onChangeText={value => setAskedPin(pinDigits(value))} keyboardType="number-pad" secureTextEntry maxLength={6} autoFocus={!asking?.device} />
+            {verifyError && asking ? <Notice tone="bad">{verifyError}</Notice> : null}
+            <Button kind={asking?.device ? 'secondary' : 'primary'} label="Confirm with PIN" busy={verify.isPending} disabled={askedPin.length !== 6} onPress={confirmAsked} />
+            <Button kind="secondary" label="Cancel" onPress={() => answerPin(null)} />
+          </>
+        )}
+      </Sheet>
     </View>
   );
 }
@@ -338,7 +332,4 @@ const styles = StyleSheet.create({
   mark: { width: 72, height: 72, resizeMode: 'contain' },
   centre: { textAlign: 'center' },
   card: { width: '100%', maxWidth: 440 },
-  sheetHolder: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.5)' },
-  sheet: { gap: 12, paddingHorizontal: 20, paddingTop: 10, borderTopLeftRadius: 24, borderTopRightRadius: 24, width: '100%', maxWidth: 560, alignSelf: 'center' },
-  handle: { alignSelf: 'center', width: 44, height: 5, borderRadius: 3, marginBottom: 6 },
 });

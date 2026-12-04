@@ -61,16 +61,28 @@
   }
 }
 
-/* The transaction PIN's sheet (approving with the PIN, or setting one up): pulled up from the bottom at every width. */
-.pin-sheet[open] {
+/* Sheets (the transaction PIN, confirming a price): pulled up from the bottom on phones, popping up in the middle of
+   the screen from tablets up (`sheetClass` in components/store/sheet.tsx). */
+@keyframes sheet-pop {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.97);
+  }
+}
+.sheet[open] {
   animation: chat-up 0.32s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-.pin-sheet[open]::backdrop {
+.sheet[open]::backdrop {
   animation: chat-fade 0.2s ease-out;
 }
+@media (min-width: 640px) {
+  .sheet[open] {
+    animation: sheet-pop 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
-  .pin-sheet[open],
-  .pin-sheet[open]::backdrop {
+  .sheet[open],
+  .sheet[open]::backdrop {
     animation: none;
   }
 }

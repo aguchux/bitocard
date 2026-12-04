@@ -2,9 +2,10 @@
 
 import { useActionState, useState } from "react";
 import Link from "next/link";
-import { Hash, TriangleAlert } from "lucide-react";
+import { Hash, TriangleAlert, Wallet } from "lucide-react";
 import { moneyInputValue, ratePercent, type StoreAirtimeNetwork, type StoreAirtimeSeller } from "@bitocard/api-client/storefront";
 import { FormMessage, Submit, TextField } from "@/components/store/account-forms";
+import { Sheet } from "@/components/store/sheet";
 import { type AirtimeBuyState, type AirtimeFormState, buyAirtime, startAirtimeSale } from "@/lib/airtime-actions";
 import { buyerPays, nairaToMinor, sellerGets } from "@/lib/airtime-rules";
 import { money } from "@/lib/money";
@@ -214,30 +215,41 @@ export function BuyAirtimeForm({ networks, initial, phones, currency, balance }:
       </div>
       <NumberChoice name="phone" legend="Send it to" phones={phones} value={number} onChange={change(setNumber)} />
       <p className="text-xs text-slate-500">Check the number is on the network you chose: airtime sent to a number on another network cannot be taken back.</p>
-      {quote ? (
-        <div className="rounded-2xl bg-slate-50 p-4" aria-live="polite">
-          <p className="text-sm text-slate-600">You pay</p>
-          <p className="font-display text-2xl font-extrabold">{money(quote.price, quote.currency)}</p>
-          <p className="mt-1 text-xs text-slate-500">
-            For {money(quote.amount, quote.currency)} of airtime sent to {quote.phone} within the hour ({ratePercent(quote.rate_bps)} of its value), or your money back.
-            {balance !== null ? ` Your ${currency} wallet has ${money(balance, currency)}.` : ""}
-          </p>
-          <input type="hidden" name="expected" value={quote.price} />
-        </div>
-      ) : chosen && minor ? (
-        <p className="text-sm text-slate-600">About {money(buyerPays(minor, chosen.buy_rate_bps), currency)} from your wallet.</p>
-      ) : null}
+      {chosen && minor ? <p className="text-sm text-slate-600">About {money(buyerPays(minor, chosen.buy_rate_bps), currency)} from your wallet.</p> : null}
       <Submit pending={pending} className="w-full sm:w-auto">
-        {quote ? `Pay ${money(quote.price, quote.currency)}` : "See the price"}
+        See the price
       </Submit>
-      {quote && balance !== null && balance < quote.price ? (
-        <p className="text-sm">
-          <Link href={`/account/wallet?amount=${Math.ceil((quote.price - balance) / 100)}`} className="font-semibold text-brand-600 hover:underline">
-            Add money to your wallet
-          </Link>{" "}
-          first: it is {money(quote.price - balance, currency)} short.
-        </p>
-      ) : null}
+
+      {/* The price, once asked for: confirmed and paid in a sheet over the form, which stays as it was. */}
+      <Sheet open={Boolean(quote)} onClose={() => setStale(true)} title="Confirm your payment" icon={<Wallet className="size-6" aria-hidden="true" />}>
+        {quote ? (
+          <div className="space-y-4" aria-live="polite">
+            <input type="hidden" name="expected" value={quote.price} />
+            <div>
+              <p className="text-sm text-slate-600">You pay</p>
+              <p className="font-display text-3xl font-extrabold">{money(quote.price, quote.currency)}</p>
+              <p className="mt-1 text-sm text-slate-600">
+                For {money(quote.amount, quote.currency)} of airtime sent to {quote.phone} within the hour ({ratePercent(quote.rate_bps)} of its value), or your money back.
+                {balance !== null ? ` Your ${currency} wallet has ${money(balance, currency)}.` : ""}
+              </p>
+            </div>
+            {balance !== null && balance < quote.price ? (
+              <p className="text-sm">
+                <Link href={`/account/wallet?amount=${Math.ceil((quote.price - balance) / 100)}`} className="font-semibold text-brand-600 hover:underline">
+                  Add money to your wallet
+                </Link>{" "}
+                first: it is {money(quote.price - balance, currency)} short.
+              </p>
+            ) : null}
+            <div className="grid gap-2 sm:flex sm:flex-wrap sm:gap-3">
+              <Submit pending={pending} className="w-full sm:w-auto">{`Pay ${money(quote.price, quote.currency)}`}</Submit>
+              <button type="button" onClick={() => setStale(true)} className="inline-flex min-h-12 items-center justify-center rounded-xl px-4 font-semibold text-slate-600 hover:text-navy-900">
+                Change
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </Sheet>
     </form>
   );
 }

@@ -6,6 +6,7 @@ import { useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
 import { BrandTile } from '@/components/brand-tile';
+import { Sheet, sheetCloseMs } from '@/components/sheet';
 import { SkeletonChips } from '@/components/skeleton';
 import { Button, Card, Chip, Field, Line, Notice, Page, Segmented, T, useTheme } from '@/components/ui';
 import { useAccount } from '@/lib/account';
@@ -47,6 +48,8 @@ export default function SendGift() {
   const [days, setDays] = useState<number | null>(null);
   const [preview, setPreview] = useState<GiftPreview | null>(null);
   const [accepted, setAccepted] = useState(false);
+  // The price is confirmed in a sheet over the form (pulled up on phones, centred on wide screens).
+  const [sheet, setSheet] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const key = useMoneyKey();
 
@@ -83,6 +86,7 @@ export default function SendGift() {
 
   const changed = () => {
     setPreview(null);
+    setSheet(false);
     setAccepted(false);
     setProblem(null);
   };
@@ -119,7 +123,11 @@ export default function SendGift() {
       if (typeof body === 'string') throw new Error(body);
       return api<GiftPreview>('/v1/store/gifts', { body: { ...body, preview: true } });
     },
-    onSuccess: setPreview,
+    onSuccess: next => {
+      setPreview(next);
+      setAccepted(false);
+      setSheet(true);
+    },
     onError: error => setProblem(error instanceof Error ? error.message : 'Something went wrong.'),
   });
   const addBanner = useMutation({
@@ -419,34 +427,51 @@ export default function SendGift() {
         </View>
       ) : null}
 
-      {preview ? (
-        <Card>
-          <Line label="Set aside from your wallet" value={formatMoney(preview.amount, preview.currency)} strong />
-          {preview.claims && preview.claims > 1 && preview.per_claim ? <Line label={`Up to, for each of ${preview.claims} people`} value={formatMoney(preview.per_claim, preview.currency)} /> : null}
-          <T kind="small" muted>
-            {preview.claims && preview.claims > 1
-              ? 'Each claim pays only its price. Whatever is not claimed comes back when it ends.'
-              : 'Once it is claimed you pay only its price, and anything left comes back. Unclaimed, all of it comes back when it ends.'}
-          </T>
-          <Pressable
-            accessibilityRole="checkbox"
-            accessibilityState={{ checked: accepted }}
-            onPress={() => setAccepted(value => !value)}
-            style={styles.terms}>
-            <View style={[styles.box, { borderColor: accepted ? theme.pink : theme.field, backgroundColor: accepted ? theme.pink : 'transparent' }]}>{accepted ? <Check color="#ffffff" size={16} /> : null}</View>
-            <T style={{ flex: 1 }}>{`I accept the gift terms: a claimed gift is not refunded, even if the wrong person claimed it${visibility === 'public' ? ', and anyone with the link can claim it' : ''}.`}</T>
-          </Pressable>
-        </Card>
-      ) : null}
-
       {problem ? <Notice tone="bad">{problem}</Notice> : null}
       {sendError ? <Notice tone="bad">{sendError.message}</Notice> : null}
       {sendError?.code === 'wallet_balance_low' ? <Button kind="secondary" label="Add funds" onPress={() => router.push('/add-funds')} /> : null}
       {preview ? (
-        <Button label={`Send gift for ${formatMoney(preview.amount, preview.currency)}`} onPress={() => send.mutate()} busy={send.isPending} disabled={!accepted} />
+        <Button label={`Review and send for ${formatMoney(preview.amount, preview.currency)}`} onPress={() => setSheet(true)} busy={send.isPending} />
       ) : (
         <Button label="See the price" onPress={() => ask.mutate()} busy={ask.isPending} />
       )}
+
+      <Sheet visible={sheet && Boolean(preview)} onClose={() => setSheet(false)} label="Confirm your gift">
+        {preview ? (
+          <>
+            <T kind="heading" accessibilityRole="header">
+              {preview.claims && preview.claims > 1 ? 'Confirm your giveaway' : 'Confirm your gift'}
+            </T>
+            <Card>
+              <Line label="Set aside from your wallet" value={formatMoney(preview.amount, preview.currency)} strong />
+              {preview.claims && preview.claims > 1 && preview.per_claim ? <Line label={`Up to, for each of ${preview.claims} people`} value={formatMoney(preview.per_claim, preview.currency)} /> : null}
+              <T kind="small" muted>
+                {preview.claims && preview.claims > 1
+                  ? 'Each claim pays only its price. Whatever is not claimed comes back when it ends.'
+                  : 'Once it is claimed you pay only its price, and anything left comes back. Unclaimed, all of it comes back when it ends.'}
+              </T>
+            </Card>
+            <Pressable
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: accepted }}
+              onPress={() => setAccepted(value => !value)}
+              style={styles.terms}>
+              <View style={[styles.box, { borderColor: accepted ? theme.pink : theme.field, backgroundColor: accepted ? theme.pink : 'transparent' }]}>{accepted ? <Check color="#ffffff" size={16} /> : null}</View>
+              <T style={{ flex: 1 }}>{`I accept the gift terms: a claimed gift is not refunded, even if the wrong person claimed it${visibility === 'public' ? ', and anyone with the link can claim it' : ''}.`}</T>
+            </Pressable>
+            <Button
+              label={`Send gift for ${formatMoney(preview.amount, preview.currency)}`}
+              disabled={!accepted}
+              onPress={() => {
+                // The sheet closes first, so the PIN's own sheet can open in its place.
+                setSheet(false);
+                setTimeout(() => send.mutate(), sheetCloseMs);
+              }}
+            />
+            <Button kind="secondary" label="Change" onPress={() => setSheet(false)} />
+          </>
+        ) : null}
+      </Sheet>
     </Page>
   );
 }

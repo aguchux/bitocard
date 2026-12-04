@@ -22,6 +22,7 @@ import {
   verifyTransactionPinCode,
 } from "@/lib/account-actions";
 import { iconForLabel } from "@/lib/button-icons";
+import { sheetClass } from "./sheet";
 import { type PinPromptKind, pinPromptFor } from "@/lib/transaction-pin";
 import type { Market } from "@/lib/countries";
 import { PhoneInput } from "@bitocard/ui/phone-input";
@@ -342,9 +343,8 @@ export function PasswordForm() {
   );
 }
 
-/** A sheet pulled up from the bottom (`pin-sheet` in globals.css), the full width of a phone, centred and capped above. */
-const pinDialogClass =
-  "pin-sheet fixed inset-x-0 bottom-0 top-auto z-[70] mx-auto mb-0 max-h-[92vh] w-full max-w-[34rem] overflow-y-auto rounded-t-3xl bg-white p-0 pb-[env(safe-area-inset-bottom)] text-navy-900 shadow-2xl backdrop:bg-navy-950/80";
+/** The PIN's sheet: pulled up from the bottom on phones, a dialog in the middle from tablets up. */
+const pinDialogClass = sheetClass;
 
 function OtpInput({ value, onChange, invalid = false }: { value: string; onChange: (value: string) => void; invalid?: boolean }) {
   const inputs = useRef<Array<HTMLInputElement | null>>([]);

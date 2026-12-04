@@ -2,8 +2,9 @@
 
 import { useActionState, useState } from "react";
 import Link from "next/link";
-import { Globe2, LockKeyhole } from "lucide-react";
+import { Gift, Globe2, LockKeyhole } from "lucide-react";
 import { FormMessage, Submit, TextField } from "@/components/store/account-forms";
+import { Sheet } from "@/components/store/sheet";
 import { NetworkMark } from "@/components/app/airtime/network-mark";
 import { BannerField } from "./banner-field";
 import { type GiftSendState, sendGift } from "@/lib/gift-actions";
@@ -223,34 +224,45 @@ export function SendGiftForm({
         </select>
       </label>
 
-      {preview ? (
-        <div className="grid gap-3 rounded-2xl bg-slate-50 p-4">
-          <p className="text-sm text-slate-600">
-            {preview.claims && preview.claims > 1 && preview.per_claim ? (
-              <>
-                We set aside <strong className="text-navy-900">{money(preview.amount, preview.currency)}</strong> from your wallet now: up to {money(preview.per_claim, preview.currency)} for each of {preview.claims} people. Each claim pays only its price. Whatever is not claimed comes back when it ends.
-              </>
-            ) : (
-              <>
-                We set aside <strong className="text-navy-900">{money(preview.amount, preview.currency)}</strong> from your wallet now{kind === "gift_card" ? ", the most it can cost" : ""}. Once it is claimed you pay only its price, and anything left comes back. Unclaimed, all of it comes back when it ends.
-              </>
-            )}
-          </p>
-          {balance !== null && balance < preview.amount ? (
-            <p className="text-sm text-amber-800">
-              Your wallet has {money(balance, currency)}. <Link href="/account/wallet?add=1" className="font-semibold underline">Add funds</Link> first.
-            </p>
-          ) : null}
-          <label className="flex items-start gap-2 text-sm">
-            <input type="checkbox" name="terms" className="mt-1 size-4" required />
-            <span>
-              I accept the gift terms: a claimed gift is not refunded, even if the wrong person claimed it{visibility === "public" ? ", and anyone with the link can claim it" : ""}.
-            </span>
-          </label>
-        </div>
-      ) : null}
       <FormMessage state={edited ? {} : state} />
-      <Submit pending={pending}>{preview ? `Send ${claims > 1 ? "giveaway" : "gift"} for ${money(preview.amount, preview.currency)}` : `See the price of ${what}`}</Submit>
+      <Submit pending={pending}>{`See the price of ${what}`}</Submit>
+
+      {/* The price, once asked for: confirmed and sent from a sheet over the form, which stays as it was. */}
+      <Sheet open={Boolean(preview)} onClose={() => preview && changed()} title={claims > 1 ? "Confirm your giveaway" : "Confirm your gift"} icon={<Gift className="size-6" aria-hidden="true" />}>
+        {preview ? (
+          <div className="grid gap-4">
+            <p className="font-display text-3xl font-extrabold text-navy-900">{money(preview.amount, preview.currency)}</p>
+            <p className="text-sm text-slate-600">
+              {preview.claims && preview.claims > 1 && preview.per_claim ? (
+                <>
+                  We set aside <strong className="text-navy-900">{money(preview.amount, preview.currency)}</strong> from your wallet now: up to {money(preview.per_claim, preview.currency)} for each of {preview.claims} people. Each claim pays only its price. Whatever is not claimed comes back when it ends.
+                </>
+              ) : (
+                <>
+                  We set aside <strong className="text-navy-900">{money(preview.amount, preview.currency)}</strong> from your wallet now{kind === "gift_card" ? ", the most it can cost" : ""}. Once it is claimed you pay only its price, and anything left comes back. Unclaimed, all of it comes back when it ends.
+                </>
+              )}
+            </p>
+            {balance !== null && balance < preview.amount ? (
+              <p className="text-sm text-amber-800">
+                Your wallet has {money(balance, currency)}. <Link href="/account/wallet?add=1" className="font-semibold underline">Add funds</Link> first.
+              </p>
+            ) : null}
+            <label className="flex items-start gap-2 rounded-2xl bg-slate-50 p-4 text-sm">
+              <input type="checkbox" name="terms" className="mt-1 size-4" required />
+              <span>
+                I accept the gift terms: a claimed gift is not refunded, even if the wrong person claimed it{visibility === "public" ? ", and anyone with the link can claim it" : ""}.
+              </span>
+            </label>
+            <div className="grid gap-2 sm:flex sm:flex-wrap sm:gap-3">
+              <Submit pending={pending} className="w-full sm:w-auto">{`Send ${claims > 1 ? "giveaway" : "gift"} for ${money(preview.amount, preview.currency)}`}</Submit>
+              <button type="button" onClick={changed} className="inline-flex min-h-12 items-center justify-center rounded-xl px-4 font-semibold text-slate-600 hover:text-navy-900">
+                Change
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </Sheet>
     </form>
   );
 }

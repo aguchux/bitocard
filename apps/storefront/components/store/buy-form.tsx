@@ -9,6 +9,7 @@ import { type PaymentChoice, paymentMethodsFor } from "@/lib/payment-methods";
 import { prefillFrom } from "@/lib/quick-buy";
 import { FormMessage, Submit, TextField } from "./account-forms";
 import { PaymentMethodHeading } from "./payment-method-heading";
+import { Sheet } from "./sheet";
 
 /** Bought several at a time, each its own code. */
 const multiples = new Set(["gift_cards", "software"]);
@@ -275,9 +276,11 @@ export function BuyForm({
         </fieldset>
       ) : null}
 
+      {/* The price, once asked for: confirmed and paid in a sheet over the form, which stays as it was. */}
+      <Sheet open={Boolean(preview && payOption)} onClose={() => preview && setDismissed(preview.quote_id)} title="Confirm your payment" icon={<Wallet className="size-6" aria-hidden="true" />}>
       {preview && payOption ? (
-        <div className="space-y-3 rounded-2xl bg-slate-50 p-4" role="status">
-          <p className="text-sm text-slate-600">You pay</p>
+        <div className="space-y-4" role="status">
+          <p className="text-sm text-slate-600">{product.name}: you pay</p>
           <p className="font-display text-3xl font-extrabold text-navy-900">{formatFace(preview.amount, preview.currency)}</p>
           {options.length > 1 ? (
             // Which wallet pays: kept out of the form's change handler, which would drop the price shown.
@@ -320,11 +323,11 @@ export function BuyForm({
             </>
           )}
           {payOption.enough && payOption.amount !== null ? (
-            <div className="flex flex-wrap gap-3">
-              <Submit pending={pending} className="text-lg">
+            <div className="grid gap-2 sm:flex sm:flex-wrap sm:gap-3">
+              <Submit pending={pending} className="w-full text-lg sm:w-auto">
                 <Wallet className="size-4" aria-hidden="true" /> Pay {formatFace(payOption.amount, payOption.currency)}
               </Submit>
-              <button type="button" onClick={() => setDismissed(preview.quote_id)} className="inline-flex min-h-12 items-center rounded-xl px-4 font-semibold text-slate-600 hover:text-navy-900">
+              <button type="button" onClick={() => setDismissed(preview.quote_id)} className="inline-flex min-h-12 items-center justify-center rounded-xl px-4 font-semibold text-slate-600 hover:text-navy-900">
                 Change
               </button>
             </div>
@@ -337,12 +340,12 @@ export function BuyForm({
             </Link>
           )}
         </div>
-      ) : (
-        <Submit pending={pending} className="w-full text-lg sm:w-auto">
+      ) : null}
+      </Sheet>
+      <Submit pending={pending} className="w-full text-lg sm:w-auto">
           {payingFromWallet ? <Wallet className="size-4" aria-hidden="true" /> : <Lock className="size-4" aria-hidden="true" />}
           {sandbox && !payingFromWallet ? "Place a test order" : payingFromWallet ? "See the price" : "Continue to payment"}
-        </Submit>
-      )}
+      </Submit>
       <p className="text-xs text-slate-500">
         {sandbox
           ? "Checkout is in test mode: no money is taken and codes are not real."

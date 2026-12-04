@@ -8,6 +8,7 @@ import { type FormState, startCheckout } from "@/lib/account-actions";
 import { detectNetwork, topUpProducts } from "@/lib/topup";
 import { BrandImage } from "./brand-image";
 import { FormMessage, Submit, TextField } from "./account-forms";
+import { Sheet } from "./sheet";
 
 type Category = "airtime" | "data";
 const tabs: Array<{ category: Category; label: string }> = [
@@ -254,31 +255,37 @@ export function TopUpForm({ country, currency, wallet, signedIn, back, initial =
         </div>
       ) : null}
 
-      {preview && payOption ? (
-        <div className="space-y-3 rounded-2xl bg-slate-50 p-4" role="status">
-          <p className="text-sm text-slate-600">You pay</p>
-          <p className="font-display text-3xl font-extrabold text-navy-900">{formatFace(preview.amount, preview.currency)}</p>
-          {payOption.enough ? (
-            <div className="flex flex-wrap gap-3">
-              <Submit pending={pending} className="text-lg">
-                <Wallet className="size-4" aria-hidden="true" /> Pay {formatFace(payOption.amount ?? preview.amount, payOption.currency)}
-              </Submit>
-              <button type="button" onClick={() => setDismissed(preview.quote_id)} className="inline-flex min-h-12 items-center rounded-xl px-4 font-semibold text-slate-600 hover:text-navy-900">
-                Change
-              </button>
-            </div>
-          ) : (
-            <a href="/account/wallet" className="inline-flex min-h-12 items-center gap-2 rounded-xl bg-navy-900 px-5 font-semibold text-white hover:bg-navy-800">
-              <Wallet className="size-4" aria-hidden="true" /> Top up your wallet
-            </a>
-          )}
-        </div>
-      ) : (
-        <Submit pending={pending || !product} className="w-full text-lg sm:w-auto">
-          {walletReady ? <Wallet className="size-4" aria-hidden="true" /> : <Lock className="size-4" aria-hidden="true" />}
-          See the price
-        </Submit>
-      )}
+      {/* The price, once asked for: confirmed and paid in a sheet over the form, which stays as it was. */}
+      <Sheet open={Boolean(preview && payOption)} onClose={() => preview && setDismissed(preview.quote_id)} title="Confirm your payment" icon={<Wallet className="size-6" aria-hidden="true" />}>
+        {preview && payOption ? (
+          <div className="space-y-4" role="status">
+            <p className="text-sm text-slate-600">{product ? `${product.name}: you pay` : "You pay"}</p>
+            <p className="font-display text-3xl font-extrabold text-navy-900">{formatFace(preview.amount, preview.currency)}</p>
+            <p className="text-sm text-slate-600">
+              From your wallet: {formatFace(payOption.balance, payOption.currency)}
+              {payOption.enough && payOption.amount !== null ? `, leaving ${formatFace(payOption.balance - payOption.amount, payOption.currency)}.` : "."}
+            </p>
+            {payOption.enough ? (
+              <div className="grid gap-2 sm:flex sm:flex-wrap sm:gap-3">
+                <Submit pending={pending} className="w-full text-lg sm:w-auto">
+                  <Wallet className="size-4" aria-hidden="true" /> Pay {formatFace(payOption.amount ?? preview.amount, payOption.currency)}
+                </Submit>
+                <button type="button" onClick={() => setDismissed(preview.quote_id)} className="inline-flex min-h-12 items-center justify-center rounded-xl px-4 font-semibold text-slate-600 hover:text-navy-900">
+                  Change
+                </button>
+              </div>
+            ) : (
+              <a href="/account/wallet" className="inline-flex min-h-12 items-center gap-2 rounded-xl bg-navy-900 px-5 font-semibold text-white hover:bg-navy-800">
+                <Wallet className="size-4" aria-hidden="true" /> Top up your wallet
+              </a>
+            )}
+          </div>
+        ) : null}
+      </Sheet>
+      <Submit pending={pending || !product} className="w-full text-lg sm:w-auto">
+        {walletReady ? <Wallet className="size-4" aria-hidden="true" /> : <Lock className="size-4" aria-hidden="true" />}
+        See the price
+      </Submit>
       <p className="text-xs text-slate-500">You see the price before it is taken from your wallet. If we cannot deliver it, it goes back to your wallet in full.</p>
     </form>
   );

@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { useState } from 'react';
 
+import { Sheet, sheetCloseMs } from '@/components/sheet';
 import { SkeletonDetail } from '@/components/skeleton';
 import { NetworkChips, NumberChips } from '@/components/airtime';
 import { Button, Card, Field, Line, Notice, Page, T } from '@/components/ui';
@@ -28,6 +29,8 @@ export default function BuyAirtime() {
   const [amount, setAmount] = useState('');
   const [quote, setQuote] = useState<AirtimePurchaseQuote | null>(null);
   const [problem, setProblem] = useState<{ text: string; code?: string } | null>(null);
+  // The price is confirmed in a sheet over the form (pulled up on phones, centred on wide screens).
+  const [sheet, setSheet] = useState(false);
 
   const currency = pool.data?.currency ?? customer?.currency ?? 'NGN';
   const open = (pool.data?.networks ?? []).filter(item => item.open && item.available > 0);
@@ -42,12 +45,18 @@ export default function BuyAirtime() {
     return { network: chosen.network, amount: checked.amount, phone };
   };
   const failed = (error: Error) => setProblem({ text: error.message, code: error instanceof ApiError ? error.code : undefined });
-  const forget = () => setQuote(null);
+  const forget = () => {
+    setQuote(null);
+    setSheet(false);
+  };
 
   const preview = useMutation({
     mutationFn: () => api<AirtimePurchaseQuote>('/v1/store/airtime/purchases', { body: { ...order(), preview: true } }),
     onMutate: () => setProblem(null),
-    onSuccess: setQuote,
+    onSuccess: next => {
+      setQuote(next);
+      setSheet(true);
+    },
     onError: failed,
   });
   const pay = useMutation({
@@ -111,20 +120,37 @@ export default function BuyAirtime() {
       {problem ? <Notice tone="bad">{problem.text}</Notice> : null}
       {problem?.code === 'wallet_balance_low' ? <Button kind="secondary" label="Add funds" onPress={() => router.push({ pathname: '/add-funds', params: { currency } })} /> : null}
       {quote ? (
-        <>
-          <Card>
-            <Line label="Airtime" value={formatMoney(quote.amount, quote.currency, { cents: false })} />
-            <Line label="To" value={localNumber(quote.phone)} />
-            <Line label="You pay" value={formatMoney(quote.price, quote.currency)} strong />
-          </Card>
-          <T kind="small" muted>
-            Our team sends it within the hour, or the money goes back to your wallet.
-          </T>
-          <Button label={`Pay ${formatMoney(quote.price, quote.currency)}`} onPress={() => pay.mutate()} busy={pay.isPending} />
-        </>
+        <Button label={`Review and pay ${formatMoney(quote.price, quote.currency)}`} onPress={() => setSheet(true)} busy={pay.isPending} />
       ) : (
         <Button label="See the price" onPress={() => preview.mutate()} busy={preview.isPending} disabled={!phone} />
       )}
+
+      <Sheet visible={sheet && Boolean(quote)} onClose={() => setSheet(false)} label="Confirm your payment">
+        {quote ? (
+          <>
+            <T kind="heading" accessibilityRole="header">
+              Confirm your payment
+            </T>
+            <Card>
+              <Line label="Airtime" value={formatMoney(quote.amount, quote.currency, { cents: false })} />
+              <Line label="To" value={localNumber(quote.phone)} />
+              <Line label="You pay" value={formatMoney(quote.price, quote.currency)} strong />
+            </Card>
+            <T kind="small" muted>
+              Our team sends it within the hour, or the money goes back to your wallet.
+            </T>
+            <Button
+              label={`Pay ${formatMoney(quote.price, quote.currency)}`}
+              onPress={() => {
+                // The sheet closes first, so the PIN's own sheet can open in its place.
+                setSheet(false);
+                setTimeout(() => pay.mutate(), sheetCloseMs);
+              }}
+            />
+            <Button kind="secondary" label="Change" onPress={() => setSheet(false)} />
+          </>
+        ) : null}
+      </Sheet>
     </Page>
   );
 }
