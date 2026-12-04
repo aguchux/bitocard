@@ -1,6 +1,6 @@
 // Confirming a price: "See the price" asks for it, and the price is shown and paid in a sheet over the form (pulled up
 // on phones, centred from tablets up), never below the form.
-import { createElement } from "react";
+import { type ComponentProps, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test, vi } from "vitest";
 
@@ -10,7 +10,7 @@ vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
 describe("the price sheet", () => {
   test("is a sheet on phones and a centred dialog from tablets up, with its title and a close button", async () => {
     const { Sheet } = await import("../components/store/sheet");
-    const html = renderToStaticMarkup(createElement(Sheet, { open: false, onClose: () => undefined, title: "Confirm your payment", children: "₦1,000" }));
+    const html = renderToStaticMarkup(createElement(Sheet, { open: false, onClose: () => undefined, title: "Confirm your payment" } as ComponentProps<typeof Sheet>, "₦1,000"));
     expect(html).toMatch(/^<dialog/);
     expect(html).toContain("rounded-t-3xl");
     expect(html).toContain("sm:my-auto");
