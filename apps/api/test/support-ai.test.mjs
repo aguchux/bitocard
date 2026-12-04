@@ -22,6 +22,7 @@ before(async () => {
       ANTHROPIC_API_KEY: 'good-anthropic-bitocard',
       OPENAI_API_KEY: 'good-openai-bitocard',
       ANTHROPIC_PRICES: 'claude-haiku-5-5 1 5 0.1',
+      ANTHROPIC_WORKSPACE_ID: 'wrkspc_bitocard',
       AI_BITOCARD_MODELS: 'anthropic:claude-haiku-5-5, openai:gpt-5-mini, deepseek:deepseek-chat',
       AI_MONTHLY_REPLIES: '2',
     },
@@ -39,6 +40,17 @@ after(async () => {
 const request = { system: 'You are a support assistant.', context: '# About the store\nWe sell gift cards.', messages: [{ role: 'user', content: 'Hi' }], tools: [{ name: 'search_products', description: 'Search', parameters: { type: 'object', properties: { query: { type: 'string' } } } }], maxTokens: 300 };
 
 describe('the adapters', () => {
+  test('Anthropic: a workspace ID is sent as anthropic-workspace-id (keys not made in a workspace need it), never otherwise', async () => {
+    await new AnthropicProvider({ apiKey: 'good-key', baseUrl: ai.url, workspaceId: ' wrkspc_123 ' }).reply({ ...request, tools: [], model: 'claude-haiku-5-5' });
+    assert.equal(ai.state.calls.at(-1).headers['anthropic-workspace-id'], 'wrkspc_123');
+    await new AnthropicProvider({ apiKey: 'good-key', baseUrl: ai.url }).reply({ ...request, tools: [], model: 'claude-haiku-5-5' });
+    assert.equal(ai.state.calls.at(-1).headers['anthropic-workspace-id'], undefined);
+    // BitoCard's own key takes the Workspace ID setting; resellers' own keys never get it.
+    await service.bitocardProvider('anthropic').reply({ ...request, tools: [], model: 'claude-haiku-5-5' });
+    assert.equal(ai.state.calls.at(-1).headers['anthropic-workspace-id'], 'wrkspc_bitocard');
+    ai.state.calls.length = 0;
+  });
+
   test('Anthropic: knowledge as a cached system block, tools as input_schema, tool calls and cached usage read back', async () => {
     const claude = new AnthropicProvider({ apiKey: 'good-key', baseUrl: ai.url });
     ai.state.tool = { name: 'search_products', arguments: { query: 'amazon' } };

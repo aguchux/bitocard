@@ -280,6 +280,7 @@ export const configSchema = z.object({
   ANTHROPIC_API_KEY: z.string().optional(),
   ANTHROPIC_API_URL: z.string().url().default('https://api.anthropic.com'),
   ANTHROPIC_PRICES: z.string().optional(),
+  ANTHROPIC_WORKSPACE_ID: z.string().optional(),
   OPENAI_API_KEY: z.string().optional(),
   OPENAI_API_URL: z.string().url().default('https://api.openai.com'),
   OPENAI_PRICES: z.string().optional(),

@@ -24,6 +24,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 const { default: HelenPage } = await import("@/app/(console)/support/helen/page");
+const { default: HelenIndexPage } = await import("@/app/(console)/support/helen-index/page");
 
 const slow = { timeout: 10000 };
 let asked: Array<Record<string, unknown>>;
@@ -68,6 +69,19 @@ afterEach(() => {
 });
 
 describe("Support > Helen", () => {
+  test("what Helen reads is its own page, not under the conversation", async () => {
+    render(
+      <AdminProviders>
+        <AdminGate>
+          <HelenIndexPage />
+        </AdminGate>
+      </AdminProviders>,
+    );
+    expect(await screen.findByText(/120 records and guide sections in 400 pieces/, undefined, slow)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Update now" })).toBeTruthy();
+    expect(screen.queryByLabelText("Your question")).toBeNull();
+  });
+
   test("asking starts a conversation, shown with what Helen read and links into the admin app", async () => {
     render(
       <AdminProviders>
@@ -77,8 +91,7 @@ describe("Support > Helen", () => {
       </AdminProviders>,
     );
     expect(await screen.findByText("Ask Helen anything about BitoCard", undefined, slow)).toBeTruthy();
-    expect(await screen.findByText(/120 records and guide sections in 400 pieces/, undefined, slow)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Update now" })).toBeTruthy();
+    expect(screen.queryByText(/records and guide sections/)).toBeNull();
 
     fireEvent.change(screen.getByLabelText("Your question"), { target: { value: "How do bank deposits get credited?" } });
     fireEvent.click(screen.getByRole("button", { name: "Ask" }));

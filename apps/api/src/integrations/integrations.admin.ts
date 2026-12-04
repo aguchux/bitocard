@@ -185,7 +185,8 @@ export class IntegrationsAdminService {
     if (!apiKey) message = 'Set the API key first.';
     else {
       try {
-        const models = await aiProvider(provider, { apiKey, baseUrl }).check();
+        const workspaceId = provider === 'anthropic' ? String(config.ANTHROPIC_WORKSPACE_ID ?? '') : undefined;
+        const models = await aiProvider(provider, { apiKey, baseUrl, workspaceId }).check();
         ok = true;
         message = models.length ? `The key can use ${models.length} models.` : null;
       } catch (error) {

@@ -80,7 +80,8 @@ export class AiService {
 
   private bitocardProvider(provider: AiProviderName): AiProvider | null {
     const apiKey = this.setting(keys[provider].key)?.trim();
-    return apiKey ? aiProvider(provider, { apiKey, baseUrl: this.setting(keys[provider].url) ?? '' }) : null;
+    const workspaceId = provider === 'anthropic' ? this.setting('ANTHROPIC_WORKSPACE_ID') : undefined;
+    return apiKey ? aiProvider(provider, { apiKey, baseUrl: this.setting(keys[provider].url) ?? '', workspaceId }) : null;
   }
 
   /** Test connection for BitoCard's own key. */

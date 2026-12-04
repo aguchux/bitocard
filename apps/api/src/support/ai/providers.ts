@@ -91,10 +91,11 @@ type AnthropicReply = { content?: AnthropicBlock[]; stop_reason?: string; usage?
 /** Anthropic's Messages API. The knowledge document is a cached system block (`cache_control`), so repeats are cheap. */
 export class AnthropicProvider implements AiProvider {
   readonly name = 'anthropic' as const;
-  constructor(private readonly options: { apiKey: string; baseUrl: string }) {}
+  constructor(private readonly options: AiProviderOptions) {}
 
   private headers() {
-    return { 'x-api-key': this.options.apiKey.trim(), 'anthropic-version': '2023-06-01' };
+    const workspace = this.options.workspaceId?.trim();
+    return { 'x-api-key': this.options.apiKey.trim(), 'anthropic-version': '2023-06-01', ...(workspace ? { 'anthropic-workspace-id': workspace } : {}) };
   }
 
   private url(path: string) {
@@ -236,7 +237,10 @@ export async function openAiEmbeddings(options: { apiKey: string; baseUrl: strin
 /** Providers whose models read photos (DeepSeek's API takes text only). */
 export const visionProviders: readonly AiProviderName[] = ['anthropic', 'openai'];
 
-export function aiProvider(name: AiProviderName, options: { apiKey: string; baseUrl: string }): AiProvider {
+/** `workspaceId` (Anthropic only): sent as `anthropic-workspace-id`, which a key not made inside a workspace needs. */
+export type AiProviderOptions = { apiKey: string; baseUrl: string; workspaceId?: string };
+
+export function aiProvider(name: AiProviderName, options: AiProviderOptions): AiProvider {
   return name === 'anthropic' ? new AnthropicProvider(options) : new OpenAiCompatibleProvider(name, options);
 }
 

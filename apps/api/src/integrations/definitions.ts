@@ -155,6 +155,7 @@ const integrationKeyList = [
   'ANTHROPIC_API_KEY',
   'ANTHROPIC_API_URL',
   'ANTHROPIC_PRICES',
+  'ANTHROPIC_WORKSPACE_ID',
   'OPENAI_API_KEY',
   'OPENAI_API_URL',
   'OPENAI_PRICES',
@@ -570,6 +571,7 @@ const platformGroups: Array<Omit<IntegrationGroup, 'section' | 'adapterReady'>> 
     description: 'Claude models for support bots that run on BitoCard’s keys (every store, within its free allowance). Stores using their own Anthropic key never use this one. Test connection lists the models the key can use.',
     fields: [
       secret('ANTHROPIC_API_KEY', 'API key', { help: 'Anthropic Console > Settings > API keys.' }),
+      field('ANTHROPIC_WORKSPACE_ID', 'Workspace ID', { required: false, help: 'Only for a key not made inside a workspace (Anthropic then asks which workspace each request is for): Anthropic Console > Settings > Workspaces, the workspace’s ID (wrkspc_…). Leave empty for a key made inside a workspace.' }),
       field('ANTHROPIC_PRICES', 'Prices', { required: false, help: 'For usage costs: one model per line or separated by semicolons, with its input, output and cached-input price in US dollars per million tokens, for example claude-haiku-5-5 1 5 0.1. Without a price, usage is counted but costs show as 0.' }),
       field('ANTHROPIC_API_URL', 'API address override', { kind: 'url', help: 'Leave as the default (https://api.anthropic.com).' }),
     ],
