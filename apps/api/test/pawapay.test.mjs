@@ -102,13 +102,15 @@ describe('pawaPay top-ups', () => {
     assert.equal((await admin.get('/v1/admin/ledger/check')).json.ok, true);
   });
 
-  test('providers taking whole amounts refuse pennies at the quote; other markets need the international plan', async () => {
+  test('providers taking whole amounts refuse pennies at the quote; other markets are not refused for a plan', async () => {
     const { browser } = await ghanaReseller();
     const product = await prisma.product.findUniqueOrThrow({ where: { key: mtnGhana } });
     const pennies = await browser.post('/v1/quotes', { product_id: product.id, face_value: 5050, recipient: { phone: '0241234567' } });
     assert.deepEqual([pennies.status, pennies.json.error.param], [400, 'face_value']);
     const kenya = await prisma.product.findUniqueOrThrow({ where: { key: 'mobile_money:KE:m-pesa:kes' } });
-    assert.equal((await browser.post('/v1/quotes', { product_id: kenya.id, face_value: 100000, recipient: { phone: '0712345678' } })).json.error.code, 'international_selling_required');
+    // Reseller plans are gone: another market's product is priced like any other (here refused only for want of a
+    // Kenyan shilling rate in the test database).
+    assert.equal((await browser.post('/v1/quotes', { product_id: kenya.id, face_value: 100000, recipient: { phone: '0712345678' } })).json.error.code, 'conversion_unavailable');
   });
 
   test('a rejected payout fails the order and releases the money', async () => {

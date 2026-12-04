@@ -1,7 +1,7 @@
 // Reseller sign-up, sign-in, sessions, email verification and password reset.
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
-import { appOrigin, client, fakeService, lastEmailCode, lastSmsCode, startApp } from './helpers.mjs';
+import { appOrigin, client, fakeService, lastEmailCode, lastSmsCode, passTwoStep, startApp } from './helpers.mjs';
 
 let server;
 let base;
@@ -19,11 +19,17 @@ const password = 'correct horse battery';
 let counter = 0;
 const uniqueEmail = () => `reseller${(counter += 1)}-${Date.now()}@example.com`;
 
-async function signUp(overrides = {}) {
+/**
+ * A new reseller, signed in. SHQ requires two-step sign-in of everyone, so the session finishes it (an authenticator)
+ * unless `pending` is asked for; `code` is the email confirmation code sent at sign-up, read before that.
+ */
+async function signUp(overrides = {}, { pending = false } = {}) {
   const browser = client(base);
   const email = overrides.email ?? uniqueEmail();
   const result = await browser.post('/v1/auth/signup', { name: 'Ada Obi', email, password, country: 'NG', ...overrides });
-  return { browser, email, ...result };
+  const code = result.status === 201 ? await lastEmailCode(server.app, email) : null;
+  if (result.status === 201 && !pending) await passTwoStep(browser);
+  return { browser, email, code, ...result };
 }
 
 describe('sign-up', () => {
@@ -46,8 +52,8 @@ describe('sign-up', () => {
   });
 
   test('emails a 6-digit confirmation code', async () => {
-    const { email } = await signUp();
-    assert.match((await lastEmailCode(server.app, email)) ?? '', /^\d{6}$/);
+    const { code } = await signUp();
+    assert.match(code ?? '', /^\d{6}$/);
   });
 
   test('normalises the email address', async () => {
@@ -112,8 +118,7 @@ describe('breached-password check', () => {
 
 describe('email verification', () => {
   test('a wrong code is refused; the right code confirms the email once', async () => {
-    const { browser, email } = await signUp();
-    const code = await lastEmailCode(server.app, email);
+    const { browser, code } = await signUp();
     const wrong = await browser.post('/v1/auth/email/verify', { code: code === '000000' ? '111111' : '000000' });
     assert.deepEqual([wrong.status, wrong.json.error.code], [400, 'code_invalid']);
 
@@ -126,8 +131,7 @@ describe('email verification', () => {
   });
 
   test('five wrong attempts lock the code', async () => {
-    const { browser, email } = await signUp();
-    const code = await lastEmailCode(server.app, email);
+    const { browser, code } = await signUp();
     const wrong = code === '000000' ? '111111' : '000000';
     for (let n = 0; n < 5; n += 1) await browser.post('/v1/auth/email/verify', { code: wrong });
     const locked = await browser.post('/v1/auth/email/verify', { code });
@@ -135,8 +139,7 @@ describe('email verification', () => {
   });
 
   test('parallel wrong codes never get more than five tries', async () => {
-    const { browser, email } = await signUp();
-    const code = await lastEmailCode(server.app, email);
+    const { browser, code } = await signUp();
     const wrong = code === '000000' ? '111111' : '000000';
     const answers = await Promise.all(Array.from({ length: 20 }, () => browser.post('/v1/auth/email/verify', { code: wrong })));
     assert.equal(answers.filter(answer => answer.json.error?.code === 'code_invalid').length, 5, 'only five guesses are ever compared');
@@ -312,6 +315,7 @@ describe('mobile number', () => {
       await app.app.get(PrismaService).country.update({ where: { code: 'NG' }, data: { smsProvider: 'termii' } });
       const browser = client(app.base);
       await browser.post('/v1/auth/signup', { name: 'Ada', email: uniqueEmail(), password, country: 'NG' });
+      await passTwoStep(browser);
       const phone = nextPhone();
       const first = await browser.post('/v1/auth/phone', { phone });
       assert.deepEqual([first.status, first.json.error.code], [502, 'sms_delivery_failed']);
@@ -332,6 +336,7 @@ describe('email delivery failures', () => {
       const browser = client(app.base);
       const signup = await browser.post('/v1/auth/signup', { name: 'Ada', email: uniqueEmail(), password, country: 'NG' });
       assert.equal(signup.status, 201);
+      await passTwoStep(browser);
       const resend = await browser.post('/v1/auth/email/resend');
       assert.deepEqual([resend.status, resend.json.error.code], [502, 'email_delivery_failed']);
     } finally {

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { EmailService } from '../dist/notifications/email.service.js';
-import { client, startApp } from './helpers.mjs';
+import { client, passTwoStep, startApp } from './helpers.mjs';
 
 const password = 'correct horse battery';
 let server;
@@ -20,6 +20,7 @@ const idem = () => ({ 'idempotency-key': `team-${(counter += 1)}-${Date.now()}` 
 async function owner() {
   const browser = client(server.base);
   const { json } = await browser.post('/v1/auth/signup', { name: 'Owner', email: unique('owner'), password, country: 'KE', business_name: 'Owner Digital' });
+  await passTwoStep(browser);
   return { browser, resellerId: json.memberships[0].reseller.id };
 }
 
@@ -56,6 +57,7 @@ describe('inviting', () => {
     assert.equal(signup.json.memberships.length, 1);
     assert.deepEqual([signup.json.memberships[0].reseller.id, signup.json.memberships[0].role], [resellerId, 'finance']);
     assert.equal(signup.json.user.email_verified, true);
+    await passTwoStep(newcomer);
     assert.equal((await browser.get('/v1/team')).json.invitations.length, 0, 'no longer pending');
   });
 
@@ -64,6 +66,7 @@ describe('inviting', () => {
     const email = unique('dev');
     const existing = client(server.base);
     await existing.post('/v1/auth/signup', { name: 'Chidi', email, password, country: 'NG' });
+    await passTwoStep(existing);
     await invite(browser, email, 'support');
     const accepted = await existing.post('/v1/team/invitations/accept', { token: invitationToken(email) });
     assert.equal(accepted.status, 200);
@@ -119,6 +122,7 @@ describe('managing members', () => {
     await invite(team.browser, email, role);
     const member = client(server.base);
     const { json } = await member.post('/v1/auth/signup', { name: 'Member', email, password, invitation_token: invitationToken(email) });
+    await passTwoStep(member);
     return { ...team, member, memberId: json.user.id };
   }
 
@@ -164,6 +168,7 @@ describe('opening an own reseller account', () => {
     await invite(browser, email);
     const leaver = client(server.base);
     const { json } = await leaver.post('/v1/auth/signup', { name: 'Chidi', email, password, invitation_token: invitationToken(email) });
+    await passTwoStep(leaver);
     assert.equal((await browser.delete(`/v1/team/members/${json.user.id}`)).status, 204);
     assert.equal((await leaver.get('/v1/auth/session')).json.memberships.length, 0);
 
@@ -186,12 +191,14 @@ describe('opening an own reseller account', () => {
     await invite(browser, email);
     const staff = client(server.base);
     await staff.post('/v1/auth/signup', { name: 'Chidi', email, password, invitation_token: invitationToken(email) });
+    await passTwoStep(staff);
     const opened = await staff.post('/v1/auth/reseller-account', { business_name: 'Chidi Digital', country: 'NG' });
     assert.equal(opened.status, 201);
     assert.deepEqual(opened.json.memberships.map(m => [m.reseller.id === resellerId, m.role]), [[true, 'developer'], [false, 'owner']]);
 
     const fresh = client(server.base);
     await fresh.post('/v1/auth/signup', { name: 'Eve', email: unique('fresh'), password, country: 'NG' });
+    await passTwoStep(fresh);
     const unconfirmed = await fresh.post('/v1/auth/reseller-account', { business_name: 'Eve Digital', country: 'NG' });
     assert.deepEqual([unconfirmed.status, unconfirmed.json.error.code], [403, 'email_unverified']);
     assert.equal((await client(server.base).post('/v1/auth/reseller-account', { business_name: 'X Digital', country: 'NG' })).status, 401);

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
 import { SignJWT, exportJWK, generateKeyPair } from 'jose';
-import { appOrigin, client, fakeService, lastEmailCode, startApp } from './helpers.mjs';
+import { appOrigin, client, fakeService, lastEmailCode, passTwoStep, startApp } from './helpers.mjs';
 
 const clientId = 'test-client.apps.googleusercontent.com';
 let server;
@@ -123,6 +123,8 @@ describe('signing up and in', () => {
     assert.equal(session.status, 200);
     assert.deepEqual([session.json.user.email, session.json.user.email_verified, session.json.user.has_password], [email, true, false]);
     assert.deepEqual(session.json.memberships, [], 'no reseller account until onboarding');
+    // SHQ requires two-step sign-in of everyone: onboarding comes after it.
+    await passTwoStep(browser);
 
     const onboarded = await browser.post('/v1/auth/reseller-account', { business_name: 'Grace Digital', country: 'NG' });
     assert.equal(onboarded.status, 201, JSON.stringify(onboarded.json));
@@ -191,6 +193,7 @@ describe('protections', () => {
     const email = uniqueEmail();
     const browser = client(server.base);
     await browser.post('/v1/auth/signup', { name: 'Ada', email, password: 'correct horse battery', country: 'NG' });
+    await passTwoStep(browser);
     const userId = (await browser.get('/v1/auth/session')).json.user.id;
     const linked = await googleSignIn({ sub: `sub-${email}`, email: `other-${email}` }, { browser, startQuery: '?intent=link' });
     assert.equal(linked.location.searchParams.get('auth_error'), null);

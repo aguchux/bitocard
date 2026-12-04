@@ -1,7 +1,7 @@
 import { categoryLabels, navigationGroups, productSources, quickBuyCategories, sectionIcons } from '../../storefront/layout.js';
 import { storeTemplates, templateKeys } from '../../stores/templates.js';
 import { array, bool, constant, int, list, listExample, nullable, nullableInt, nullableStr, nullableTime, objectSchema, oneOf, ref, type Schema, shape, str, time, uuid } from '../schema.js';
-import { category } from './commerce.js';
+import { category, giftCardCountriesExample, giftCardCountriesSchema, giftCardFacetsExample, giftCardFacetsSchema, giftCardFields, noGiftCardExample } from './commerce.js';
 import type { DocsArea } from './index.js';
 
 const groupKeys = navigationGroups.map(group => group.key);
@@ -276,6 +276,7 @@ const productProperties: Record<string, Schema> = {
     ),
   ),
   description: nullableStr('About the product.'),
+  ...giftCardFields,
   logo_url: nullableStr('The product logo from BitoCard files: the product image, else the brand logo; or null.'),
   brand: ref('StoreBrand'),
 };
@@ -463,6 +464,7 @@ const mtnProduct = {
   to: 5_000_000,
   price: null,
   description: 'Top up any MTN Nigeria prepaid line.',
+  ...noGiftCardExample,
   logo_url: null,
   brand: mtnBrand,
 };
@@ -778,6 +780,8 @@ export const storesDocs: DocsArea = {
         countries: [],
       },
     },
+    'GET /v1/store/gift-card-countries': { status: 200, description: 'Countries the gift cards on sale are redeemed in, by name.', schema: giftCardCountriesSchema, example: giftCardCountriesExample },
+    'GET /v1/store/gift-card-facets': { status: 200, description: 'How many gift cards on sale fall under each category, redemption channel and rating.', schema: giftCardFacetsSchema, example: giftCardFacetsExample },
     'GET /v1/store/categories': { status: 200, description: 'Categories on sale.', schema: list(ref('StoreCategory'), {}, false), example: { object: 'list', data: [giftCards, airtime, data, bills, payTv] } },
     'GET /v1/store/brands': {
       status: 200,

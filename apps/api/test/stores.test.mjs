@@ -1,7 +1,7 @@
 // Reseller onboarding, stores, subdomains, publishing and the public storefront lookup.
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
-import { adminClient, client, lastEmailCode, resellerClient, startApp } from './helpers.mjs';
+import { adminClient, client, lastEmailCode, passTwoStep, resellerClient, startApp } from './helpers.mjs';
 
 let server;
 let admin;
@@ -110,7 +110,9 @@ describe('onboarding the country', () => {
 
 describe('publishing and the public storefront', () => {
   test('publishing needs a confirmed email; a published store is public with its currency', async () => {
-    const unverified = await resellerClient(server);
+    // The authenticator, not the emailed code, so the owner's email stays unconfirmed.
+    const unverified = await resellerClient(server, { mfa: false });
+    await passTwoStep(unverified.browser);
     const draft = (await unverified.browser.post('/v1/stores', { name: 'Draft', subdomain: sub('draft') })).json;
     assert.equal((await unverified.browser.post(`/v1/stores/${draft.id}/publish`)).json.error.code, 'email_verification_required');
     assert.equal((await client(server.base).get(`/v1/storefronts/${draft.subdomain}`)).status, 404, 'drafts are not public');

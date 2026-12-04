@@ -18667,6 +18667,12 @@
                       "recipient_type": "phone",
                       "description": "Top up any MTN Nigeria prepaid line.",
                       "redeem_instructions": null,
+                      "gift_card_primary_category": null,
+                      "gift_card_categories": [],
+                      "gift_card_redemption_channels": [],
+                      "gift_card_countries": [],
+                      "gift_card_redemption_scope": null,
+                      "rating": null,
                       "logo_url": null,
                       "image_url": null,
                       "listed": true,
@@ -18706,6 +18712,12 @@
                       "recipient_type": "none",
                       "description": null,
                       "redeem_instructions": "Redeem at amazon.com/redeem.",
+                      "gift_card_primary_category": null,
+                      "gift_card_categories": [],
+                      "gift_card_redemption_channels": [],
+                      "gift_card_countries": [],
+                      "gift_card_redemption_scope": null,
+                      "rating": null,
                       "logo_url": null,
                       "image_url": "https://bitocard.com/brand-cards/amazon.webp",
                       "listed": false,
@@ -18842,7 +18854,68 @@
         ],
         "responses": {
           "200": {
-            "description": ""
+            "description": "Countries the gift cards you can sell are redeemed in, by name.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "object",
+                    "data"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "object": {
+                      "type": "string",
+                      "description": "Always `list`.",
+                      "const": "list"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "code",
+                          "name"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "description": "ISO 3166-1 alpha-2 country, or `WW` for cards redeemed anywhere."
+                          },
+                          "name": {
+                            "type": "string",
+                            "description": "The country’s name in English (`Worldwide` for `WW`)."
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "example": {
+                  "object": "list",
+                  "data": [
+                    {
+                      "code": "NG",
+                      "name": "Nigeria"
+                    },
+                    {
+                      "code": "GB",
+                      "name": "United Kingdom"
+                    },
+                    {
+                      "code": "US",
+                      "name": "United States"
+                    },
+                    {
+                      "code": "WW",
+                      "name": "Worldwide"
+                    }
+                  ]
+                }
+              }
+            }
           },
           "401": {
             "description": "No valid API key or session.",
@@ -18930,7 +19003,303 @@
         ],
         "responses": {
           "200": {
-            "description": ""
+            "description": "How many gift cards you can sell fall under each category, redemption channel and rating.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "title": "Gift card facets",
+                  "description": "Counts of gift cards on sale, for category, redemption and rating filters.",
+                  "required": [
+                    "object",
+                    "categories",
+                    "redemption_channels",
+                    "ratings",
+                    "unclassified"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "object": {
+                      "type": "string",
+                      "description": "Always `gift_card_facets`.",
+                      "const": "gift_card_facets"
+                    },
+                    "categories": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "code",
+                          "name",
+                          "products"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "description": "Category code.",
+                            "enum": [
+                              "online_marketplaces",
+                              "travel",
+                              "food_groceries",
+                              "restaurants_delivery",
+                              "gaming",
+                              "gasoline_automotive",
+                              "transportation",
+                              "electronics",
+                              "fashion",
+                              "privacy_tools",
+                              "ai",
+                              "department_stores",
+                              "multi_brand",
+                              "entertainment",
+                              "music_streaming",
+                              "home_diy",
+                              "health_beauty",
+                              "sports_outdoors",
+                              "gifts_experiences",
+                              "kids",
+                              "crypto_payments",
+                              "app_stores_mobile",
+                              "books_learning"
+                            ]
+                          },
+                          "name": {
+                            "type": "string",
+                            "description": "Its name."
+                          },
+                          "products": {
+                            "type": "integer",
+                            "description": "Gift cards in it."
+                          }
+                        }
+                      },
+                      "description": "Every category, with how many gift cards on sale are in it."
+                    },
+                    "redemption_channels": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "code",
+                          "name",
+                          "products"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "description": "Channel code.",
+                            "enum": [
+                              "online",
+                              "in_store",
+                              "app",
+                              "phone"
+                            ]
+                          },
+                          "name": {
+                            "type": "string",
+                            "description": "Its name."
+                          },
+                          "products": {
+                            "type": "integer",
+                            "description": "Gift cards redeemable this way."
+                          }
+                        }
+                      },
+                      "description": "Every way of redeeming, with how many gift cards on sale allow it."
+                    },
+                    "ratings": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "minimum",
+                          "products"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "minimum": {
+                            "type": "integer",
+                            "description": "The lowest average rating, 1 to 4."
+                          },
+                          "products": {
+                            "type": "integer",
+                            "description": "Gift cards rated at least this (by at least 3 customers)."
+                          }
+                        }
+                      },
+                      "description": "Gift cards by minimum rating."
+                    },
+                    "unclassified": {
+                      "type": "integer",
+                      "description": "Gift cards on sale with no category yet."
+                    }
+                  }
+                },
+                "example": {
+                  "object": "gift_card_facets",
+                  "categories": [
+                    {
+                      "code": "online_marketplaces",
+                      "name": "Online Marketplaces",
+                      "products": 8
+                    },
+                    {
+                      "code": "travel",
+                      "name": "Travel",
+                      "products": 0
+                    },
+                    {
+                      "code": "food_groceries",
+                      "name": "Food & Groceries",
+                      "products": 0
+                    },
+                    {
+                      "code": "restaurants_delivery",
+                      "name": "Restaurants & Delivery",
+                      "products": 0
+                    },
+                    {
+                      "code": "gaming",
+                      "name": "Gaming",
+                      "products": 12
+                    },
+                    {
+                      "code": "gasoline_automotive",
+                      "name": "Gasoline & Automotive",
+                      "products": 0
+                    },
+                    {
+                      "code": "transportation",
+                      "name": "Transportation",
+                      "products": 0
+                    },
+                    {
+                      "code": "electronics",
+                      "name": "Electronics",
+                      "products": 0
+                    },
+                    {
+                      "code": "fashion",
+                      "name": "Fashion",
+                      "products": 0
+                    },
+                    {
+                      "code": "privacy_tools",
+                      "name": "Privacy & Tools",
+                      "products": 0
+                    },
+                    {
+                      "code": "ai",
+                      "name": "AI",
+                      "products": 0
+                    },
+                    {
+                      "code": "department_stores",
+                      "name": "Department Stores",
+                      "products": 0
+                    },
+                    {
+                      "code": "multi_brand",
+                      "name": "Multi-Brand",
+                      "products": 0
+                    },
+                    {
+                      "code": "entertainment",
+                      "name": "Entertainment",
+                      "products": 0
+                    },
+                    {
+                      "code": "music_streaming",
+                      "name": "Music & Streaming",
+                      "products": 0
+                    },
+                    {
+                      "code": "home_diy",
+                      "name": "Home & DIY",
+                      "products": 0
+                    },
+                    {
+                      "code": "health_beauty",
+                      "name": "Health & Beauty",
+                      "products": 0
+                    },
+                    {
+                      "code": "sports_outdoors",
+                      "name": "Sports & Outdoors",
+                      "products": 0
+                    },
+                    {
+                      "code": "gifts_experiences",
+                      "name": "Gifts & Experiences",
+                      "products": 0
+                    },
+                    {
+                      "code": "kids",
+                      "name": "Kids",
+                      "products": 0
+                    },
+                    {
+                      "code": "crypto_payments",
+                      "name": "Crypto & Payments",
+                      "products": 0
+                    },
+                    {
+                      "code": "app_stores_mobile",
+                      "name": "App Stores & Mobile",
+                      "products": 0
+                    },
+                    {
+                      "code": "books_learning",
+                      "name": "Books & Learning",
+                      "products": 0
+                    }
+                  ],
+                  "redemption_channels": [
+                    {
+                      "code": "online",
+                      "name": "Redeemable online",
+                      "products": 20
+                    },
+                    {
+                      "code": "in_store",
+                      "name": "Redeemable in store",
+                      "products": 3
+                    },
+                    {
+                      "code": "app",
+                      "name": "Redeemable in an app",
+                      "products": 3
+                    },
+                    {
+                      "code": "phone",
+                      "name": "Redeemable by phone",
+                      "products": 3
+                    }
+                  ],
+                  "ratings": [
+                    {
+                      "minimum": 4,
+                      "products": 1
+                    },
+                    {
+                      "minimum": 3,
+                      "products": 2
+                    },
+                    {
+                      "minimum": 2,
+                      "products": 3
+                    },
+                    {
+                      "minimum": 1,
+                      "products": 4
+                    }
+                  ],
+                  "unclassified": 2
+                }
+              }
+            }
           },
           "401": {
             "description": "No valid API key or session.",
@@ -19049,6 +19418,12 @@
                   "recipient_type": "phone",
                   "description": "Top up any MTN Nigeria prepaid line.",
                   "redeem_instructions": null,
+                  "gift_card_primary_category": null,
+                  "gift_card_categories": [],
+                  "gift_card_redemption_channels": [],
+                  "gift_card_countries": [],
+                  "gift_card_redemption_scope": null,
+                  "rating": null,
                   "logo_url": null,
                   "image_url": null,
                   "listed": true,
@@ -25652,6 +26027,12 @@
                             "to": 5000000,
                             "price": null,
                             "description": "Top up any MTN Nigeria prepaid line.",
+                            "gift_card_primary_category": null,
+                            "gift_card_categories": [],
+                            "gift_card_redemption_channels": [],
+                            "gift_card_countries": [],
+                            "gift_card_redemption_scope": null,
+                            "rating": null,
                             "logo_url": null,
                             "brand": {
                               "object": "store_brand",
@@ -25684,6 +26065,12 @@
                             "to": 440000,
                             "price": null,
                             "description": "One month of DStv Padi.",
+                            "gift_card_primary_category": null,
+                            "gift_card_categories": [],
+                            "gift_card_redemption_channels": [],
+                            "gift_card_countries": [],
+                            "gift_card_redemption_scope": null,
+                            "rating": null,
                             "logo_url": null,
                             "brand": {
                               "object": "store_brand",
@@ -25716,6 +26103,12 @@
                             "to": 5000,
                             "price": null,
                             "description": null,
+                            "gift_card_primary_category": null,
+                            "gift_card_categories": [],
+                            "gift_card_redemption_channels": [],
+                            "gift_card_countries": [],
+                            "gift_card_redemption_scope": null,
+                            "rating": null,
                             "logo_url": null,
                             "brand": {
                               "object": "store_brand",
@@ -26438,6 +26831,12 @@
                       "to": 5000000,
                       "price": null,
                       "description": "Top up any MTN Nigeria prepaid line.",
+                      "gift_card_primary_category": null,
+                      "gift_card_categories": [],
+                      "gift_card_redemption_channels": [],
+                      "gift_card_countries": [],
+                      "gift_card_redemption_scope": null,
+                      "rating": null,
                       "logo_url": null,
                       "brand": {
                         "object": "store_brand",
@@ -26470,6 +26869,12 @@
                       "to": 100000,
                       "price": null,
                       "description": null,
+                      "gift_card_primary_category": null,
+                      "gift_card_categories": [],
+                      "gift_card_redemption_channels": [],
+                      "gift_card_countries": [],
+                      "gift_card_redemption_scope": null,
+                      "rating": null,
                       "logo_url": null,
                       "brand": {
                         "object": "store_brand",
@@ -26565,7 +26970,68 @@
         ],
         "responses": {
           "200": {
-            "description": ""
+            "description": "Countries the gift cards on sale are redeemed in, by name.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "object",
+                    "data"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "object": {
+                      "type": "string",
+                      "description": "Always `list`.",
+                      "const": "list"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "code",
+                          "name"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "description": "ISO 3166-1 alpha-2 country, or `WW` for cards redeemed anywhere."
+                          },
+                          "name": {
+                            "type": "string",
+                            "description": "The country’s name in English (`Worldwide` for `WW`)."
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "example": {
+                  "object": "list",
+                  "data": [
+                    {
+                      "code": "NG",
+                      "name": "Nigeria"
+                    },
+                    {
+                      "code": "GB",
+                      "name": "United Kingdom"
+                    },
+                    {
+                      "code": "US",
+                      "name": "United States"
+                    },
+                    {
+                      "code": "WW",
+                      "name": "Worldwide"
+                    }
+                  ]
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is invalid: a field is missing, malformed or not allowed.",
@@ -26639,7 +27105,303 @@
         ],
         "responses": {
           "200": {
-            "description": ""
+            "description": "How many gift cards on sale fall under each category, redemption channel and rating.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "title": "Gift card facets",
+                  "description": "Counts of gift cards on sale, for category, redemption and rating filters.",
+                  "required": [
+                    "object",
+                    "categories",
+                    "redemption_channels",
+                    "ratings",
+                    "unclassified"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "object": {
+                      "type": "string",
+                      "description": "Always `gift_card_facets`.",
+                      "const": "gift_card_facets"
+                    },
+                    "categories": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "code",
+                          "name",
+                          "products"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "description": "Category code.",
+                            "enum": [
+                              "online_marketplaces",
+                              "travel",
+                              "food_groceries",
+                              "restaurants_delivery",
+                              "gaming",
+                              "gasoline_automotive",
+                              "transportation",
+                              "electronics",
+                              "fashion",
+                              "privacy_tools",
+                              "ai",
+                              "department_stores",
+                              "multi_brand",
+                              "entertainment",
+                              "music_streaming",
+                              "home_diy",
+                              "health_beauty",
+                              "sports_outdoors",
+                              "gifts_experiences",
+                              "kids",
+                              "crypto_payments",
+                              "app_stores_mobile",
+                              "books_learning"
+                            ]
+                          },
+                          "name": {
+                            "type": "string",
+                            "description": "Its name."
+                          },
+                          "products": {
+                            "type": "integer",
+                            "description": "Gift cards in it."
+                          }
+                        }
+                      },
+                      "description": "Every category, with how many gift cards on sale are in it."
+                    },
+                    "redemption_channels": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "code",
+                          "name",
+                          "products"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "description": "Channel code.",
+                            "enum": [
+                              "online",
+                              "in_store",
+                              "app",
+                              "phone"
+                            ]
+                          },
+                          "name": {
+                            "type": "string",
+                            "description": "Its name."
+                          },
+                          "products": {
+                            "type": "integer",
+                            "description": "Gift cards redeemable this way."
+                          }
+                        }
+                      },
+                      "description": "Every way of redeeming, with how many gift cards on sale allow it."
+                    },
+                    "ratings": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "minimum",
+                          "products"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "minimum": {
+                            "type": "integer",
+                            "description": "The lowest average rating, 1 to 4."
+                          },
+                          "products": {
+                            "type": "integer",
+                            "description": "Gift cards rated at least this (by at least 3 customers)."
+                          }
+                        }
+                      },
+                      "description": "Gift cards by minimum rating."
+                    },
+                    "unclassified": {
+                      "type": "integer",
+                      "description": "Gift cards on sale with no category yet."
+                    }
+                  }
+                },
+                "example": {
+                  "object": "gift_card_facets",
+                  "categories": [
+                    {
+                      "code": "online_marketplaces",
+                      "name": "Online Marketplaces",
+                      "products": 8
+                    },
+                    {
+                      "code": "travel",
+                      "name": "Travel",
+                      "products": 0
+                    },
+                    {
+                      "code": "food_groceries",
+                      "name": "Food & Groceries",
+                      "products": 0
+                    },
+                    {
+                      "code": "restaurants_delivery",
+                      "name": "Restaurants & Delivery",
+                      "products": 0
+                    },
+                    {
+                      "code": "gaming",
+                      "name": "Gaming",
+                      "products": 12
+                    },
+                    {
+                      "code": "gasoline_automotive",
+                      "name": "Gasoline & Automotive",
+                      "products": 0
+                    },
+                    {
+                      "code": "transportation",
+                      "name": "Transportation",
+                      "products": 0
+                    },
+                    {
+                      "code": "electronics",
+                      "name": "Electronics",
+                      "products": 0
+                    },
+                    {
+                      "code": "fashion",
+                      "name": "Fashion",
+                      "products": 0
+                    },
+                    {
+                      "code": "privacy_tools",
+                      "name": "Privacy & Tools",
+                      "products": 0
+                    },
+                    {
+                      "code": "ai",
+                      "name": "AI",
+                      "products": 0
+                    },
+                    {
+                      "code": "department_stores",
+                      "name": "Department Stores",
+                      "products": 0
+                    },
+                    {
+                      "code": "multi_brand",
+                      "name": "Multi-Brand",
+                      "products": 0
+                    },
+                    {
+                      "code": "entertainment",
+                      "name": "Entertainment",
+                      "products": 0
+                    },
+                    {
+                      "code": "music_streaming",
+                      "name": "Music & Streaming",
+                      "products": 0
+                    },
+                    {
+                      "code": "home_diy",
+                      "name": "Home & DIY",
+                      "products": 0
+                    },
+                    {
+                      "code": "health_beauty",
+                      "name": "Health & Beauty",
+                      "products": 0
+                    },
+                    {
+                      "code": "sports_outdoors",
+                      "name": "Sports & Outdoors",
+                      "products": 0
+                    },
+                    {
+                      "code": "gifts_experiences",
+                      "name": "Gifts & Experiences",
+                      "products": 0
+                    },
+                    {
+                      "code": "kids",
+                      "name": "Kids",
+                      "products": 0
+                    },
+                    {
+                      "code": "crypto_payments",
+                      "name": "Crypto & Payments",
+                      "products": 0
+                    },
+                    {
+                      "code": "app_stores_mobile",
+                      "name": "App Stores & Mobile",
+                      "products": 0
+                    },
+                    {
+                      "code": "books_learning",
+                      "name": "Books & Learning",
+                      "products": 0
+                    }
+                  ],
+                  "redemption_channels": [
+                    {
+                      "code": "online",
+                      "name": "Redeemable online",
+                      "products": 20
+                    },
+                    {
+                      "code": "in_store",
+                      "name": "Redeemable in store",
+                      "products": 3
+                    },
+                    {
+                      "code": "app",
+                      "name": "Redeemable in an app",
+                      "products": 3
+                    },
+                    {
+                      "code": "phone",
+                      "name": "Redeemable by phone",
+                      "products": 3
+                    }
+                  ],
+                  "ratings": [
+                    {
+                      "minimum": 4,
+                      "products": 1
+                    },
+                    {
+                      "minimum": 3,
+                      "products": 2
+                    },
+                    {
+                      "minimum": 2,
+                      "products": 3
+                    },
+                    {
+                      "minimum": 1,
+                      "products": 4
+                    }
+                  ],
+                  "unclassified": 2
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is invalid: a field is missing, malformed or not allowed.",
@@ -26744,6 +27506,12 @@
                   "to": 440000,
                   "price": null,
                   "description": "One month of DStv Padi.",
+                  "gift_card_primary_category": null,
+                  "gift_card_categories": [],
+                  "gift_card_redemption_channels": [],
+                  "gift_card_countries": [],
+                  "gift_card_redemption_scope": null,
+                  "rating": null,
                   "logo_url": null,
                   "brand": {
                     "object": "store_brand",
@@ -26958,6 +27726,12 @@
                     "to": 5000000,
                     "price": null,
                     "description": "Top up any MTN Nigeria prepaid line.",
+                    "gift_card_primary_category": null,
+                    "gift_card_categories": [],
+                    "gift_card_redemption_channels": [],
+                    "gift_card_countries": [],
+                    "gift_card_redemption_scope": null,
+                    "rating": null,
                     "logo_url": null,
                     "brand": {
                       "object": "store_brand",
@@ -27117,6 +27891,12 @@
                       "to": 5000000,
                       "price": null,
                       "description": "Top up any MTN Nigeria prepaid line.",
+                      "gift_card_primary_category": null,
+                      "gift_card_categories": [],
+                      "gift_card_redemption_channels": [],
+                      "gift_card_countries": [],
+                      "gift_card_redemption_scope": null,
+                      "rating": null,
                       "logo_url": null,
                       "brand": {
                         "object": "store_brand",
@@ -27149,6 +27929,12 @@
                       "to": 100000,
                       "price": null,
                       "description": null,
+                      "gift_card_primary_category": null,
+                      "gift_card_categories": [],
+                      "gift_card_redemption_channels": [],
+                      "gift_card_countries": [],
+                      "gift_card_redemption_scope": null,
+                      "rating": null,
                       "logo_url": null,
                       "brand": {
                         "object": "store_brand",
@@ -39992,6 +40778,12 @@
           "recipient_type",
           "description",
           "redeem_instructions",
+          "gift_card_primary_category",
+          "gift_card_categories",
+          "gift_card_redemption_channels",
+          "gift_card_countries",
+          "gift_card_redemption_scope",
+          "rating",
           "logo_url",
           "image_url",
           "listed",
@@ -40121,6 +40913,134 @@
               "null"
             ],
             "description": "How the customer redeems it, where it applies."
+          },
+          "gift_card_primary_category": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "online_marketplaces",
+              "travel",
+              "food_groceries",
+              "restaurants_delivery",
+              "gaming",
+              "gasoline_automotive",
+              "transportation",
+              "electronics",
+              "fashion",
+              "privacy_tools",
+              "ai",
+              "department_stores",
+              "multi_brand",
+              "entertainment",
+              "music_streaming",
+              "home_diy",
+              "health_beauty",
+              "sports_outdoors",
+              "gifts_experiences",
+              "kids",
+              "crypto_payments",
+              "app_stores_mobile",
+              "books_learning",
+              null
+            ],
+            "description": "A gift card’s main category (for example `gaming`); null for other products and unclassified cards."
+          },
+          "gift_card_categories": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "description": "A category.",
+              "enum": [
+                "online_marketplaces",
+                "travel",
+                "food_groceries",
+                "restaurants_delivery",
+                "gaming",
+                "gasoline_automotive",
+                "transportation",
+                "electronics",
+                "fashion",
+                "privacy_tools",
+                "ai",
+                "department_stores",
+                "multi_brand",
+                "entertainment",
+                "music_streaming",
+                "home_diy",
+                "health_beauty",
+                "sports_outdoors",
+                "gifts_experiences",
+                "kids",
+                "crypto_payments",
+                "app_stores_mobile",
+                "books_learning"
+              ]
+            },
+            "description": "Every category the gift card belongs to."
+          },
+          "gift_card_redemption_channels": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "description": "Where it can be redeemed.",
+              "enum": [
+                "online",
+                "in_store",
+                "app",
+                "phone"
+              ]
+            },
+            "description": "Where the gift card can be redeemed."
+          },
+          "gift_card_countries": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "description": "ISO 3166-1 alpha-2 country."
+            },
+            "description": "Countries the gift card can be redeemed in."
+          },
+          "gift_card_redemption_scope": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "single_country",
+              "multiple_countries",
+              "global",
+              "unknown",
+              null
+            ],
+            "description": "Whether it is redeemed in one country, several or anywhere; null when not known or not a gift card."
+          },
+          "rating": {
+            "anyOf": [
+              {
+                "type": "object",
+                "description": "Customers’ ratings of the gift card.",
+                "required": [
+                  "average",
+                  "count"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "average": {
+                    "type": "number",
+                    "description": "Average rating, 1 to 5."
+                  },
+                  "count": {
+                    "type": "integer",
+                    "description": "How many ratings."
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "logo_url": {
             "type": [
@@ -44513,6 +45433,12 @@
           "to",
           "price",
           "description",
+          "gift_card_primary_category",
+          "gift_card_categories",
+          "gift_card_redemption_channels",
+          "gift_card_countries",
+          "gift_card_redemption_scope",
+          "rating",
           "logo_url",
           "brand"
         ],
@@ -44630,6 +45556,134 @@
             ],
             "description": "About the product."
           },
+          "gift_card_primary_category": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "online_marketplaces",
+              "travel",
+              "food_groceries",
+              "restaurants_delivery",
+              "gaming",
+              "gasoline_automotive",
+              "transportation",
+              "electronics",
+              "fashion",
+              "privacy_tools",
+              "ai",
+              "department_stores",
+              "multi_brand",
+              "entertainment",
+              "music_streaming",
+              "home_diy",
+              "health_beauty",
+              "sports_outdoors",
+              "gifts_experiences",
+              "kids",
+              "crypto_payments",
+              "app_stores_mobile",
+              "books_learning",
+              null
+            ],
+            "description": "A gift card’s main category (for example `gaming`); null for other products and unclassified cards."
+          },
+          "gift_card_categories": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "description": "A category.",
+              "enum": [
+                "online_marketplaces",
+                "travel",
+                "food_groceries",
+                "restaurants_delivery",
+                "gaming",
+                "gasoline_automotive",
+                "transportation",
+                "electronics",
+                "fashion",
+                "privacy_tools",
+                "ai",
+                "department_stores",
+                "multi_brand",
+                "entertainment",
+                "music_streaming",
+                "home_diy",
+                "health_beauty",
+                "sports_outdoors",
+                "gifts_experiences",
+                "kids",
+                "crypto_payments",
+                "app_stores_mobile",
+                "books_learning"
+              ]
+            },
+            "description": "Every category the gift card belongs to."
+          },
+          "gift_card_redemption_channels": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "description": "Where it can be redeemed.",
+              "enum": [
+                "online",
+                "in_store",
+                "app",
+                "phone"
+              ]
+            },
+            "description": "Where the gift card can be redeemed."
+          },
+          "gift_card_countries": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "description": "ISO 3166-1 alpha-2 country."
+            },
+            "description": "Countries the gift card can be redeemed in."
+          },
+          "gift_card_redemption_scope": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "single_country",
+              "multiple_countries",
+              "global",
+              "unknown",
+              null
+            ],
+            "description": "Whether it is redeemed in one country, several or anywhere; null when not known or not a gift card."
+          },
+          "rating": {
+            "anyOf": [
+              {
+                "type": "object",
+                "description": "Customers’ ratings of the gift card.",
+                "required": [
+                  "average",
+                  "count"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "average": {
+                    "type": "number",
+                    "description": "Average rating, 1 to 5."
+                  },
+                  "count": {
+                    "type": "integer",
+                    "description": "How many ratings."
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "logo_url": {
             "type": [
               "string",
@@ -44662,6 +45716,12 @@
           "to",
           "price",
           "description",
+          "gift_card_primary_category",
+          "gift_card_categories",
+          "gift_card_redemption_channels",
+          "gift_card_countries",
+          "gift_card_redemption_scope",
+          "rating",
           "logo_url",
           "brand",
           "denominations",
@@ -44784,6 +45844,134 @@
               "null"
             ],
             "description": "About the product."
+          },
+          "gift_card_primary_category": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "online_marketplaces",
+              "travel",
+              "food_groceries",
+              "restaurants_delivery",
+              "gaming",
+              "gasoline_automotive",
+              "transportation",
+              "electronics",
+              "fashion",
+              "privacy_tools",
+              "ai",
+              "department_stores",
+              "multi_brand",
+              "entertainment",
+              "music_streaming",
+              "home_diy",
+              "health_beauty",
+              "sports_outdoors",
+              "gifts_experiences",
+              "kids",
+              "crypto_payments",
+              "app_stores_mobile",
+              "books_learning",
+              null
+            ],
+            "description": "A gift card’s main category (for example `gaming`); null for other products and unclassified cards."
+          },
+          "gift_card_categories": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "description": "A category.",
+              "enum": [
+                "online_marketplaces",
+                "travel",
+                "food_groceries",
+                "restaurants_delivery",
+                "gaming",
+                "gasoline_automotive",
+                "transportation",
+                "electronics",
+                "fashion",
+                "privacy_tools",
+                "ai",
+                "department_stores",
+                "multi_brand",
+                "entertainment",
+                "music_streaming",
+                "home_diy",
+                "health_beauty",
+                "sports_outdoors",
+                "gifts_experiences",
+                "kids",
+                "crypto_payments",
+                "app_stores_mobile",
+                "books_learning"
+              ]
+            },
+            "description": "Every category the gift card belongs to."
+          },
+          "gift_card_redemption_channels": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "description": "Where it can be redeemed.",
+              "enum": [
+                "online",
+                "in_store",
+                "app",
+                "phone"
+              ]
+            },
+            "description": "Where the gift card can be redeemed."
+          },
+          "gift_card_countries": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "description": "ISO 3166-1 alpha-2 country."
+            },
+            "description": "Countries the gift card can be redeemed in."
+          },
+          "gift_card_redemption_scope": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "single_country",
+              "multiple_countries",
+              "global",
+              "unknown",
+              null
+            ],
+            "description": "Whether it is redeemed in one country, several or anywhere; null when not known or not a gift card."
+          },
+          "rating": {
+            "anyOf": [
+              {
+                "type": "object",
+                "description": "Customers’ ratings of the gift card.",
+                "required": [
+                  "average",
+                  "count"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "average": {
+                    "type": "number",
+                    "description": "Average rating, 1 to 5."
+                  },
+                  "count": {
+                    "type": "integer",
+                    "description": "How many ratings."
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "logo_url": {
             "type": [

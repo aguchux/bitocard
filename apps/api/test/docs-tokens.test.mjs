@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { PrismaService } from '../dist/database/prisma.service.js';
 import { issueDocsToken, readDocsToken } from '../dist/auth/docs-tokens.js';
-import { client, startApp } from './helpers.mjs';
+import { client, passTwoStep, startApp } from './helpers.mjs';
 
 let server;
 let prisma;
@@ -21,6 +21,7 @@ async function reseller(country = 'GH') {
   const browser = client(server.base);
   const email = `docs${(counter += 1)}-${Date.now()}@example.com`;
   const { json } = await browser.post('/v1/auth/signup', { name: 'Ada', email, password: 'correct horse battery', country });
+  await passTwoStep(browser);
   return { browser, resellerId: json.memberships[0].reseller.id, userId: json.user.id };
 }
 

@@ -2,7 +2,7 @@
 // can read pricing; the public country view gives resellers their money rules; plans are never changed in sandbox mode.
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
-import { client, lastEmailCode, resellerClient, startApp } from './helpers.mjs';
+import { client, lastEmailCode, passTwoStep, resellerClient, startApp } from './helpers.mjs';
 
 let server;
 let prisma;
@@ -159,7 +159,9 @@ describe('profile', () => {
   });
 
   test('an account without a password (Google only) makes another address primary without one', async () => {
-    const { browser, email } = await resellerClient(server);
+    // The authenticator, not the emailed code, so the old primary stays unconfirmed.
+    const { browser, email } = await resellerClient(server, { mfa: false });
+    await passTwoStep(browser);
     const other = `google-${Date.now()}@example.com`;
     await addEmail(browser, other);
     await prisma.user.updateMany({ where: { email }, data: { passwordHash: null } });

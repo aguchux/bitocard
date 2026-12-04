@@ -68,6 +68,8 @@ describe('catalogue, pricing, quotes and orders', () => {
     assert.equal(catalogue.has_more, true);
     await call(browser, 'GET /v1/catalogue/products', 200, 'GET', `/v1/catalogue/products?limit=100`, undefined, sandbox);
     await call(browser, 'GET /v1/catalogue/products/{id}', 200, 'GET', `/v1/catalogue/products/${amazon}`, undefined, sandbox);
+    await call(browser, 'GET /v1/catalogue/gift-card-countries', 200, 'GET', '/v1/catalogue/gift-card-countries', undefined, sandbox);
+    await call(browser, 'GET /v1/catalogue/gift-card-facets', 200, 'GET', '/v1/catalogue/gift-card-facets', undefined, sandbox);
     // MTN airtime is a discount product: resellers list it only once BitoCard gives them a share of the discount.
     const share = await prisma.pricingRule.create({ data: { category: 'airtime', countryCode: 'NG', kind: 'discount', marginBps: 0, resellerDiscountBps: 100 } });
     await call(browser, 'POST /v1/catalogue/listing', 200, 'POST', '/v1/catalogue/listing', { listed: true, product_ids: [amazon, mtn] }, sandbox);
@@ -184,6 +186,8 @@ describe("BitoCard's store", () => {
     const byCountry = await call(visitor, 'GET /v1/store/search', 200, 'GET', '/v1/store/search?q=nigeria');
     assert.ok(byCountry.countries.length > 0);
     const categories = await call(visitor, 'GET /v1/store/categories', 200, 'GET', '/v1/store/categories');
+    await call(visitor, 'GET /v1/store/gift-card-countries', 200, 'GET', '/v1/store/gift-card-countries');
+    await call(visitor, 'GET /v1/store/gift-card-facets', 200, 'GET', '/v1/store/gift-card-facets');
     assert.ok(categories.data.length > 0);
     const brands = await call(visitor, 'GET /v1/store/brands', 200, 'GET', '/v1/store/brands');
     assert.ok(brands.data.length > 0);

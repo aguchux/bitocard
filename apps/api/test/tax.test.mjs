@@ -41,7 +41,9 @@ describe('rates', () => {
     const sandbox = await tax.calculate('NG', 10_750n, 'test');
     assert.deepEqual([sandbox.name, sandbox.tax], ['VAT', 750n]);
     await assert.rejects(tax.calculate('NG', 10_750n, 'live'), error => error.code === 'tax_not_configured' && error.message === 'This cannot be bought in Nigeria yet.');
-    await assert.rejects(tax.calculate('GB', 100n, 'test'), error => error.code === 'tax_not_configured');
+    // A market without a rate: the sandbox prices it without tax, live refuses it.
+    assert.equal((await tax.calculate('GB', 100n, 'test')).tax, 0n);
+    await assert.rejects(tax.calculate('GB', 100n, 'live'), error => error.code === 'tax_not_configured');
     // Admins are told what to set, once a day per country however many sales are refused.
     await adminClient(server, ['finance']);
     await assert.rejects(tax.calculate('NG', 10_750n, 'live'));

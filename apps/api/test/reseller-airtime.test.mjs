@@ -29,7 +29,7 @@ function storeClient(store) {
       headers: {
         'bitocard-store': store,
         ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
-        ...(token ? { 'bitocard-customer-session': token } : {}),
+        ...(token ? { 'bitocard-customer-session': token, 'bitocard-transaction-pin': '246802' } : {}),
         ...(method === 'POST' ? { 'idempotency-key': `ra-${Date.now()}-${Math.random()}` } : {}),
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -49,6 +49,9 @@ async function customer(store, phone) {
   assert.equal(signup.status, 201, JSON.stringify(signup.json));
   assert.equal((await shopper.post('/v1/store/account/email/verify', { code: await lastEmailCode(server.app, email) })).status, 200);
   shopper.id = signup.json.customer.id;
+  // Trades need the customer's transaction PIN.
+  assert.equal((await shopper.post('/v1/store/account/transaction-pin/code')).status, 200);
+  assert.equal((await shopper.post('/v1/store/account/transaction-pin', { code: await lastEmailCode(server.app, email), pin: '246802' })).status, 200);
   assert.equal((await shopper.post('/v1/store/account/phones', { phone })).status, 202);
   assert.equal((await shopper.post('/v1/store/account/phones/verify', { code: await lastSmsCode(server.app, phone) })).status, 200);
   return shopper;

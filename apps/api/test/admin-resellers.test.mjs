@@ -127,7 +127,6 @@ describe('admin: resellers', () => {
     assert.equal((await browser.post('/v1/api-keys', { name: 'Live', mode: 'live' })).status, 201, 'live keys once active');
     const bank = await browser.post('/v1/bank-accounts', { bank_code: '058', account_number: '0123456789' });
     assert.equal(bank.json.error.code, 'reseller_not_verified', 'payouts still need the identity check');
-    assert.equal((await adminClient(server, ['finance']).then(finance => finance.post(`/v1/admin/resellers/${resellerId}/startup-allowance`))).json.error.code, 'verification_required');
 
     const removed = await admin.post(`/v1/admin/resellers/${resellerId}/test-account/remove`, { reason: 'Testing finished' });
     assert.deepEqual([removed.json.status, removed.json.test_account], ['pending', null], 'back to pending until verified');

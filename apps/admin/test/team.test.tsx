@@ -107,11 +107,18 @@ describe("Settings > Team", () => {
     expect(await screen.findByText(/No email provider is set up/, {}, slow)).toBeTruthy();
   });
 
-  test("other admins are told only super admins manage the team, and nothing is asked of the API", async () => {
+  test("other admins are sent home (the page is not in their menus), and nothing is asked of the API", async () => {
     roles = ["support"];
-    page();
-    expect(await screen.findByText("Only super admins manage the team.", {}, slow)).toBeTruthy();
-    expect(sent.some(item => item.path === "/v1/admin/team")).toBe(false);
-    expect(screen.queryByRole("link", { name: "Team" })).toBeNull();
+    const assign = vi.fn();
+    const location = window.location;
+    Object.defineProperty(window, "location", { value: { ...location, assign }, configurable: true });
+    try {
+      page();
+      await waitFor(() => expect(assign).toHaveBeenCalledWith("/"), slow);
+      expect(sent.some(item => item.path === "/v1/admin/team")).toBe(false);
+      expect(screen.queryByRole("link", { name: "Team" })).toBeNull();
+    } finally {
+      Object.defineProperty(window, "location", { value: location, configurable: true });
+    }
   });
 });

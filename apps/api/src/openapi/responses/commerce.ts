@@ -1,4 +1,5 @@
-import { ProductCategory } from '../../generated/prisma/client.js';
+import { GiftCardCategory, GiftCardRedemptionScope, ProductCategory } from '../../generated/prisma/client.js';
+import { giftCardCategories, giftCardCategoryLabels, giftCardRedemptionChannelLabels, giftCardRedemptionChannels } from '../../catalogue/gift-card-taxonomy.js';
 import { eventObjectSchemas, exampleVpnSubscription } from '../../webhooks/openapi.js';
 import { array, bool, constant, int, list, listExample, mode, money, nullable, nullableInt, nullableStr, nullableTime, nullableUuid, num, objectSchema, oneOf, ref, type Schema, shape, str, stringMap, time, uuid } from '../schema.js';
 import type { DocsArea } from './index.js';
@@ -7,6 +8,18 @@ import type { DocsArea } from './index.js';
 export const categories = Object.values(ProductCategory);
 export const category = (description = 'Product category.') => oneOf(description, categories);
 const recipientTypes = ['phone', 'smartcard', 'meter', 'account', 'none'] as const;
+
+/** A gift card's classification (empty or null for other products), on every product a reseller or shopper reads. */
+export const giftCardFields: Record<string, Schema> = {
+  gift_card_primary_category: { type: ['string', 'null'], enum: [...Object.values(GiftCardCategory), null], description: 'A gift card’s main category (for example `gaming`); null for other products and unclassified cards.' },
+  gift_card_categories: array(str('A category.', { enum: Object.values(GiftCardCategory) }), 'Every category the gift card belongs to.'),
+  gift_card_redemption_channels: array(str('Where it can be redeemed.', { enum: [...giftCardRedemptionChannels] }), 'Where the gift card can be redeemed.'),
+  gift_card_countries: array(str('ISO 3166-1 alpha-2 country.'), 'Countries the gift card can be redeemed in.'),
+  gift_card_redemption_scope: { type: ['string', 'null'], enum: [...Object.values(GiftCardRedemptionScope), null], description: 'Whether it is redeemed in one country, several or anywhere; null when not known or not a gift card.' },
+  rating: nullable(shape({ average: num('Average rating, 1 to 5.'), count: int('How many ratings.') }, 'Customers’ ratings of the gift card.')),
+};
+/** The same fields for a product that is not a classified gift card. */
+export const noGiftCardExample = { gift_card_primary_category: null, gift_card_categories: [], gift_card_redemption_channels: [], gift_card_countries: [], gift_card_redemption_scope: null, rating: null };
 const deliveryKinds = ['gift_card', 'licence_key', 'token', 'confirmation', 'vpn_account'] as const;
 
 const product = objectSchema(
@@ -30,6 +43,7 @@ const product = objectSchema(
     recipient_type: oneOf('What the quote needs about the customer: `phone` (airtime and data: `recipient.phone`), `smartcard` (pay-TV) or `meter` (electricity: `recipient.account_number`), or `none` (gift cards, software and the like).', recipientTypes),
     description: nullableStr('About the product.'),
     redeem_instructions: nullableStr('How the customer redeems it, where it applies.'),
+    ...giftCardFields,
     logo_url: nullableStr('The product logo from BitoCard files: the product image, else the brand logo; or null. Show it on a white tile.'),
     image_url: nullableStr('A picture for the product: its own image, else its brand’s gift card design.'),
     listed: bool('Listed on your BitoCard-hosted store. Your own systems can sell any product in your catalogue, listed or not.'),
@@ -64,6 +78,7 @@ const productExample = {
   recipient_type: 'phone',
   description: 'Top up any MTN Nigeria prepaid line.',
   redeem_instructions: null,
+  ...noGiftCardExample,
   logo_url: null,
   image_url: null,
   listed: true,
@@ -455,6 +470,30 @@ const vpnPasswordReset = objectSchema(
   'VPN access with its new password.',
 );
 
+/** Countries gift cards on sale can be redeemed in (`WW`: anywhere), for a country filter. */
+export const giftCardCountriesSchema = list(shape({ code: str('ISO 3166-1 alpha-2 country, or `WW` for cards redeemed anywhere.'), name: str('The country’s name in English (`Worldwide` for `WW`).') }), {}, false);
+export const giftCardCountriesExample = { object: 'list', data: [{ code: 'NG', name: 'Nigeria' }, { code: 'GB', name: 'United Kingdom' }, { code: 'US', name: 'United States' }, { code: 'WW', name: 'Worldwide' }] };
+
+/** How many gift cards on sale fall under each category, redemption channel and rating, for filters. */
+export const giftCardFacetsSchema = objectSchema(
+  'Gift card facets',
+  {
+    object: constant('gift_card_facets'),
+    categories: array(shape({ code: oneOf('Category code.', giftCardCategories), name: str('Its name.'), products: int('Gift cards in it.') }), 'Every category, with how many gift cards on sale are in it.'),
+    redemption_channels: array(shape({ code: oneOf('Channel code.', giftCardRedemptionChannels), name: str('Its name.'), products: int('Gift cards redeemable this way.') }), 'Every way of redeeming, with how many gift cards on sale allow it.'),
+    ratings: array(shape({ minimum: int('The lowest average rating, 1 to 4.'), products: int('Gift cards rated at least this (by at least 3 customers).') }), 'Gift cards by minimum rating.'),
+    unclassified: int('Gift cards on sale with no category yet.'),
+  },
+  'Counts of gift cards on sale, for category, redemption and rating filters.',
+);
+export const giftCardFacetsExample = {
+  object: 'gift_card_facets',
+  categories: giftCardCategories.map(code => ({ code, name: giftCardCategoryLabels[code], products: code === 'gaming' ? 12 : code === 'online_marketplaces' ? 8 : 0 })),
+  redemption_channels: giftCardRedemptionChannels.map(code => ({ code, name: giftCardRedemptionChannelLabels[code], products: code === 'online' ? 20 : 3 })),
+  ratings: [4, 3, 2, 1].map(minimum => ({ minimum, products: 5 - minimum })),
+  unclassified: 2,
+};
+
 export const commerceDocs: DocsArea = {
   schemas: { VpnPasswordReset: vpnPasswordReset, Product: product, ListingUpdate: listingUpdate, Pricing: pricing, PricePreview: pricePreview, Quote: quote, OrderAccessLink: accessLink, OrderDetail: orderDetail, Receipt: receipt },
   responses: {
@@ -464,6 +503,8 @@ export const commerceDocs: DocsArea = {
       schema: list(ref('Product'), { next_cursor: nullableUuid('Pass as `starting_after` to get the next page; null on the last page.') }),
       example: { ...listExample([productExample, giftCardExample], true), next_cursor: 'a7b8c9d0-e1f2-4a3b-8c4d-5e6f7a8b9c0d' },
     },
+    'GET /v1/catalogue/gift-card-countries': { status: 200, description: 'Countries the gift cards you can sell are redeemed in, by name.', schema: giftCardCountriesSchema, example: giftCardCountriesExample },
+    'GET /v1/catalogue/gift-card-facets': { status: 200, description: 'How many gift cards you can sell fall under each category, redemption channel and rating.', schema: giftCardFacetsSchema, example: giftCardFacetsExample },
     'GET /v1/catalogue/products/{id}': { status: 200, description: 'The product, with your prices.', schema: 'Product', example: productExample },
     'POST /v1/catalogue/listing': {
       status: 200,

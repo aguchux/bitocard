@@ -57,14 +57,11 @@ test('protected endpoints refuse requests without credentials', async () => {
   assert.equal((await res.json()).error.type, 'authentication_error');
 });
 
-test('the pilot countries and plans are published', async () => {
+test('the pilot countries are published', async () => {
   const countries = await (await get('/v1/countries')).json();
   assert.ok(countries.data.some(country => country.code === 'NG'));
-  const plans = await (await get('/v1/plans')).json();
-  // Admins add and show plans (Enterprise, others); the free plan and Premium are always there.
-  const codes = plans.data.map(plan => plan.code);
-  assert.equal(codes[0], 'standard');
-  assert.ok(codes.includes('premium'), `plans: ${codes.join(', ')}`);
+  // Reseller plans are gone (22 November 2026): their endpoint no longer exists.
+  assert.equal((await get('/v1/plans')).status, 404);
 });
 
 test('exchange rates are listed for the pilot currencies', async () => {

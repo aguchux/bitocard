@@ -67,6 +67,7 @@ const protectedRoutes = [
   ['post', `/v1/admin/spins/allowances/${randomId}/reset`, { reason: 'Promotion extended' }],
   ['post', '/v1/admin/spins/reset-finished', { mode: 'live', reason: 'Promotion extended' }],
   ['put', '/v1/admin/promotions', { welcome: { enabled: true } }],
+  ['put', '/v1/admin/gifts/settings/NG', { max_giveaway_claims: 100 }],
   ['patch', `/v1/admin/supplier-products/${randomId}`, {}],
   ['put', '/v1/admin/integrations/reloadly/reseller-availability', {}],
   ['put', '/v1/admin/integrations/reloadly/reseller-access', { enabled: true }],

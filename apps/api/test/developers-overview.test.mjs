@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { PrismaService } from '../dist/database/prisma.service.js';
-import { client, startApp } from './helpers.mjs';
+import { client, passTwoStep, startApp } from './helpers.mjs';
 
 let server;
 let prisma;
@@ -21,6 +21,7 @@ describe('the developers overview', () => {
   test('counts the sandbox apart from live, gives a day for every day, and says why live is closed', async () => {
     const browser = client(server.base);
     const { json } = await browser.post('/v1/auth/signup', { name: 'Ada', email: `dev-${Date.now()}@example.com`, password: 'correct horse battery', country: 'GH' });
+    await passTwoStep(browser);
     const resellerId = json.memberships[0].reseller.id;
     const key = await browser.post('/v1/api-keys', { name: 'Backend', mode: 'test' });
     assert.equal(key.status, 201, JSON.stringify(key.json));

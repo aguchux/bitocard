@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { PrismaService } from '../dist/database/prisma.service.js';
-import { adminClient, client, startApp } from './helpers.mjs';
+import { adminClient, client, passTwoStep, startApp } from './helpers.mjs';
 
 const password = 'correct horse battery';
 let server;
@@ -69,6 +69,7 @@ describe('the phone given at sign-up', () => {
     const email = uniqueEmail();
     const signed = await browser.post('/v1/auth/signup', { name: 'Kofi Mensah', email, password, country: 'GH', business_name: 'First' });
     assert.equal(signed.status, 201);
+    await passTwoStep(browser);
     // As after leaving a team (or a Google sign-up): confirmed, and owning no reseller account.
     const user = await prisma.user.findFirstOrThrow({ where: { realm: 'reseller', email } });
     await prisma.user.update({ where: { id: user.id }, data: { emailVerifiedAt: new Date() } });

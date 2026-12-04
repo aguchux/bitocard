@@ -133,6 +133,12 @@ The published layout with every section filled in, the menu and the countries on
             "to": 5000000,
             "price": null,
             "description": "Top up any MTN Nigeria prepaid line.",
+            "gift_card_primary_category": null,
+            "gift_card_categories": [],
+            "gift_card_redemption_channels": [],
+            "gift_card_countries": [],
+            "gift_card_redemption_scope": null,
+            "rating": null,
             "logo_url": null,
             "brand": {
               "object": "store_brand",
@@ -165,6 +171,12 @@ The published layout with every section filled in, the menu and the countries on
             "to": 440000,
             "price": null,
             "description": "One month of DStv Padi.",
+            "gift_card_primary_category": null,
+            "gift_card_categories": [],
+            "gift_card_redemption_channels": [],
+            "gift_card_countries": [],
+            "gift_card_redemption_scope": null,
+            "rating": null,
             "logo_url": null,
             "brand": {
               "object": "store_brand",
@@ -197,6 +209,12 @@ The published layout with every section filled in, the menu and the countries on
             "to": 5000,
             "price": null,
             "description": null,
+            "gift_card_primary_category": null,
+            "gift_card_categories": [],
+            "gift_card_redemption_channels": [],
+            "gift_card_countries": [],
+            "gift_card_redemption_scope": null,
+            "rating": null,
             "logo_url": null,
             "brand": {
               "object": "store_brand",
@@ -665,6 +683,12 @@ Filter by category, menu group, country, brand, tag or words; sorted by populari
       "to": 5000000,
       "price": null,
       "description": "Top up any MTN Nigeria prepaid line.",
+      "gift_card_primary_category": null,
+      "gift_card_categories": [],
+      "gift_card_redemption_channels": [],
+      "gift_card_countries": [],
+      "gift_card_redemption_scope": null,
+      "rating": null,
       "logo_url": null,
       "brand": {
         "object": "store_brand",
@@ -697,6 +721,12 @@ Filter by category, menu group, country, brand, tag or words; sorted by populari
       "to": 100000,
       "price": null,
       "description": null,
+      "gift_card_primary_category": null,
+      "gift_card_categories": [],
+      "gift_card_redemption_channels": [],
+      "gift_card_countries": [],
+      "gift_card_redemption_scope": null,
+      "rating": null,
       "logo_url": null,
       "brand": {
         "object": "store_brand",
@@ -734,7 +764,31 @@ List gift card redemption countries
 | `market` | query | string |  | The shopper’s market (a 2-letter country code), or global: leaves out other countries’ local products (airtime, data, bills, pay-TV, mobile money); products usable anywhere stay. E.g. `NG`. |
 | `store` | query | string |  | A reseller’s hosted store (its subdomain, as in `<subdomain>.bitocard.com`): only the products that reseller listed for their store, in their country. Without it, bitocard.com. E.g. `adadigital`. |
 
-**Response 200:** 
+**Response 200:** Countries the gift cards on sale are redeemed in, by name.
+
+```json
+{
+  "object": "list",
+  "data": [
+    {
+      "code": "NG",
+      "name": "Nigeria"
+    },
+    {
+      "code": "GB",
+      "name": "United Kingdom"
+    },
+    {
+      "code": "US",
+      "name": "United States"
+    },
+    {
+      "code": "WW",
+      "name": "Worldwide"
+    }
+  ]
+}
+```
 
 Other statuses: 400, 429.
 
@@ -751,7 +805,171 @@ List gift card category and redemption facets
 | `market` | query | string |  | The shopper’s market (a 2-letter country code), or global: leaves out other countries’ local products (airtime, data, bills, pay-TV, mobile money); products usable anywhere stay. E.g. `NG`. |
 | `store` | query | string |  | A reseller’s hosted store (its subdomain, as in `<subdomain>.bitocard.com`): only the products that reseller listed for their store, in their country. Without it, bitocard.com. E.g. `adadigital`. |
 
-**Response 200:** 
+**Response 200:** How many gift cards on sale fall under each category, redemption channel and rating.
+
+```json
+{
+  "object": "gift_card_facets",
+  "categories": [
+    {
+      "code": "online_marketplaces",
+      "name": "Online Marketplaces",
+      "products": 8
+    },
+    {
+      "code": "travel",
+      "name": "Travel",
+      "products": 0
+    },
+    {
+      "code": "food_groceries",
+      "name": "Food & Groceries",
+      "products": 0
+    },
+    {
+      "code": "restaurants_delivery",
+      "name": "Restaurants & Delivery",
+      "products": 0
+    },
+    {
+      "code": "gaming",
+      "name": "Gaming",
+      "products": 12
+    },
+    {
+      "code": "gasoline_automotive",
+      "name": "Gasoline & Automotive",
+      "products": 0
+    },
+    {
+      "code": "transportation",
+      "name": "Transportation",
+      "products": 0
+    },
+    {
+      "code": "electronics",
+      "name": "Electronics",
+      "products": 0
+    },
+    {
+      "code": "fashion",
+      "name": "Fashion",
+      "products": 0
+    },
+    {
+      "code": "privacy_tools",
+      "name": "Privacy & Tools",
+      "products": 0
+    },
+    {
+      "code": "ai",
+      "name": "AI",
+      "products": 0
+    },
+    {
+      "code": "department_stores",
+      "name": "Department Stores",
+      "products": 0
+    },
+    {
+      "code": "multi_brand",
+      "name": "Multi-Brand",
+      "products": 0
+    },
+    {
+      "code": "entertainment",
+      "name": "Entertainment",
+      "products": 0
+    },
+    {
+      "code": "music_streaming",
+      "name": "Music & Streaming",
+      "products": 0
+    },
+    {
+      "code": "home_diy",
+      "name": "Home & DIY",
+      "products": 0
+    },
+    {
+      "code": "health_beauty",
+      "name": "Health & Beauty",
+      "products": 0
+    },
+    {
+      "code": "sports_outdoors",
+      "name": "Sports & Outdoors",
+      "products": 0
+    },
+    {
+      "code": "gifts_experiences",
+      "name": "Gifts & Experiences",
+      "products": 0
+    },
+    {
+      "code": "kids",
+      "name": "Kids",
+      "products": 0
+    },
+    {
+      "code": "crypto_payments",
+      "name": "Crypto & Payments",
+      "products": 0
+    },
+    {
+      "code": "app_stores_mobile",
+      "name": "App Stores & Mobile",
+      "products": 0
+    },
+    {
+      "code": "books_learning",
+      "name": "Books & Learning",
+      "products": 0
+    }
+  ],
+  "redemption_channels": [
+    {
+      "code": "online",
+      "name": "Redeemable online",
+      "products": 20
+    },
+    {
+      "code": "in_store",
+      "name": "Redeemable in store",
+      "products": 3
+    },
+    {
+      "code": "app",
+      "name": "Redeemable in an app",
+      "products": 3
+    },
+    {
+      "code": "phone",
+      "name": "Redeemable by phone",
+      "products": 3
+    }
+  ],
+  "ratings": [
+    {
+      "minimum": 4,
+      "products": 1
+    },
+    {
+      "minimum": 3,
+      "products": 2
+    },
+    {
+      "minimum": 2,
+      "products": 3
+    },
+    {
+      "minimum": 1,
+      "products": 4
+    }
+  ],
+  "unclassified": 2
+}
+```
 
 Other statuses: 400, 429.
 
@@ -790,6 +1008,12 @@ Its face values, how it is delivered, and related products.
   "to": 440000,
   "price": null,
   "description": "One month of DStv Padi.",
+  "gift_card_primary_category": null,
+  "gift_card_categories": [],
+  "gift_card_redemption_channels": [],
+  "gift_card_countries": [],
+  "gift_card_redemption_scope": null,
+  "rating": null,
   "logo_url": null,
   "brand": {
     "object": "store_brand",
@@ -859,6 +1083,12 @@ For the quick top-up form: which network a mobile number belongs to (Africa’s 
     "to": 5000000,
     "price": null,
     "description": "Top up any MTN Nigeria prepaid line.",
+    "gift_card_primary_category": null,
+    "gift_card_categories": [],
+    "gift_card_redemption_channels": [],
+    "gift_card_countries": [],
+    "gift_card_redemption_scope": null,
+    "rating": null,
     "logo_url": null,
     "brand": {
       "object": "store_brand",
@@ -922,6 +1152,12 @@ Products, brands and the companies behind them, categories and countries, best m
       "to": 5000000,
       "price": null,
       "description": "Top up any MTN Nigeria prepaid line.",
+      "gift_card_primary_category": null,
+      "gift_card_categories": [],
+      "gift_card_redemption_channels": [],
+      "gift_card_countries": [],
+      "gift_card_redemption_scope": null,
+      "rating": null,
       "logo_url": null,
       "brand": {
         "object": "store_brand",
@@ -954,6 +1190,12 @@ Products, brands and the companies behind them, categories and countries, best m
       "to": 100000,
       "price": null,
       "description": null,
+      "gift_card_primary_category": null,
+      "gift_card_categories": [],
+      "gift_card_redemption_channels": [],
+      "gift_card_countries": [],
+      "gift_card_redemption_scope": null,
+      "rating": null,
       "logo_url": null,
       "brand": {
         "object": "store_brand",

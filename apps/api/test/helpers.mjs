@@ -255,10 +255,47 @@ export async function resellerClient(server, { country = 'NG', name = 'Ada Obi',
   if (mfa) {
     const setup = await browser.post('/v1/auth/two-step/setup', { method: 'email' });
     if (setup.status !== 200) throw new Error(`Two-step setup failed: ${JSON.stringify(setup.json)}`);
-    const confirmed = await browser.post('/v1/auth/two-step/setup/confirm', { code: await lastEmailCode(server.app, email) });
-    if (confirmed.status !== 200) throw new Error(`Two-step confirmation failed: ${JSON.stringify(confirmed.json)}`);
+    const code = await lastEmailCode(server.app, email);
+    // Where emails go to a fake provider instead of the outbox, the authenticator stands in.
+    if (code) {
+      const confirmed = await browser.post('/v1/auth/two-step/setup/confirm', { code });
+      if (confirmed.status !== 200) throw new Error(`Two-step confirmation failed: ${JSON.stringify(confirmed.json)}`);
+    } else await passTwoStep(browser);
+    // The fixture's own setup leaves no notice behind: tests count people's notifications from an empty inbox.
+    const { PrismaService } = await import('../dist/database/prisma.service.js');
+    await server.app.get(PrismaService).notification.deleteMany({ where: { userId: json.user.id, type: 'security.two_step_changed' } });
   }
   return { browser, email, userId: json.user.id, resellerId: json.memberships[0].reseller.id };
+}
+
+/**
+ * Every SHQ account must use two-step sign-in, so a reseller session is pending until it is done. This finishes it for
+ * a test's client: a person without a method sets up an authenticator (its secret kept on the client as `totpSecret`),
+ * one with a method enters a current code. Pass `server` when the same person signs in again within 30 seconds (a
+ * code's time step is used once; the last used step is forgotten first). Does nothing when the session is not pending.
+ */
+export async function passTwoStep(browser, server = null) {
+  const session = await browser.get('/v1/auth/session');
+  const state = session.json?.two_step;
+  if (!state?.pending) return browser;
+  const code = () => new TOTP({ secret: Secret.fromBase32(browser.totpSecret) }).generate();
+  if (state.setup_required || !browser.totpSecret) {
+    const setup = await browser.post('/v1/auth/two-step/setup', { method: 'authenticator' });
+    if (setup.status !== 200) throw new Error(`Two-step setup failed: ${JSON.stringify(setup.json)}`);
+    browser.totpSecret = setup.json.secret;
+    const confirmed = await browser.post('/v1/auth/two-step/setup/confirm', { code: code() });
+    if (confirmed.status !== 200) throw new Error(`Two-step confirmation failed: ${JSON.stringify(confirmed.json)}`);
+    browser.recoveryCodes = confirmed.json.recovery_codes;
+    return browser;
+  }
+  if (server) {
+    const { PrismaService } = await import('../dist/database/prisma.service.js');
+    const userId = session.json.user?.id;
+    if (userId) await server.app.get(PrismaService).totpCredential.updateMany({ where: { userId }, data: { lastUsedStep: null } });
+  }
+  const verified = await browser.post('/v1/auth/two-step/verify', { code: code() });
+  if (verified.status !== 200) throw new Error(`Two-step sign-in failed: ${JSON.stringify(verified.json)}`);
+  return browser;
 }
 
 /** The last code texted to a number, read from the SMS outbox used when Termii is not configured. */

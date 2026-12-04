@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { PrismaService } from '../dist/database/prisma.service.js';
-import { FixturesModule, client, fixtureCalls, startApp } from './helpers.mjs';
+import { FixturesModule, client, fixtureCalls, passTwoStep, startApp } from './helpers.mjs';
 
 let server;
 let prisma;
@@ -19,6 +19,7 @@ async function reseller() {
   const browser = client(server.base);
   const email = `keys${(counter += 1)}-${Date.now()}@example.com`;
   const { json } = await browser.post('/v1/auth/signup', { name: 'Ada', email, password: 'correct horse battery', country: 'GH' });
+  await passTwoStep(browser);
   return { browser, resellerId: json.memberships[0].reseller.id, userId: json.user.id };
 }
 
@@ -31,7 +32,7 @@ describe('creating keys', () => {
     assert.equal(created.status, 201);
     assert.match(created.json.secret, /^bc_test_[A-Za-z0-9_-]{40,}$/);
     assert.equal(created.json.prefix, created.json.secret.slice(0, 14));
-    assert.deepEqual(created.json.scopes.length, 14, "defaults to every scope BitoCard's keys can hold (resale is Udozo's)");
+    assert.deepEqual(created.json.scopes.length, 16, "defaults to every scope BitoCard's keys can hold (resale is Udozo's)");
 
     const stored = await prisma.apiKey.findUnique({ where: { id: created.json.id } });
     assert.notEqual(stored.keyHash, created.json.secret);
@@ -150,6 +151,7 @@ describe('permissions', () => {
       const staff = client(server.base);
       const email = `${role}-${Date.now()}@example.com`;
       const { json } = await staff.post('/v1/auth/signup', { name: 'Staff', email, password: 'correct horse battery', country: 'GH' });
+      await passTwoStep(staff);
       // Move the staff member into the owner's reseller with the role (invitations arrive in the next slice).
       await prisma.resellerMember.deleteMany({ where: { userId: json.user.id } });
       await prisma.resellerMember.create({ data: { resellerId: owner.resellerId, userId: json.user.id, role } });

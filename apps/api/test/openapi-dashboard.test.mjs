@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createECDH, createHmac, randomBytes } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
 import webpush from 'web-push';
-import { adminClient, client, fakeService, lastEmailCode, lastSmsCode, resellerClient, startApp } from './helpers.mjs';
+import { adminClient, client, fakeService, lastEmailCode, lastSmsCode, passTwoStep, resellerClient, startApp } from './helpers.mjs';
 import { fakeReloadly } from './fakes.mjs';
 import { responseChecker } from './openapi-docs.mjs';
 
@@ -66,6 +66,8 @@ describe('authentication', () => {
       await browser.post('/v1/auth/signup', { name: 'Ada Obi', email, password, country: 'NG', business_name: 'Ada Digital', signup_token: verification.signup_token }),
     );
     expect('GET /v1/auth/session', 200, await browser.get('/v1/auth/session'));
+    // SHQ requires two-step sign-in of everyone: the docs token needs a finished session.
+    await passTwoStep(browser);
     const token = expect('POST /v1/auth/docs-token', 200, await browser.post('/v1/auth/docs-token', { mode: 'test' }));
     assert.match(token.token, /^bc_docs_/);
     expect('POST /v1/auth/docs-token', 200, await browser.post('/v1/auth/docs-token', { mode: 'test', read_only: true }));
@@ -81,6 +83,7 @@ describe('authentication', () => {
     const email = unique();
     const created = expect('POST /v1/auth/signup', 201, await browser.post('/v1/auth/signup', { name: 'Kofi Mensah', email, password, country: 'NG' }));
     const userId = created.user.id;
+    await passTwoStep(browser);
     await allowResend(userId);
     expect('POST /v1/auth/email/resend', 202, await browser.post('/v1/auth/email/resend', {}));
     expect('POST /v1/auth/email/verify', 200, await browser.post('/v1/auth/email/verify', { code: await lastEmailCode(server.app, email) }));
