@@ -24,10 +24,17 @@ export function helenSystemPrompt(asker: HelenAsker, context: { kinds: Array<{ k
     '6. The guides (AGENTS.md, PLANS.md and docs) describe how things are meant to work and can be ahead of or behind what is live. For a record, trust the live record; for how something should work, the guides; say so when they disagree.',
     '7. Plain UK English, short: the answer first, then the detail. Numbered steps for a process. Amounts exactly as the tools give them.',
   ];
+  if (context.place === 'console') {
+    rules.push(
+      '8. Your answer is shown as rich text, written in Markdown: **bold** labels, short ## headings only for longer answers, bulleted or numbered lists, and a table (| Field | Value | rows, or one row per record) for a record’s details or to compare several records. Links as [words](/path) with the admin app paths the tools return. When there is somewhere to go next, end with one line holding only links, for example [Open the order](/orders/…) · [Open the reseller](/resellers/…): it is shown as buttons. No HTML.',
+    );
+  } else {
+    rules.push(`8. Your note is shown as plain text: no Markdown symbols (no **, #, | tables); short lines and numbered steps.`);
+  }
   if (context.place !== 'console') {
     rules.push(
-      `8. You were asked with @Helen on a ${context.place}. Your answer is a note only BitoCard’s team sees. Use the ${context.place} itself (given first) as context.`,
-      `9. Only when the admin asks you to write or draft a reply to the ${context.place === 'chat' ? 'person in the chat' : 'requester'}, use draft_reply. A draft is read by the requester once staff send it, so it must name no supplier, cost, margin, routing, internal note, other customer or reseller, promise no refund or credit, and be polite and short. Staff review it before it is sent.`,
+      `9. You were asked with @Helen on a ${context.place}. Your answer is a note only BitoCard’s team sees. Use the ${context.place} itself (given first) as context.`,
+      `10. Only when the admin asks you to write or draft a reply to the ${context.place === 'chat' ? 'person in the chat' : 'requester'}, use draft_reply. A draft is read by the requester once staff send it, so it must name no supplier, cost, margin, routing, internal note, other customer or reseller, promise no refund or credit, and be polite and short. Staff review it before it is sent.`,
     );
   }
   const about = [

@@ -36,7 +36,7 @@ const thread = {
   updated_at: "2026-12-04T10:00:05.000Z",
   messages: [
     { id: "m1", role: "user", body: "How do bank deposits get credited?", sources: [], tools: [], created_at: "2026-12-04T10:00:00.000Z" },
-    { id: "m2", role: "assistant", body: "Finance credits it once the money is in the bank [1]. See /orders/bank-deposits.", sources: [{ n: 1, source: "guide", source_id: "AGENTS.md#bank", title: "AGENTS.md › Bank deposits", link: null }, { n: 2, source: "bank_deposit", source_id: "b1", title: "Bank deposit BD-000001", link: "/orders/bank-deposits" }], tools: [{ name: "search" }], created_at: "2026-12-04T10:00:05.000Z" },
+    { id: "m2", role: "assistant", body: "## Bank deposits\nFinance credits it **once the money is in the bank** [1].\n\n| Field | Value |\n|---|---:|\n| Deposit | BD-000001 [2] |\n| Amount | NGN 5,000.00 |\n\n- See /orders/bank-deposits\n- <script>alert(1)</script> and [bad](javascript:alert(1))\n\n[Open bank deposits](/orders/bank-deposits) · [Read the docs](https://docs.bitocard.com)", sources: [{ n: 1, source: "guide", source_id: "AGENTS.md#bank", title: "AGENTS.md › Bank deposits", link: null }, { n: 2, source: "bank_deposit", source_id: "b1", title: "Bank deposit BD-000001", link: "/orders/bank-deposits" }], tools: [{ name: "search" }], created_at: "2026-12-04T10:00:05.000Z" },
   ],
 };
 
@@ -109,8 +109,20 @@ describe("Support > Helen", () => {
         </AdminGate>
       </AdminProviders>,
     );
-    expect(await screen.findByText(/Finance credits it once the money is in the bank \[1\]/, undefined, slow)).toBeTruthy();
+    // Her Markdown drawn as rich text: a heading, bold, a table, a list, links, citations and action buttons.
+    expect(await screen.findByRole("heading", { name: "Bank deposits" }, slow)).toBeTruthy();
+    expect(screen.getByText("once the money is in the bank").tagName).toBe("STRONG");
+    expect(screen.getByRole("columnheader", { name: "Value" })).toBeTruthy();
+    expect(screen.getByRole("cell", { name: "NGN 5,000.00" }).getAttribute("style")).toContain("right");
     expect(screen.getAllByRole("link", { name: "/orders/bank-deposits" })[0].getAttribute("href")).toBe("/orders/bank-deposits");
+    expect(screen.getByRole("link", { name: "2" }).getAttribute("href")).toBe("/orders/bank-deposits");
+    expect(screen.getByRole("link", { name: "Open bank deposits" }).getAttribute("href")).toBe("/orders/bank-deposits");
+    const docs = screen.getByRole("link", { name: "Read the docs" });
+    expect([docs.getAttribute("href"), docs.getAttribute("target"), docs.getAttribute("rel")]).toEqual(["https://docs.bitocard.com", "_blank", "noopener noreferrer"]);
+    // Anything else is only words: no script, no javascript: link.
+    expect(document.querySelector("script")).toBeNull();
+    expect(screen.getByText(/<script>alert\(1\)<\/script>/)).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "bad" })).toBeNull();
     expect(screen.getByText("What Helen read (2)")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Bank deposit BD-000001" }).getAttribute("href")).toBe("/orders/bank-deposits");
     expect(screen.getAllByText("How do bank deposits get credited?").length).toBeGreaterThan(1);

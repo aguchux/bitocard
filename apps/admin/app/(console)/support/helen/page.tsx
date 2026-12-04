@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Loader2, MessageSquarePlus, SendHorizontal, Sparkles, Trash2 } from "lucide-react";
 import { Button, Card, Notice, PageHeader, Skeleton, errorMessage, formatRelative } from "@bitocard/admin-ui";
 import { AdminShell, AppLink } from "@bitocard/admin-ui/shell";
+import { HelenAnswer } from "@/components/helen-answer";
 import {
   type HelenMessage,
   useAskHelenMutation,
@@ -20,24 +21,6 @@ const suggestions = [
   "What happens when a chargeback is lost?",
   "How many tickets are waiting for BitoCard?",
 ];
-
-/** An admin-app path or an outside address as a link; [n] citations stay as they are. */
-function AnswerText({ text }: { text: string }) {
-  const parts = text.split(/(\/(?:orders|resellers|support|storefront|catalog|settings|verifications|activity|reports)(?:[^\s),;]*[^\s),;.:!?])?)/g);
-  return (
-    <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-ink">
-      {parts.map((part, index) =>
-        index % 2 ? (
-          <AppLink key={index} href={part} className="font-semibold text-brand-600 hover:underline">
-            {part}
-          </AppLink>
-        ) : (
-          part
-        ),
-      )}
-    </p>
-  );
-}
 
 function Message({ message }: { message: HelenMessage }) {
   if (message.role === "user") {
@@ -57,7 +40,7 @@ function Message({ message }: { message: HelenMessage }) {
           <span className="font-semibold text-ink">Helen</span> · {formatRelative(message.created_at)}
         </p>
         <div className="rounded-2xl rounded-tl-md bg-violet-50 px-4 py-3 ring-1 ring-violet-100">
-          <AnswerText text={message.body} />
+          <HelenAnswer text={message.body} sources={message.sources} />
         </div>
         {message.sources.length ? (
           <details className="text-xs text-muted">
