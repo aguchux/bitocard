@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { describe, test } from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
 import { pg_trgm } from '@electric-sql/pglite/contrib/pg_trgm';
+import { vector } from '@electric-sql/pglite/vector';
 import { readdirSync, readFileSync } from 'node:fs';
 
 const target = '20270202100000_remove_virtual_cards';
@@ -14,7 +15,7 @@ const names = readdirSync(dir).filter(entry => /^\d+_/.test(entry)).sort();
 const sql = name => readFileSync(new URL(`${name}/migration.sql`, dir), 'utf8');
 
 async function before() {
-  const db = new PGlite({ extensions: { pg_trgm } });
+  const db = new PGlite({ extensions: { pg_trgm, vector } });
   for (const name of names.slice(0, names.indexOf(target))) await db.exec(sql(name));
   return db;
 }

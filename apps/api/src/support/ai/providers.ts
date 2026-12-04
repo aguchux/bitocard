@@ -213,6 +213,26 @@ export class OpenAiCompatibleProvider implements AiProvider {
   }
 }
 
+/** The size of every embedding BitoCard keeps (Helen's index, `vector(1536)`): larger models are asked for this many. */
+export const embeddingDimensions = 1536;
+
+/**
+ * OpenAI's embeddings (`/v1/embeddings`), in order, each `embeddingDimensions` long. Throws ProviderError like `reply`.
+ * `tokens` is what OpenAI counted, for the usage record.
+ */
+export async function openAiEmbeddings(options: { apiKey: string; baseUrl: string }, model: string, inputs: string[]) {
+  const base = options.baseUrl.replace(/\/+$/, '');
+  const url = `${base.endsWith('/v1') ? base : `${base}/v1`}/embeddings`;
+  const reply = await call<{ data?: Array<{ index: number; embedding: number[] }>; usage?: { prompt_tokens?: number; total_tokens?: number } }>('openai', url, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${options.apiKey.trim().replace(/^bearer\s+/i, '')}` },
+    body: { model, input: inputs, ...(model.startsWith('text-embedding-3') ? { dimensions: embeddingDimensions } : {}) },
+  });
+  const rows = [...(reply.data ?? [])].sort((a, b) => a.index - b.index);
+  if (rows.length !== inputs.length || rows.some(row => row.embedding?.length !== embeddingDimensions)) throw new ProviderError('openai', `embeddings of the wrong shape (${rows.length} of ${inputs.length}, ${rows[0]?.embedding?.length ?? 0} long)`, true);
+  return { vectors: rows.map(row => row.embedding), tokens: reply.usage?.prompt_tokens ?? reply.usage?.total_tokens ?? 0 };
+}
+
 /** Providers whose models read photos (DeepSeek's API takes text only). */
 export const visionProviders: readonly AiProviderName[] = ['anthropic', 'openai'];
 

@@ -1,0 +1,56 @@
+import { bitocardApi } from '../base';
+import type { List } from './types';
+
+/** Helen's state: whether she can answer, and with which models. */
+export type HelenSettings = { object: 'helen_settings'; enabled: boolean; reason: string | null; model: string | null; embedding_model: string | null };
+/** A source Helen read for an answer, cited in it as [n], with its place in the admin app. */
+export type HelenSourceRef = { n: number; source: string; source_id: string; title: string; link: string | null };
+export type HelenMessage = { id: string; role: 'user' | 'assistant'; body: string; sources: HelenSourceRef[]; tools: Array<{ name: string }>; created_at: string };
+export type HelenThreadSummary = { id: string; title: string; created_at: string; updated_at: string };
+export type HelenThread = HelenThreadSummary & { object: 'helen_thread'; messages: HelenMessage[] };
+export type HelenSearchHit = { source: string; source_id: string; part: number; title: string; body: string; link: string | null; updated_at: string | null; score: number };
+export type HelenIndexSource = { kind: string; label: string; roles: string[]; records: number; pieces: number; embedded: number; indexed_to: string | null; last_run_at: string | null; swept_at: string | null; last_error: string | null };
+export type HelenIndex = { object: 'helen_index'; embedding_model: string | null; running: boolean; sources: HelenIndexSource[] };
+
+/** Admin Support > Helen: each admin's conversations with BitoCard's internal assistant, and her index. */
+export const helenApi = bitocardApi.injectEndpoints({
+  endpoints: build => ({
+    helenSettings: build.query<HelenSettings, void>({ query: () => '/v1/admin/helen', providesTags: [{ type: 'Helen', id: 'SETTINGS' }] }),
+    helenThreads: build.query<List<HelenThreadSummary>, void>({ query: () => '/v1/admin/helen/threads', providesTags: [{ type: 'Helen', id: 'LIST' }] }),
+    helenThread: build.query<HelenThread, string>({ query: id => `/v1/admin/helen/threads/${id}`, providesTags: (_result, _error, id) => [{ type: 'Helen', id }] }),
+    askHelen: build.mutation<HelenThread, { message: string; thread_id?: string }>({
+      query: body => ({ url: '/v1/admin/helen/messages', method: 'POST', body }),
+      invalidatesTags: [{ type: 'Helen', id: 'LIST' }],
+      async onQueryStarted(_args, { dispatch, queryFulfilled }) {
+        const { data } = await queryFulfilled.catch(() => ({ data: null }));
+        if (data) dispatch(helenApi.util.upsertQueryData('helenThread', data.id, data));
+      },
+    }),
+    deleteHelenThread: build.mutation<void, string>({ query: id => ({ url: `/v1/admin/helen/threads/${id}`, method: 'DELETE' }), invalidatesTags: (_result, _error, id) => [{ type: 'Helen', id: 'LIST' }, { type: 'Helen', id }] }),
+    helenSearch: build.query<List<HelenSearchHit>, string>({ query: q => ({ url: '/v1/admin/helen/search', params: { q } }), keepUnusedDataFor: 0 }),
+    helenIndex: build.query<HelenIndex, void>({ query: () => '/v1/admin/helen/index', providesTags: [{ type: 'Helen', id: 'INDEX' }] }),
+    runHelenIndex: build.mutation<{ object: 'helen_index_run'; report: Record<string, unknown>; index: HelenIndex }, void>({
+      query: () => ({ url: '/v1/admin/helen/index/run', method: 'POST' }),
+      invalidatesTags: [{ type: 'Helen', id: 'INDEX' }],
+    }),
+    rebuildHelenIndex: build.mutation<HelenIndex, { kind?: string }>({ query: body => ({ url: '/v1/admin/helen/index/rebuild', method: 'POST', body }), invalidatesTags: [{ type: 'Helen', id: 'INDEX' }] }),
+  }),
+});
+
+export const { useHelenSettingsQuery, useHelenThreadsQuery, useHelenThreadQuery, useAskHelenMutation, useDeleteHelenThreadMutation, useLazyHelenSearchQuery, useHelenIndexQuery, useRunHelenIndexMutation, useRebuildHelenIndexMutation } = helenApi;
+
+/** A message that asks Helen: "@Helen" anywhere, not inside an email address or a longer name (as the API reads it). */
+export const mentionsHelen = (text: string) => /(^|[^\w@.])@helen(?![\w-])/i.test(text);
+
+/**
+ * Whether Helen is still answering an @Helen on a ticket or chat: the latest message to her has no message from her
+ * after it (so the page keeps checking until it comes).
+ */
+export function helenAnswering(messages: ReadonlyArray<{ body: string; author: string; author_name: string | null; draft?: boolean }>) {
+  let asked = -1;
+  messages.forEach((message, index) => {
+    if (message.author !== 'bot' && mentionsHelen(message.body)) asked = index;
+  });
+  if (asked < 0) return false;
+  return !messages.slice(asked + 1).some(message => message.author === 'bot' && message.author_name === 'Helen' && !message.draft);
+}

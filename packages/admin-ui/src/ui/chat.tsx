@@ -1,13 +1,13 @@
 'use client';
 
 import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent, type KeyboardEvent } from 'react';
-import { Bot, FileText, Loader2, Paperclip, SendHorizontal, X } from 'lucide-react';
+import { Bot, FileText, Loader2, Lock, Paperclip, SendHorizontal, X } from 'lucide-react';
 import { chatFileAccept, formatFileSize, initials, prepareChatFile, startsRun } from '@bitocard/ui/chat';
 import { cn, formatDateTime } from '../format';
 import { productName } from '@bitocard/api-client';
 
 export type ChatPanelAttachment = { id: string; name: string; content_type: string; size: number; width: number | null; height: number | null };
-export type ChatPanelMessage = { id: string; author: string; author_name: string | null; author_avatar_url?: string | null; body: string; attachments?: ChatPanelAttachment[]; created_at: string };
+export type ChatPanelMessage = { id: string; author: string; author_name: string | null; author_avatar_url?: string | null; body: string; attachments?: ChatPanelAttachment[]; visibility?: string; draft?: boolean; created_at: string };
 
 const roles: Record<string, string> = {
   customer: 'Customer',
@@ -114,6 +114,8 @@ export function ChatPanel({
   error,
   placeholder = 'Write a message',
   className,
+  hint,
+  thinking,
 }: {
   messages: ChatPanelMessage[];
   /** BitoCard's admins write as `bitocard`, a store's team as `reseller`. */
@@ -127,6 +129,10 @@ export function ChatPanel({
   error?: string | null;
   placeholder?: string;
   className?: string;
+  /** A line under the composer (for example how to ask Helen). */
+  hint?: string;
+  /** Someone (Helen) is preparing an answer: shown after the last message. */
+  thinking?: string | null;
 }) {
   const id = useId();
   const end = useRef<HTMLDivElement>(null);
@@ -191,7 +197,7 @@ export function ChatPanel({
   return (
     <div className={cn('flex min-h-0 flex-col gap-3', className)}>
       <ol className="max-h-[60vh] min-h-48 flex-1 space-y-1 overflow-y-auto rounded-2xl bg-canvas p-3" aria-label="Chat messages" aria-live="polite">
-        {messages.map((message, index) => {
+        {messages.filter(message => !message.draft).map((message, index, shown) => {
           if (message.author === 'system') {
             return (
               <li key={message.id} className="py-2 text-center text-xs text-muted">
@@ -202,7 +208,8 @@ export function ChatPanel({
             );
           }
           const ours = message.author === side;
-          const first = startsRun(messages, index);
+          const first = startsRun(shown, index);
+          const note = message.visibility === 'staff';
           const who = nameOf(message);
           return (
             <li key={message.id} className={cn('flex items-end gap-2', ours ? 'flex-row-reverse' : 'flex-row', first ? 'pt-2' : '')}>
@@ -212,12 +219,18 @@ export function ChatPanel({
                   <p className="flex items-center gap-1 px-1 text-xs text-muted" title={formatDateTime(message.created_at)}>
                     <span className="font-semibold text-ink">{ours ? 'You' : who}</span>
                     {message.author === 'bot' ? <span className="rounded bg-violet-100 px-1 text-[10px] font-semibold text-violet-700">AI</span> : null}
+                    {note ? (
+                      <span className="inline-flex items-center gap-0.5 rounded bg-amber-100 px-1 text-[10px] font-semibold text-amber-800">
+                        <Lock className="size-2.5" aria-hidden />
+                        Team only
+                      </span>
+                    ) : null}
                     <span>· {time(message.created_at)}</span>
                   </p>
                 ) : null}
                 {message.attachments?.map(attached => <Attachment key={attached.id} file={attached} loadFile={loadFile} ours={ours} />)}
                 {message.body ? (
-                  <p className={cn('rounded-2xl px-3.5 py-2 text-sm whitespace-pre-wrap break-words', ours ? 'rounded-br-md bg-brand-500 text-white' : message.author === 'bot' ? 'rounded-bl-md bg-violet-50 text-ink ring-1 ring-violet-100' : 'rounded-bl-md bg-white text-ink ring-1 ring-line')}>
+                  <p className={cn('rounded-2xl px-3.5 py-2 text-sm whitespace-pre-wrap break-words', note ? cn('bg-amber-50 text-ink ring-1 ring-amber-200', ours ? 'rounded-br-md' : 'rounded-bl-md') : ours ? 'rounded-br-md bg-brand-500 text-white' : message.author === 'bot' ? 'rounded-bl-md bg-violet-50 text-ink ring-1 ring-violet-100' : 'rounded-bl-md bg-white text-ink ring-1 ring-line')}>
                     {message.body}
                   </p>
                 ) : null}
@@ -225,6 +238,12 @@ export function ChatPanel({
             </li>
           );
         })}
+        {thinking ? (
+          <li className="flex items-center gap-2 px-1 pt-2 text-xs text-violet-700" role="status">
+            <Loader2 className="size-3.5 animate-spin" aria-hidden />
+            {thinking}
+          </li>
+        ) : null}
         {!messages.length ? <li className="py-8 text-center text-sm text-muted">No messages yet.</li> : null}
         <div ref={end} />
       </ol>
@@ -270,7 +289,10 @@ export function ChatPanel({
               </button>
             </div>
           </div>
-          <p className="mt-1 px-1 text-[11px] text-muted">Enter to send · Shift+Enter for a new line{onAttach ? ' · Photos and PDFs up to 4 MB' : ''}</p>
+          <p className="mt-1 px-1 text-[11px] text-muted">
+            Enter to send · Shift+Enter for a new line{onAttach ? ' · Photos and PDFs up to 4 MB' : ''}
+            {hint ? ` · ${hint}` : ''}
+          </p>
         </form>
       ) : null}
       {problem || error ? (

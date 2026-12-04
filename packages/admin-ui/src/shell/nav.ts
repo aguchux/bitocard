@@ -1,4 +1,4 @@
-import { AlertTriangle, Banknote, FlaskConical, Landmark, Gift, Inbox, LifeBuoy, MessagesSquare, Cpu, Bot, ShieldEllipsis, Bell, CreditCard, MessageSquareWarning, BellRing, PlugZap, Plug, Percent, BadgePercent, Boxes, Building2, ChartNoAxesColumn, Clock, Globe2, History, House, KeyRound, Image, Images, BookImage, LayoutGrid, Shapes, ListChecks, Package, ReceiptText, Settings, ShieldCheck, ScanFace, Smartphone, ToggleRight, TrendingUp, Trophy, Truck, Users, Wallet, type LucideIcon } from 'lucide-react';
+import { Sparkles, AlertTriangle, Banknote, FlaskConical, Landmark, Gift, Inbox, LifeBuoy, MessagesSquare, Cpu, Bot, ShieldEllipsis, Bell, CreditCard, MessageSquareWarning, BellRing, PlugZap, Plug, Percent, BadgePercent, Boxes, Building2, ChartNoAxesColumn, Clock, Globe2, History, House, KeyRound, Image, Images, BookImage, LayoutGrid, Shapes, ListChecks, Package, ReceiptText, Settings, ShieldCheck, ScanFace, Smartphone, ToggleRight, TrendingUp, Trophy, Truck, Users, Wallet, type LucideIcon } from 'lucide-react';
 import type { AdminRole } from '@bitocard/api-client/admin';
 
 export type SectionKey = 'home' | 'orders' | 'catalog' | 'resellers' | 'verifications' | 'activity' | 'storefront' | 'reports' | 'support' | 'settings';
@@ -31,6 +31,7 @@ export const menus: Record<SectionKey, { title: string; items: SubNavItem[] }> =
   support: {
     title: 'Support',
     items: [
+      { label: 'Ask Helen', href: '/support/helen', icon: Sparkles, roles: everyone },
       { label: 'Tickets', href: '/support', icon: Inbox, roles: everyone },
       { label: 'Chats', href: '/support/chats', icon: MessagesSquare, roles: operationsSupport },
       { label: 'Assistants', href: '/support/assistants', icon: Bot, roles: operationsSupport },

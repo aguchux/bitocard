@@ -163,6 +163,9 @@ const integrationKeyList = [
   'DEEPSEEK_PRICES',
   'AI_BITOCARD_MODELS',
   'AI_MONTHLY_REPLIES',
+  'HELEN_MODEL',
+  'HELEN_EMBEDDINGS',
+  'HELEN_INSTRUCTIONS',
   'MAX_STORES_PER_RESELLER',
   'USAGE_MARGIN_PERCENT',
   'GITHUB_REPO',
@@ -598,6 +601,16 @@ const platformGroups: Array<Omit<IntegrationGroup, 'section' | 'adapterReady'>> 
     fields: [
       field('AI_BITOCARD_MODELS', 'Models on BitoCard’s keys', { help: 'provider:model, separated by commas, for example anthropic:claude-haiku-5-5, openai:gpt-5-mini, deepseek:deepseek-chat. Cheaper models keep the allowance affordable.' }),
       field('AI_MONTHLY_REPLIES', 'Free bot replies a month per store', { kind: 'number', help: 'Every store’s allowance on BitoCard’s keys. Default: 2000. Stores on their own keys have no BitoCard limit.' }),
+    ],
+  },
+  {
+    id: 'helen',
+    name: 'Helen (internal assistant)',
+    description: 'Helen answers BitoCard’s admins and team: in Support > Helen, and on any ticket or chat where an admin writes @Helen. She reads an index of BitoCard’s data and guides (built every 10 minutes; never codes, keys, secrets or document numbers), and each admin sees only what their roles allow. She runs on BitoCard’s Anthropic or OpenAI key, set above.',
+    fields: [
+      field('HELEN_MODEL', 'Model', { help: 'provider:model, for example anthropic:claude-sonnet-5-5 or openai:gpt-5-mini. Empty: Helen is off.' }),
+      field('HELEN_EMBEDDINGS', 'Embedding model', { help: 'openai:text-embedding-3-small (default) searches by meaning as well as words, on BitoCard’s OpenAI key; none searches by words only. Changing it embeds the index again.' }),
+      field('HELEN_INSTRUCTIONS', 'Extra guidance', { help: 'Anything Helen should know or do that the guides do not say (it cannot override her rules).' }),
     ],
   },
   {

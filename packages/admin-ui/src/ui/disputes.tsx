@@ -64,6 +64,7 @@ const ownSide = (message: DisputeThreadMessage, viewer: 'reseller' | 'admin') =>
 /** Each kind of message's colours: updates dashed, staff notes amber, the reader's own side tinted. */
 function tone(message: DisputeThreadMessage, viewer: 'reseller' | 'admin') {
   if (message.author === 'system') return { box: 'border-dashed border-line bg-canvas', fade: 'from-canvas' };
+  if (message.visibility === 'bitocard') return { box: 'border-violet-200 bg-violet-50', fade: 'from-violet-50' };
   if (message.visibility === 'staff') return { box: 'border-amber-200 bg-amber-50', fade: 'from-amber-50' };
   if (ownSide(message, viewer)) return { box: 'border-brand-100 bg-brand-50', fade: 'from-brand-50' };
   return { box: 'border-line bg-white', fade: 'from-white' };
@@ -105,6 +106,11 @@ function Meta({ message, viewer, requester, children }: { message: DisputeThread
         <span className="inline-flex items-center gap-1 font-medium text-amber-700">
           <Lock className="size-3" aria-hidden />
           {`Staff only: the ${requester} never sees this`}
+        </span>
+      ) : message.visibility === 'bitocard' ? (
+        <span className="inline-flex items-center gap-1 font-medium text-violet-700">
+          <Lock className="size-3" aria-hidden />
+          {`${productName()}’s team only: the ${requester} and the store never see this`}
         </span>
       ) : null}
       {children}
@@ -168,7 +174,7 @@ export function DisputeThread({ messages, viewer, requester = 'customer', fold =
               <span className="shrink-0 text-muted" title={formatDateTime(message.created_at)}>
                 {formatRelative(message.created_at)}
               </span>
-              {message.visibility === 'staff' ? <Lock className="size-3 shrink-0 text-amber-700" aria-label="Staff only" /> : null}
+              {message.visibility !== 'all' ? <Lock className={cn('size-3 shrink-0', message.visibility === 'bitocard' ? 'text-violet-700' : 'text-amber-700')} aria-label="Staff only" /> : null}
             </span>
             <span className="block truncate text-sm text-muted">{snippetOf(message.body_html, message.body)}</span>
           </span>
@@ -190,6 +196,7 @@ export function DisputeReply({
   disabled,
   error,
   rich = false,
+  hint,
 }: {
   /** `html`: the message as rich text, with `rich`. */
   onSend: (body: string, visibility: 'all' | 'staff', html?: string) => Promise<boolean>;
@@ -199,6 +206,8 @@ export function DisputeReply({
   error?: string | null;
   /** A rich text editor (support tickets) in place of the plain box. */
   rich?: boolean;
+  /** A line under the box (for example how to ask Helen). */
+  hint?: ReactNode;
 }) {
   const id = useId();
   const [body, setBody] = useState('');
@@ -242,6 +251,7 @@ export function DisputeReply({
           Send
         </Button>
       </div>
+      {hint ? <p className="text-xs text-muted">{hint}</p> : null}
     </form>
   );
 }

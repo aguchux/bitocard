@@ -60,6 +60,11 @@
       "schedule": "*/5 * * * *"
     },
     {
+      "job": "helen",
+      "schedule": "*/10 * * * *",
+      "product": "bitocard"
+    },
+    {
       "job": "webhooks",
       "schedule": "*/5 * * * *"
     },

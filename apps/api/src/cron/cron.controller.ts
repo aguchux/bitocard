@@ -39,6 +39,7 @@ import { VpnService } from '../vpn/vpn.service.js';
 import { BotsService } from '../support/bots.service.js';
 import { ChatsService } from '../support/chats.service.js';
 import { RepliesService } from '../support/replies.service.js';
+import { HelenIndexService } from '../helen/index.service.js';
 import { TicketsService } from '../support/tickets.service.js';
 import { ShopAssistantsService } from '../classifieds/assistant/shop-assistants.service.js';
 import { jobRunsFor } from '../products/jobs.js';
@@ -78,6 +79,7 @@ export class CronController {
     vpn: VpnService,
     bots: BotsService,
     replies: RepliesService,
+    helen: HelenIndexService,
     chats: ChatsService,
     tickets: TicketsService,
     shopAssistants: ShopAssistantsService,
@@ -134,6 +136,8 @@ export class CronController {
       }),
       /** Every 5 minutes: chats and tickets an assistant's answer after the reply never reached. */
       'support-replies': () => replies.job(),
+      /** Every 10 minutes: Helen's index brought up to date (records changed since, guides when they change, embeddings, deletions). */
+      helen: () => helen.run(),
       /**
        * Every 15 minutes: stores' bitocard.com addresses, past days' visitor hashes and salts, then domain purchases, DNS
        * checks, renewals and reminders.

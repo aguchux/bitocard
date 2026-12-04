@@ -8,6 +8,7 @@ import { ModulesContainer } from '@nestjs/core';
 import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants.js';
 import { PGlite } from '@electric-sql/pglite';
 import { pg_trgm } from '@electric-sql/pglite/contrib/pg_trgm';
+import { vector } from '@electric-sql/pglite/vector';
 import { PRODUCT_ONLY } from '../dist/products/product.js';
 import { seedProduct } from '../scripts/product-seed.mjs';
 import { client, migrationSql, resellerClient, startApp } from './helpers.mjs';
@@ -251,7 +252,7 @@ describe('names', () => {
 
 describe('product seed', () => {
   test("a freshly migrated database becomes Udozo's, and running it again changes nothing", async () => {
-    const db = new PGlite({ extensions: { pg_trgm } });
+    const db = new PGlite({ extensions: { pg_trgm, vector } });
     for (const sql of migrationSql()) await db.exec(sql);
     const query = sql => db.query(sql);
     assert.deepEqual(await seedProduct(query, 'bitocard'), [], "BitoCard's database needs nothing");

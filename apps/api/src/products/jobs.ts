@@ -17,6 +17,7 @@ export const jobOwners: Readonly<Record<string, Product>> = {
   airtime: 'bitocard',
   'bank-deposits': 'bitocard',
   gifts: 'bitocard',
+  helen: 'bitocard',
   classifieds: 'udozo',
 };
 

@@ -7,6 +7,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { PGlite } from '@electric-sql/pglite';
 import { pg_trgm } from '@electric-sql/pglite/contrib/pg_trgm';
+import { vector } from '@electric-sql/pglite/vector';
 import { PrismaPGlite } from 'pglite-prisma-adapter';
 import { PrismaPg } from '@prisma/adapter-pg';
 import pg from 'pg';
@@ -63,8 +64,8 @@ async function dockerDatabase(url) {
 }
 
 async function pgliteDatabase() {
-  // pg_trgm, as on Neon and Postgres (BitoCard Shop's search).
-  const db = new PGlite({ extensions: { pg_trgm } });
+  // pg_trgm (BitoCard Shop's search) and pgvector (Helen's index), as on Neon and in the Docker images.
+  const db = new PGlite({ extensions: { pg_trgm, vector } });
   for (const sql of migrationSql()) await db.exec(sql);
   return { adapter: new PrismaPGlite(db), close: () => db.close() };
 }

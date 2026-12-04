@@ -1160,10 +1160,11 @@ export async function fakeRemita() {
  * start with `good` are accepted. `state.next` is the next reply's text, or `state.tool` a tool call to make once. For
  * longer conversations set `state.script` (replies taken in turn, each `{ tool: { name, arguments } }`, `{ text }` or
  * `{ status }` for a failure), or
- * `state.respond(body)`, which returns the reply for each request.
+ * `state.respond(body)`, which returns the reply for each request. OpenAI's embeddings answer from the words of each
+ * input (`state.embeddings` keeps the inputs).
  */
 export async function fakeAi() {
-  const state = { next: 'Hello from the assistant.', tool: null, calls: [], script: null, respond: null };
+  const state = { next: 'Hello from the assistant.', tool: null, calls: [], script: null, respond: null, embeddings: [] };
   const service = await fakeService(({ method, url, headers, body }) => {
     const path = url.split('?')[0];
     const anthropic = path.startsWith('/v1/messages') || (path === '/v1/models' && headers['x-api-key']);
@@ -1171,6 +1172,21 @@ export async function fakeAi() {
     if (!String(key).startsWith('good')) return { status: 401, body: { error: anthropic ? { type: 'authentication_error', message: 'invalid x-api-key' } : { message: 'Incorrect API key provided' } } };
     if (method === 'GET' && (path === '/v1/models' || path === '/models')) {
       return { body: { data: anthropic ? [{ id: 'claude-haiku-5-5' }, { id: 'claude-sonnet-5-5' }] : path === '/models' ? [{ id: 'deepseek-chat' }] : [{ id: 'gpt-5-mini' }] } };
+    }
+    if (method === 'POST' && path === '/v1/embeddings') {
+      // Words hashed into 1536 numbers: texts sharing words point the same way, as real embeddings of related texts do.
+      state.embeddings.push(body.input);
+      const vector = text => {
+        const values = new Array(1536).fill(0);
+        for (const word of String(text).toLowerCase().match(/[a-z0-9]+/g) ?? []) {
+          let hash = 0;
+          for (const char of word) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+          values[hash % 1536] += 1;
+        }
+        const length = Math.hypot(...values) || 1;
+        return values.map(value => value / length);
+      };
+      return { body: { data: body.input.map((text, index) => ({ index, embedding: vector(text) })), usage: { prompt_tokens: body.input.length * 10, total_tokens: body.input.length * 10 } } };
     }
     state.calls.push({ path, headers, body });
     const scripted = typeof state.respond === 'function' ? state.respond(body) : state.script?.length ? state.script.shift() : null;

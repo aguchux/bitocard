@@ -13,6 +13,7 @@ import { KycStorage } from '../kyc/storage.js';
 import { EmailService } from '../notifications/email.service.js';
 import { InboxService } from '../notifications/inbox.service.js';
 import { chatReplyEmail } from '../notifications/templates.js';
+import { helenId, helenName, mentionsHelen } from '../helen/prompt.js';
 import { type RequesterProfile, requesterProfile } from './people.js';
 import { type TicketCategory, ticketReference, TicketsService } from './tickets.service.js';
 
@@ -61,7 +62,10 @@ function presentAttachment(file: SupportChatAttachment) {
   return { id: file.id, name: file.name, content_type: file.contentType, size: file.size, width: file.width, height: file.height };
 }
 
-function presentMessage(message: MessageWithFiles) {
+/** Staff notes, messages to and from Helen and her drafts are BitoCard's (staff) only, never the requester's. */
+const shownTo = (audience: Audience) => (message: SupportChatMessage) => audience === 'admin' || (message.visibility === 'all' && !message.draft);
+
+function presentMessage(message: MessageWithFiles, audience: Audience = 'customer') {
   return {
     id: message.id,
     author: message.author,
@@ -70,6 +74,7 @@ function presentMessage(message: MessageWithFiles) {
     author_avatar_url: message.author === 'bot' ? message.authorAvatarUrl : null,
     body: message.body,
     attachments: (message.attachments ?? []).map(presentAttachment),
+    ...(audience === 'admin' ? { visibility: message.visibility as 'all' | 'staff', draft: message.draft } : {}),
     created_at: message.createdAt.toISOString(),
   };
 }
@@ -78,7 +83,7 @@ type Extras = { requester_name?: string | null; ticket_reference?: string | null
 
 /** A chat as each side sees it. The requester sees whether someone is answering; staff see everything. */
 export function presentChat(chat: ChatWithMessages, audience: Audience, extra: Extras = {}) {
-  const messages = chat.messages.map(message => presentMessage(message));
+  const messages = chat.messages.filter(shownTo(audience)).map(message => presentMessage(message, audience));
   if (audience === 'customer') {
     return { object: 'support_chat' as const, id: chat.id, status: chat.status as ChatStatus, ticket_reference: extra.ticket_reference ?? null, created_at: chat.createdAt.toISOString(), closed_at: chat.closedAt?.toISOString() ?? null, messages };
   }
@@ -127,6 +132,49 @@ export class ChatsService {
 
   onRequesterMessage(listener: (chat: SupportConversation) => void) {
     this.requesterListener = listener;
+  }
+
+  /** Set by Helen: told when an admin asks her with @Helen in a chat. */
+  private helenListener: ((chatId: string, asker: ChatAuthor, question: string) => void) | null = null;
+
+  onHelenMention(listener: (chatId: string, asker: ChatAuthor, question: string) => void) {
+    this.helenListener = listener;
+  }
+
+  /** Helen's answer to an admin's @Helen: a note only staff see. */
+  async helenNote(chatId: string, body: string) {
+    await this.prisma.supportChatMessage.create({ data: { conversationId: chatId, author: 'bot', authorId: helenId, authorName: helenName, body: body.trim().slice(0, 20_000), visibility: 'staff' } });
+  }
+
+  /** Helen's suggested reply to the person in the chat, for staff to send or discard. */
+  async helenDraft(chatId: string, body: string) {
+    await this.prisma.supportChatMessage.create({ data: { conversationId: chatId, author: 'bot', authorId: helenId, authorName: helenName, body: body.trim().slice(0, maxChatMessage), visibility: 'staff', draft: true } });
+  }
+
+  /**
+   * Staff send a draft to the person in the chat: as it is (Helen's words, under her name) or edited (theirs). A person
+   * is answering from then on, as for any staff message.
+   */
+  async sendDraftAsAdmin(id: string, draftId: string, author: ChatAuthor, edited?: string) {
+    const chat = await this.adminOwned(id);
+    if (chat.status === 'closed') throw conflict('chat_closed', 'This chat has ended.');
+    const draft = await this.prisma.supportChatMessage.findFirst({ where: { id: draftId, conversationId: id, draft: true } });
+    if (!draft) throw new ApiError(HttpStatus.NOT_FOUND, 'not_found_error', 'resource_missing', 'No such draft.');
+    const changed = edited !== undefined && edited.trim() !== '' && edited.trim() !== draft.body;
+    const writer: ChatAuthor = changed ? author : { kind: 'bot', id: draft.authorId, name: draft.authorName };
+    const text = (changed ? edited! : draft.body).trim().slice(0, maxChatMessage);
+    const now = new Date();
+    await this.prisma.supportChatMessage.delete({ where: { id: draft.id } });
+    await this.writeMessage(chat, writer, text, null, { lastMessageAt: now, status: 'with_staff', assigneeId: chat.assigneeId ?? author.id }, now);
+    await this.tellRequester(chat);
+    return this.present((await this.load({ id }))!, 'admin');
+  }
+
+  async discardDraftAsAdmin(id: string, draftId: string) {
+    await this.adminOwned(id);
+    const deleted = await this.prisma.supportChatMessage.deleteMany({ where: { id: draftId, conversationId: id, draft: true } });
+    if (!deleted.count) throw new ApiError(HttpStatus.NOT_FOUND, 'not_found_error', 'resource_missing', 'No such draft.');
+    return this.present((await this.load({ id }))!, 'admin');
   }
 
   assistantFor(resolver: (chat: Pick<SupportConversation, 'storeId' | 'requester'>) => Promise<SupportBot | null>) {
@@ -236,7 +284,7 @@ export class ChatsService {
 
   /** New messages since `after` (a message ID), for polling. */
   async messagesFor(requester: StoreRequester, id: string, after?: string) {
-    return this.since(await this.ownChat(requester, id), after);
+    return this.since(await this.ownChat(requester, id), after, 'customer');
   }
 
   async closeAs(requester: StoreRequester, id: string) {
@@ -376,11 +424,11 @@ export class ChatsService {
   }
 
   async messagesForReseller(resellerId: string, mode: LedgerMode, id: string, after?: string) {
-    return this.since(await this.owned(resellerId, mode, id), after);
+    return this.since(await this.owned(resellerId, mode, id), after, 'reseller');
   }
 
   async messagesForAdmin(id: string, after?: string) {
-    return this.since(await this.adminOwned(id), after);
+    return this.since(await this.adminOwned(id), after, 'admin');
   }
 
   async fileForReseller(resellerId: string, mode: LedgerMode, id: string, file: string) {
@@ -413,6 +461,13 @@ export class ChatsService {
 
   async replyAsAdmin(id: string, author: ChatAuthor, body: string) {
     const chat = await this.adminOwned(id);
+    // A message to Helen stays with BitoCard's team: the requester never sees it, and it changes nothing. She answers.
+    if (mentionsHelen(body) && this.helenListener) {
+      const text = body.trim().slice(0, maxChatMessage);
+      await this.prisma.supportChatMessage.create({ data: { conversationId: chat.id, author: author.kind, authorId: author.id, authorName: author.name, body: text, visibility: 'staff' } });
+      this.helenListener(chat.id, author, text);
+      return this.present((await this.load({ id }))!, 'admin');
+    }
     await this.staffWrote(chat, author, body);
     return this.present((await this.load({ id }))!, 'admin');
   }
@@ -543,10 +598,10 @@ export class ChatsService {
   }
 
   /** Writes a message (and its file) in one transaction with the chat's update. */
-  private async writeMessage(chat: SupportConversation, author: ChatAuthor, text: string, attach: ((messageId: string) => Prisma.SupportChatAttachmentUncheckedCreateInput) | null, update: Prisma.SupportConversationUncheckedUpdateInput, now: Date) {
+  private async writeMessage(chat: SupportConversation, author: ChatAuthor, text: string, attach: ((messageId: string) => Prisma.SupportChatAttachmentUncheckedCreateInput) | null, update: Prisma.SupportConversationUncheckedUpdateInput, now: Date, visibility: 'all' | 'staff' = 'all') {
     const messageId = randomUUID();
     await this.prisma.$transaction([
-      this.prisma.supportChatMessage.create({ data: { id: messageId, conversationId: chat.id, author: author.kind, authorId: author.id, authorName: author.name, body: text, createdAt: now } }),
+      this.prisma.supportChatMessage.create({ data: { id: messageId, conversationId: chat.id, author: author.kind, authorId: author.id, authorName: author.name, body: text, visibility, createdAt: now } }),
       ...(attach ? [this.prisma.supportChatAttachment.create({ data: attach(messageId) })] : []),
       this.prisma.supportConversation.update({ where: { id: chat.id }, data: update }),
     ]);
@@ -639,7 +694,7 @@ export class ChatsService {
     const roles: Record<string, string> = { customer: 'Customer', reseller: chat.requester === 'reseller' ? 'Reseller' : 'Store', bitocard: 'BitoCard', bot: 'Assistant', system: 'Update' };
     const transcript = [
       'From a live chat:',
-      ...chat.messages.map(message => {
+      ...chat.messages.filter(message => message.visibility === 'all' && !message.draft).map(message => {
         const files = (message.attachments ?? []).map(file => ` [file: ${file.name}]`).join('');
         return `${roles[message.author] ?? message.author} (${message.createdAt.toISOString().slice(0, 16).replace('T', ' ')} UTC): ${message.body}${files}`;
       }),
@@ -650,15 +705,15 @@ export class ChatsService {
     return ticketReference(ticket.number);
   }
 
-  private async since(chat: SupportConversation, after: string | undefined) {
+  private async since(chat: SupportConversation, after: string | undefined, audience: Audience) {
     const from = after ? await this.prisma.supportChatMessage.findFirst({ where: { id: after, conversationId: chat.id }, select: { createdAt: true } }) : null;
     const messages = await this.prisma.supportChatMessage.findMany({
-      where: { conversationId: chat.id, ...(from ? { createdAt: { gt: from.createdAt } } : {}) },
+      where: { conversationId: chat.id, ...(from ? { createdAt: { gt: from.createdAt } } : {}), ...(audience === 'admin' ? {} : { visibility: 'all', draft: false }) },
       orderBy: { createdAt: 'asc' },
       take: messagesShown,
       include: withFiles,
     });
-    return { object: 'list' as const, status: chat.status as ChatStatus, data: messages.map(message => presentMessage(message)) };
+    return { object: 'list' as const, status: chat.status as ChatStatus, data: messages.map(message => presentMessage(message, audience)) };
   }
 
   private async page(where: Prisma.SupportConversationWhereInput, page: { limit?: number; starting_after?: string }, audience: Exclude<Audience, 'customer'>) {

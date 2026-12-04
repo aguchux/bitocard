@@ -30,6 +30,7 @@ function nameFromEmail(email: string) {
   return words.map(word => word[0]!.toUpperCase() + word.slice(1)).join(' ') || 'Admin';
 }
 export const adminRoles = ['super_admin', 'operations', 'finance', 'support'] as const;
+export type AdminRole = (typeof adminRoles)[number];
 
 const invalidCredentials = () =>
   new ApiError(HttpStatus.UNAUTHORIZED, 'authentication_error', 'invalid_credentials', 'The email or password is incorrect.');

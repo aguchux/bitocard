@@ -86,13 +86,13 @@ export class RepliesService {
     try {
       const chat = await this.prisma.supportConversation.findUniqueOrThrow({ where: { id: chatId }, include: { messages: { orderBy: { createdAt: 'desc' }, take: 30 } } });
       const messages = chat.messages.reverse();
-      const last = messages.at(-1);
+      const last = messages.filter(message => message.visibility === 'all' && !message.draft).at(-1);
       if (!last || last.author !== chat.requester) return 'nothing';
       const bot = chat.botId ? await this.prisma.supportBot.findUnique({ where: { id: chat.botId } }) : await this.chatAssistant(chat);
       if (!bot || bot.status !== 'active' || !bot.roles.includes('chat')) return this.chats.handOver(chat.id, 'The assistant is not available.');
       const scope = await this.scope(bot, chat);
       const turns: AiTurn[] = messages
-        .filter(message => message.author !== 'system')
+        .filter(message => message.author !== 'system' && message.visibility === 'all' && !message.draft)
         .map(message => (message.author === chat.requester ? { role: 'user' as const, content: redact(message.body || '(sent a file)') } : { role: 'assistant' as const, content: message.body }));
       const outcome = await this.converse(scope, turns, { chatId: chat.id, kind: 'chat' });
       if (outcome.handover) return this.chats.handOver(chat.id, outcome.handover, outcome.text ?? undefined);

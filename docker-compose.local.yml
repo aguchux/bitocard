@@ -7,7 +7,7 @@ name: bitocard-local
 
 services:
   postgres:
-    image: postgres:18-alpine
+    image: pgvector/pgvector:pg18 # with pgvector (Helen's index), as on Neon
     environment:
       POSTGRES_USER: local
       POSTGRES_PASSWORD: local

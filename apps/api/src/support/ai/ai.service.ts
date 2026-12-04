@@ -9,11 +9,12 @@ import { PrismaService } from '../../database/prisma.service.js';
 import type { LedgerMode } from '../../generated/prisma/client.js';
 import { IntegrationsService } from '../../integrations/integrations.service.js';
 import { ProviderError } from '../../payments/provider-error.js';
-import { aiCostMicros, aiProvider, type AiProvider, type AiProviderName, aiProviderLabels, aiProviders, type AiReply, type AiRequest, parseAiPrices, parseModelList } from './providers.js';
+import { houseRootId } from '../../checkout/house-ids.js';
+import { aiCostMicros, aiProvider, type AiProvider, type AiProviderName, aiProviderLabels, aiProviders, type AiReply, type AiRequest, openAiEmbeddings, parseAiPrices, parseModelList } from './providers.js';
 
 export type AiFunding = 'bitocard' | 'own';
 /** chat and ticket replies count towards a store's allowance; shop is BitoCard Shop's assistants (BitoCard's own cost). */
-export type AiKind = 'chat' | 'ticket' | 'generate' | 'test' | 'shop';
+export type AiKind = 'chat' | 'ticket' | 'generate' | 'test' | 'shop' | 'helen' | 'helen_index';
 export type AiCall = { funding: AiFunding; provider: AiProviderName; model: string; resellerId: string; storeId: string | null; botId: string | null; mode: LedgerMode; kind: AiKind };
 
 const keys: Record<AiProviderName, { key: keyof AppConfig; url: keyof AppConfig; prices: keyof AppConfig }> = {
@@ -203,6 +204,38 @@ export class AiService {
         .catch(error => this.logger.error({ err: error, usageId: usage.id }, 'Could not bill an AI reply'));
     }
     return { ...reply, costMicros };
+  }
+
+  // -- BitoCard's own use (Helen) -----------------------------------------------------------------------------------
+
+  /**
+   * A call for BitoCard itself (Helen, its internal assistant), on BitoCard's key for the provider: any model, no store
+   * allowance or credit limit, recorded against BitoCard's own account.
+   */
+  async internalReply(call: { provider: AiProviderName; model: string; kind: 'helen' }, request: Omit<AiRequest, 'model'>): Promise<AiReply & { costMicros: bigint }> {
+    const client = this.bitocardProvider(call.provider);
+    if (!client) throw unavailable(`${aiProviderLabels[call.provider]} is not set up on BitoCard’s AI.`);
+    const reply = await client.reply({ ...request, model: call.model });
+    const costMicros = aiCostMicros(reply.usage, parseAiPrices(this.setting(keys[call.provider].prices)).get(call.model));
+    await this.prisma.aiUsage.create({
+      data: { resellerId: houseRootId, storeId: null, botId: null, mode: 'live', funding: 'bitocard', provider: call.provider, model: call.model, kind: call.kind, inputTokens: reply.usage.input, cachedTokens: reply.usage.cached, outputTokens: reply.usage.output, costMicros },
+    });
+    return { ...reply, costMicros };
+  }
+
+  /** Whether BitoCard's key for this provider is set. */
+  hasBitocardKey(provider: AiProviderName) {
+    return Boolean(this.setting(keys[provider].key)?.trim());
+  }
+
+  /** Embeddings on BitoCard's OpenAI key (only OpenAI's are offered), recorded as one usage row per call. */
+  async embed(model: string, inputs: string[]) {
+    const apiKey = this.setting('OPENAI_API_KEY')?.trim();
+    if (!apiKey) throw unavailable('OpenAI is not set up on BitoCard’s AI.');
+    const { vectors, tokens } = await openAiEmbeddings({ apiKey, baseUrl: this.setting('OPENAI_API_URL') ?? '' }, model, inputs);
+    const costMicros = aiCostMicros({ input: tokens, cached: 0, output: 0 }, parseAiPrices(this.setting('OPENAI_PRICES')).get(model));
+    await this.prisma.aiUsage.create({ data: { resellerId: houseRootId, storeId: null, botId: null, mode: 'live', funding: 'bitocard', provider: 'openai', model, kind: 'helen_index', inputTokens: tokens, cachedTokens: 0, outputTokens: 0, costMicros } });
+    return vectors;
   }
 
   /** What the reseller sees: providers, their keys, the models on BitoCard's AI, and this month's use per store. */

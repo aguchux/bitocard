@@ -42,6 +42,7 @@ import { MediaModule } from './media/media.module.js';
 import { ApiExceptionFilter } from './common/errors/api-exception.filter.js';
 import { IdempotencyInterceptor } from './common/idempotency/idempotency.interceptor.js';
 import { SupportModule } from './support/support.module.js';
+import { HelenModule } from './helen/helen.module.js';
 import { ClassifiedsModule } from './classifieds/classifieds.module.js';
 import { ResaleModule } from './resale/resale.module.js';
 import { ShopAssistantModule } from './classifieds/assistant/assistant.module.js';
@@ -123,6 +124,7 @@ export class AppModule {
         OrdersModule,
         DisputesModule,
         SupportModule,
+        HelenModule,
         ClassifiedsModule,
         ResaleModule,
         ShopAssistantModule,

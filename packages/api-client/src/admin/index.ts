@@ -548,6 +548,7 @@ export * from './fees';
 export * from './chargebacks';
 export * from './disputes';
 export * from './support';
+export * from './helen';
 export * from '../support-bots';
 export * from './storefront';
 export * from './spins';

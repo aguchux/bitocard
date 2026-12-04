@@ -22,6 +22,11 @@ class ChatMessageDto {
   body: string;
 }
 
+class ChatDraftDto {
+  @IsOptional() @IsString() @Length(1, maxChatMessage)
+  body?: string;
+}
+
 /** A file's caption (multipart field), optional. */
 class ChatFileDto {
   @IsOptional() @IsString() @MaxLength(maxChatMessage)
@@ -394,5 +399,20 @@ export class AdminChatsController {
   @HttpCode(HttpStatus.OK)
   ticket(@Param('id', ParseUUIDPipe) id: string, @Body() body: ChatTicketDto) {
     return this.chats.ticketAsAdmin(id, body);
+  }
+
+  /** Sends Helen's suggested reply to the person in the chat: as it is, or edited (`body`). */
+  @Post(':id/drafts/:draft/send')
+  @HttpCode(HttpStatus.OK)
+  @SkipIdempotency()
+  async sendDraft(@CurrentCaller() caller: Caller, @Param('id', ParseUUIDPipe) id: string, @Param('draft', ParseUUIDPipe) draft: string, @Body() body: ChatDraftDto) {
+    return this.chats.sendDraftAsAdmin(id, draft, await authorOf(this.prisma, caller, 'bitocard'), body.body);
+  }
+
+  @Post(':id/drafts/:draft/discard')
+  @HttpCode(HttpStatus.OK)
+  @SkipIdempotency()
+  discardDraft(@Param('id', ParseUUIDPipe) id: string, @Param('draft', ParseUUIDPipe) draft: string) {
+    return this.chats.discardDraftAsAdmin(id, draft);
   }
 }

@@ -141,6 +141,14 @@ export const adminChatsApi = bitocardApi.injectEndpoints({
     }),
     takeAdminChat: build.mutation<AdminChat, string>({ query: id => ({ url: `/v1/admin/support/chats/${id}/take`, method: 'POST' }), invalidatesTags: (_result, _error, id) => chatTags(id) }),
     closeAdminChat: build.mutation<AdminChat, string>({ query: id => ({ url: `/v1/admin/support/chats/${id}/close`, method: 'POST' }), invalidatesTags: (_result, _error, id) => chatTags(id) }),
+    sendAdminChatDraft: build.mutation<AdminChat, { id: string; draft: string; body?: string }>({
+      query: ({ id, draft, ...body }) => ({ url: `/v1/admin/support/chats/${id}/drafts/${draft}/send`, method: 'POST', body }),
+      invalidatesTags: (_result, _error, { id }) => chatTags(id),
+    }),
+    discardAdminChatDraft: build.mutation<AdminChat, { id: string; draft: string }>({
+      query: ({ id, draft }) => ({ url: `/v1/admin/support/chats/${id}/drafts/${draft}/discard`, method: 'POST' }),
+      invalidatesTags: (_result, _error, { id }) => chatTags(id),
+    }),
     adminChatTicket: build.mutation<AdminChat, { id: string; subject: string; category: TicketCategory }>({
       query: ({ id, ...body }) => ({ url: `/v1/admin/support/chats/${id}/ticket`, method: 'POST', body }),
       invalidatesTags: (_result, _error, { id }) => [...chatTags(id), { type: 'SupportTicket', id: 'LIST' }],
@@ -148,7 +156,7 @@ export const adminChatsApi = bitocardApi.injectEndpoints({
   }),
 });
 
-export const { useAdminChatsQuery, useAdminChatQuery, useReplyAdminChatMutation, useAttachAdminChatMutation, useTakeAdminChatMutation, useCloseAdminChatMutation, useAdminChatTicketMutation } = adminChatsApi;
+export const { useAdminChatsQuery, useAdminChatQuery, useReplyAdminChatMutation, useAttachAdminChatMutation, useTakeAdminChatMutation, useCloseAdminChatMutation, useAdminChatTicketMutation, useSendAdminChatDraftMutation, useDiscardAdminChatDraftMutation } = adminChatsApi;
 
 export type { AiProviderName, AiUsageList, AiUsageRow } from '../reseller/support';
 

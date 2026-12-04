@@ -12,6 +12,7 @@ import type { Tx } from '../ledger/ledger.service.js';
 import { InboxService } from '../notifications/inbox.service.js';
 import { EventsService } from '../webhooks/events.service.js';
 import type { EventType } from '../webhooks/events.js';
+import { helenId, helenName, mentionsHelen } from '../helen/prompt.js';
 import { bodyColumns, type MessageBody, textOf } from './rich-text.js';
 
 export const ticketCategories = ['order', 'payment', 'account', 'product', 'technical', 'other'] as const;
@@ -52,6 +53,8 @@ const system: TicketAuthor = { kind: 'system', id: null, name: null };
 function visibleTo(ticket: SupportTicket, audience: Audience) {
   return (message: SupportTicketMessage) => {
     if (message.draft && audience === 'customer') return false;
+    // BitoCard's own: messages to and from Helen, and her drafts.
+    if (message.visibility === 'bitocard') return audience === 'admin';
     if (message.visibility === 'all') return true;
     if (audience === 'admin') return true;
     return audience === 'reseller' && ticket.requester === 'customer';
@@ -151,6 +154,13 @@ export class TicketsService {
 
   onRequesterMessage(listener: (ticket: SupportTicket) => void) {
     this.requesterListener = listener;
+  }
+
+  /** Set by Helen: told when an admin asks her with @Helen on a ticket. */
+  private helenListener: ((ticketId: string, asker: TicketAuthor, question: string) => void) | null = null;
+
+  onHelenMention(listener: (ticketId: string, asker: TicketAuthor, question: string) => void) {
+    this.helenListener = listener;
   }
 
   constructor(
@@ -663,6 +673,12 @@ export class TicketsService {
   async replyAsAdmin(id: string, author: TicketAuthor, input: { body: MessageBody; visibility?: TicketVisibility }) {
     const ticket = await this.load({ id });
     if (!ticket) throw notFound();
+    // A message to Helen stays with BitoCard's team (never the requester or the store) and changes nothing; she answers.
+    if (mentionsHelen(textOf(input.body)) && this.helenListener) {
+      await this.prisma.supportTicketMessage.create({ data: { ticketId: id, author: author.kind, authorId: author.id, authorName: author.name, ...bodyColumns(input.body), visibility: 'bitocard' } });
+      this.helenListener(id, author, textOf(input.body));
+      return presentTicket((await this.load({ id }))!, 'admin');
+    }
     if (ticket.status === 'resolved') throw conflict('ticket_resolved', 'This ticket is resolved. It reopens when the requester replies.');
     const visibility = input.visibility ?? 'all';
     await this.staffReplied(ticket, author, input.body, visibility, ticket.queue === 'bitocard', true);
@@ -792,12 +808,23 @@ export class TicketsService {
     await this.prisma.supportTicketMessage.create({ data: { ticketId, author: 'bot', authorId: bot.id, authorName: bot.name, authorAvatarUrl: bot.avatarUrl, body: body.trim(), visibility: 'staff' } });
   }
 
+  /** Helen's answer to an admin's @Helen: a note only BitoCard's team sees (it moves nothing). */
+  async helenNote(ticketId: string, body: string) {
+    await this.prisma.supportTicketMessage.create({ data: { ticketId, author: 'bot', authorId: helenId, authorName: helenName, body: body.trim().slice(0, 20_000), visibility: 'bitocard' } });
+  }
+
+  /** Helen's suggested reply to the requester, for BitoCard's staff to send, edit or discard. */
+  async helenDraft(ticketId: string, body: string) {
+    await this.prisma.supportTicketMessage.create({ data: { ticketId, author: 'bot', authorId: helenId, authorName: helenName, body: body.trim().slice(0, 20_000), visibility: 'bitocard', draft: true } });
+  }
+
   /** Staff send an assistant's draft, as it is (the assistant's words) or edited (theirs), to the requester. */
   async sendDraft(scope: { resellerId?: string; mode?: LedgerMode }, ticketId: string, draftId: string, author: TicketAuthor, edited?: MessageBody) {
     const ticket = await this.load({ id: ticketId, ...(scope.resellerId ? { resellerId: scope.resellerId, mode: scope.mode } : {}) });
     if (!ticket) throw notFound();
     const draft = ticket.messages.find(message => message.id === draftId && message.draft);
-    if (!draft) throw notFound();
+    // Helen's drafts are BitoCard's: a store never sees or sends them.
+    if (!draft || (scope.resellerId && draft.visibility === 'bitocard')) throw notFound();
     if (ticket.status === 'resolved') throw conflict('ticket_resolved', 'This ticket is resolved.');
     const changed = edited !== undefined && textOf(edited).trim() !== '' && (typeof edited !== 'string' || edited.trim() !== draft.body);
     const body: MessageBody = changed ? edited : draft.bodyHtml ? { text: draft.body, html: draft.bodyHtml } : draft.body;
@@ -813,7 +840,7 @@ export class TicketsService {
   async discardDraft(scope: { resellerId?: string; mode?: LedgerMode }, ticketId: string, draftId: string) {
     const ticket = await this.prisma.supportTicket.findFirst({ where: { id: ticketId, ...(scope.resellerId ? { resellerId: scope.resellerId, mode: scope.mode } : {}) } });
     if (!ticket) throw notFound();
-    const deleted = await this.prisma.supportTicketMessage.deleteMany({ where: { id: draftId, ticketId, draft: true } });
+    const deleted = await this.prisma.supportTicketMessage.deleteMany({ where: { id: draftId, ticketId, draft: true, ...(scope.resellerId ? { visibility: { not: 'bitocard' } } : {}) } });
     if (!deleted.count) throw notFound();
     return (await this.load({ id: ticketId }))!;
   }

@@ -290,6 +290,11 @@ export const configSchema = z.object({
   AI_BITOCARD_MODELS: z.string().default('anthropic:claude-haiku-5-5, anthropic:claude-sonnet-5-5, openai:gpt-5-mini, deepseek:deepseek-chat'),
   /** Bot replies a month per store on BitoCard's keys; past it, each reply is charged to the reseller's wallet. */
   AI_MONTHLY_REPLIES: z.coerce.number().int().min(0).max(1_000_000).default(2000),
+  /** Helen's model (provider:model on BitoCard's keys); empty switches her off. */
+  HELEN_MODEL: z.string().default('anthropic:claude-sonnet-5-5'),
+  /** Helen's embedding model (provider:model), or none for word search only. */
+  HELEN_EMBEDDINGS: z.string().default('openai:text-embedding-3-small'),
+  HELEN_INSTRUCTIONS: z.string().optional(),
   /** How many stores a reseller may run unless an admin sets their own ceiling (`resellers.max_stores`). */
   MAX_STORES_PER_RESELLER: z.coerce.number().int().min(1).max(1000).default(1),
   /** BitoCard's margin, in percent over its cost, on usage charged as it happens (AI replies past the allowance, mobile money deposit fees). */

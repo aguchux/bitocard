@@ -2,9 +2,9 @@
 
 import { useState } from "react";
 import { useParams } from "next/navigation";
-import { ActionDialog, Button, Card, ChatPanel, chatStatusLabels, RequesterCard, Field, Input, PageHeader, QueryView, Select, Skeleton, StatusBadge, errorMessage, ticketCategoryLabels } from "@bitocard/admin-ui";
+import { ActionDialog, Button, Card, ChatPanel, chatStatusLabels, RequesterCard, Field, Input, PageHeader, QueryView, Select, Skeleton, StatusBadge, TicketDrafts, errorMessage, ticketCategoryLabels } from "@bitocard/admin-ui";
 import { AdminShell, AppLink, useAdmin } from "@bitocard/admin-ui/shell";
-import { type AdminChat, chatFile, type TicketCategory, ticketCategories, useAdminChatQuery, useAdminChatTicketMutation, useAttachAdminChatMutation, useCloseAdminChatMutation, useReplyAdminChatMutation, useTakeAdminChatMutation } from "@bitocard/api-client/admin";
+import { type AdminChat, chatFile, helenAnswering, type TicketCategory, ticketCategories, useAdminChatQuery, useAdminChatTicketMutation, useAttachAdminChatMutation, useCloseAdminChatMutation, useDiscardAdminChatDraftMutation, useReplyAdminChatMutation, useSendAdminChatDraftMutation, useTakeAdminChatMutation } from "@bitocard/api-client/admin";
 
 function ChatView({ chat, adminId }: { chat: AdminChat; adminId: string }) {
   const [reply, replyState] = useReplyAdminChatMutation();
@@ -12,11 +12,14 @@ function ChatView({ chat, adminId }: { chat: AdminChat; adminId: string }) {
   const [take, takeState] = useTakeAdminChatMutation();
   const [close, closeState] = useCloseAdminChatMutation();
   const [makeTicket] = useAdminChatTicketMutation();
+  const [sendDraft, sendDraftState] = useSendAdminChatDraftMutation();
+  const [discardDraft] = useDiscardAdminChatDraftMutation();
+  const drafts = chat.messages.filter(message => message.draft);
   const [ticketing, setTicketing] = useState(false);
   const [subject, setSubject] = useState("");
   const [category, setCategory] = useState<TicketCategory>("other");
   const open = chat.status !== "closed";
-  const error = replyState.error ?? attachState.error ?? takeState.error ?? closeState.error;
+  const error = replyState.error ?? attachState.error ?? takeState.error ?? closeState.error ?? sendDraftState.error;
   return (
     <>
       <PageHeader
@@ -50,7 +53,19 @@ function ChatView({ chat, adminId }: { chat: AdminChat; adminId: string }) {
             onAttach={open ? async (file, body) => Boolean(await attach({ id: chat.id, file, body }).unwrap().catch(() => null)) : undefined}
             loadFile={file => chatFile(`/v1/admin/support/chats/${chat.id}/files/${file}`)}
             error={error ? errorMessage(error) : null}
+            hint="Write @Helen to ask Helen: the question and her answer stay with BitoCard’s team"
+            thinking={helenAnswering(chat.messages) ? "Helen is looking into it…" : null}
           />
+          {drafts.length ? (
+            <div className="mt-4">
+              <TicketDrafts
+                drafts={drafts}
+                disabled={!open}
+                onSend={async (draft, body) => Boolean(await sendDraft({ id: chat.id, draft, ...(body !== undefined ? { body } : {}) }).unwrap().catch(() => null))}
+                onDiscard={async draft => Boolean(await discardDraft({ id: chat.id, draft }).unwrap().catch(() => null))}
+              />
+            </div>
+          ) : null}
         </Card>
         <Card className="space-y-3 p-5 text-sm">
           <p>

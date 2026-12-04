@@ -3626,6 +3626,11 @@ model SupportChatMessage {
   /// The assistant's picture when it wrote (bot messages), so each answer shows its face.
   authorAvatarUrl String?                 @map("author_avatar_url")
   body            String
+  /// all: the requester sees it; staff: BitoCard's (or the store's) people only, never the requester (notes, and
+  /// messages to and from Helen).
+  visibility      String                  @default("all")
+  /// A suggested reply (Helen's) waiting for staff to send or discard: never shown to the requester.
+  draft           Boolean                 @default(false)
   createdAt       DateTime                @default(now()) @map("created_at")
   conversation    SupportConversation     @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   attachments     SupportChatAttachment[]
@@ -5382,4 +5387,80 @@ model GiftSetting {
   updatedAt           DateTime @updatedAt @map("updated_at")
 
   @@map("gift_settings")
+}
+
+/// Helen's index (src/helen): one piece of BitoCard's data or guides, kept for retrieval by full text and, when an
+/// embedding model is set, by meaning (pgvector). Built by the `helen` job from the sources in src/helen/sources.ts;
+/// never holds codes, keys, secrets, passwords or document numbers.
+model HelenChunk {
+  id              String                       @id @default(uuid()) @db.Uuid
+  /// The kind of record: guide, order, reseller, customer, ticket, chat...
+  source          String
+  sourceId        String                       @map("source_id")
+  /// The piece of a long record (0 for the first).
+  part            Int                          @default(0)
+  title           String
+  body            String
+  /// Where it is in the admin app.
+  link            String?
+  /// Exact identifiers (references, emails, phones, ids) matched as typed, never sent to an AI provider.
+  refs            String[]                     @default([])
+  /// Admin roles that may read it (super admins read everything).
+  roles           String[]                     @default([])
+  /// A fingerprint of title, body and link: a changed piece is embedded again.
+  hash            String
+  sourceUpdatedAt DateTime?                    @map("source_updated_at")
+  embeddingModel  String?                      @map("embedding_model")
+  embedding       Unsupported("vector(1536)")?
+  search          Unsupported("tsvector")?
+  indexedAt       DateTime                     @default(now()) @map("indexed_at")
+
+  @@unique([source, sourceId, part])
+  @@index([source, sourceId])
+  @@map("helen_chunks")
+}
+
+/// Where each of Helen's sources has got to: the last change indexed, and how the last run went.
+model HelenSource {
+  kind       String    @id
+  cursorAt   DateTime? @map("cursor_at")
+  cursorId   String?   @map("cursor_id")
+  /// When a full pass last checked every record still exists (deleted ones leave the index).
+  sweptAt    DateTime? @map("swept_at")
+  lastRunAt  DateTime? @map("last_run_at")
+  lastError  String?   @map("last_error")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+
+  @@map("helen_sources")
+}
+
+/// A conversation between a BitoCard admin and Helen (admin Helen). Only its admin reads it.
+model HelenThread {
+  id        String         @id @default(uuid()) @db.Uuid
+  adminId   String         @map("admin_id") @db.Uuid
+  title     String
+  createdAt DateTime       @default(now()) @map("created_at")
+  updatedAt DateTime       @updatedAt @map("updated_at")
+  messages  HelenMessage[]
+
+  @@index([adminId, updatedAt])
+  @@map("helen_threads")
+}
+
+model HelenMessage {
+  id         String      @id @default(uuid()) @db.Uuid
+  threadId   String      @map("thread_id") @db.Uuid
+  /// user (the admin) or assistant (Helen).
+  role       String
+  body       String
+  /// What Helen read for this answer: [{ n, source, source_id, title, link }].
+  sources    Json        @default("[]")
+  /// The tools Helen used: [{ name, arguments }].
+  tools      Json        @default("[]")
+  costMicros BigInt      @default(0) @map("cost_micros")
+  createdAt  DateTime    @default(now()) @map("created_at")
+  thread     HelenThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+
+  @@index([threadId, createdAt])
+  @@map("helen_messages")
 }

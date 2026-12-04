@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useParams } from "next/navigation";
+import { Loader2 } from "lucide-react";
 import {
   ActionDialog,
   Button,
@@ -31,6 +32,7 @@ import { AdminShell, AppLink, can, useAdmin } from "@bitocard/admin-ui/shell";
 import { EngineeringIssue } from "@/components/engineering-issue";
 import {
   type AdminTicket,
+  helenAnswering,
   type TicketPriority,
   ticketPriorities,
   ticketTeamLabels,
@@ -85,6 +87,12 @@ function TicketView({ ticket, adminId, canEscalate }: { ticket: AdminTicket; adm
         <Card className="p-5 sm:p-6">
           <CardHeader title="Messages" className="px-0 pt-0 pb-4" />
           <DisputeThread fold messages={ticket.messages.filter(message => !message.draft)} viewer="admin" requester={requester} />
+          {helenAnswering(ticket.messages) ? (
+            <p role="status" className="mt-3 flex items-center gap-2 text-sm text-violet-700">
+              <Loader2 className="size-4 animate-spin" aria-hidden />
+              Helen is looking into it…
+            </p>
+          ) : null}
           {drafts.length ? (
             <div className="mt-4">
               {sendState.error ? <Notice tone="red">{errorMessage(sendState.error)}</Notice> : null}
@@ -102,6 +110,7 @@ function TicketView({ ticket, adminId, canEscalate }: { ticket: AdminTicket; adm
                 rich
                 error={replyState.error ? errorMessage(replyState.error) : null}
                 onSend={async (body, visibility, html) => Boolean(await reply({ id: ticket.id, body, ...(html ? { body_html: html } : {}), visibility }).unwrap().catch(() => null))}
+                hint="Write @Helen to ask Helen about this ticket (or to draft a reply): the question and her answer stay with BitoCard’s team."
               />
             </div>
           ) : null}
@@ -209,7 +218,11 @@ function TicketView({ ticket, adminId, canEscalate }: { ticket: AdminTicket; adm
 export default function SupportTicketPage() {
   const { id } = useParams<{ id: string }>();
   const admin = useAdmin();
-  const query = useAdminTicketQuery(id, { pollingInterval: 30_000, skipPollingIfUnfocused: true });
+  const [fast, setFast] = useState(false);
+  // While Helen is answering an @Helen, check every few seconds until her note comes.
+  const query = useAdminTicketQuery(id, { pollingInterval: fast ? 3_000 : 30_000, skipPollingIfUnfocused: true });
+  const answering = query.data ? helenAnswering(query.data.messages) : false;
+  if (answering !== fast) setFast(answering);
   return (
     <AdminShell section="support" current="/support" crumbs={[{ label: "Support", href: "/support" }, { label: query.data?.reference ?? "Ticket" }]}>
       <QueryView query={query} loading={<Skeleton className="h-96 w-full" />}>

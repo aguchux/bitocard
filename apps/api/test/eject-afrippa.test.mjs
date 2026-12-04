@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
 import { pg_trgm } from '@electric-sql/pglite/contrib/pg_trgm';
+import { vector } from '@electric-sql/pglite/vector';
 import { readdirSync, readFileSync } from 'node:fs';
 
 const target = '20270301000000_eject_afrippa';
@@ -32,7 +33,7 @@ async function entry(type, platform, lines) {
 }
 
 before(async () => {
-  db = new PGlite({ extensions: { pg_trgm } });
+  db = new PGlite({ extensions: { pg_trgm, vector } });
   for (const name of names.slice(0, names.indexOf(target))) await db.exec(readFileSync(new URL(`${name}/migration.sql`, dir), 'utf8'));
 
   ids.customer = randomUUID();
