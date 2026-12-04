@@ -1,10 +1,11 @@
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { waitUntil } from '@vercel/functions';
 import { ApiError } from '../common/errors/api-error.js';
+import { ProviderError } from '../payments/provider-error.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { IntegrationsService } from '../integrations/integrations.service.js';
 import { AiService } from '../support/ai/ai.service.js';
-import { aiProviders, type AiProviderName, type AiTool, type AiToolCall, type AiTurn } from '../support/ai/providers.js';
+import { aiProviderLabels, aiProviders, type AiProviderName, type AiTool, type AiToolCall, type AiTurn } from '../support/ai/providers.js';
 import { ChatsService } from '../support/chats.service.js';
 import { redact } from '../support/redact.js';
 import { TicketsService, ticketReference } from '../support/tickets.service.js';
@@ -54,6 +55,22 @@ const dateArg = (value: unknown) => {
  * words, identifiers and meaning), live records by reference, and counts and lists by status, all limited to what the
  * asking admin's roles may read. She never acts and never writes secrets.
  */
+/**
+ * Why Helen could not answer, for admins (her answers are only ever read by BitoCard's team): the AI provider's own
+ * reason when it refused (a key, a workspace, a model), else that it could not be reached, else BitoCard's own message.
+ */
+export function helenFailure(error: unknown, retry: string): string {
+  if (error instanceof ProviderError) {
+    const label = (aiProviderLabels as Record<string, string>)[error.provider] ?? error.provider;
+    const reason = error.message.replace(new RegExp(`^${error.provider}: `), '').replace(/\s+/g, ' ').trim().slice(0, 300);
+    if (error.definite) return `I could not answer: ${label} refused the request (${reason}). A super admin can fix this in Settings > Integrations > ${label}.`;
+    const why = error.status === 429 ? 'is rate limiting BitoCard' : error.status === 529 || /overload/i.test(reason) ? 'is overloaded' : `did not respond (${reason})`;
+    return `I could not answer just now: ${label} ${why}. ${retry}`;
+  }
+  if (error instanceof ApiError) return `I could not answer: ${error.message} ${retry}`;
+  return `I could not answer just now: something went wrong on BitoCard's side (${error instanceof Error ? error.message.slice(0, 200) : 'unknown error'}). ${retry}`;
+}
+
 @Injectable()
 export class HelenService {
   private readonly logger = new Logger('Helen');
@@ -140,7 +157,7 @@ export class HelenService {
       answer = await this.converse(admin, turns, { kind: 'console' });
     } catch (error) {
       this.logger.warn({ err: error }, 'Helen could not answer an admin');
-      answer = { text: 'I could not answer just now: the AI service did not respond. Try again in a moment.', sources: [], tools: [], costMicros: 0n };
+      answer = { text: helenFailure(error, 'Try again in a moment.'), sources: [], tools: [], costMicros: 0n };
     }
     await this.prisma.helenMessage.create({ data: { threadId, role: 'assistant', body: answer.text, sources: answer.sources, tools: answer.tools.map(item => ({ name: item.name, arguments: JSON.parse(JSON.stringify(item.arguments)) as Record<string, string> })), costMicros: answer.costMicros } });
     await this.prisma.helenThread.update({ where: { id: threadId }, data: { updatedAt: new Date() } });
@@ -196,7 +213,7 @@ export class HelenService {
       return 'answered';
     } catch (error) {
       this.logger.warn({ err: error, place }, 'Helen could not answer a mention');
-      await note('I could not answer just now: the AI service did not respond. Ask me again in a moment.').catch(() => undefined);
+      await note(helenFailure(error, 'Ask me again in a moment.')).catch(() => undefined);
       return 'failed';
     }
   }

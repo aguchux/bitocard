@@ -13,6 +13,8 @@ import { fakeAi } from './fakes.mjs';
 const { chunkLines, refsInQuery, splitLine } = await import('../dist/helen/chunk.js');
 const { guideSections, readGuides } = await import('../dist/helen/sources.js');
 const { mentionsHelen } = await import('../dist/helen/prompt.js');
+const { helenFailure } = await import('../dist/helen/helen.service.js');
+const { ProviderError } = await import('../dist/payments/provider-error.js');
 
 // A small copy of the guides, so the index reads something known.
 const guides = mkdtempSync(join(tmpdir(), 'helen-guides-'));
@@ -254,6 +256,20 @@ describe('asking Helen in Support > Helen', () => {
     await support.post('/v1/admin/helen/messages', { message: 'How many payouts?' });
     const refused = ai.state.calls.at(-1).body.messages.flatMap(message => (Array.isArray(message.content) ? message.content : [])).find(block => block.type === 'tool_result');
     assert.match(refused.content, /cannot be counted or listed/);
+  });
+
+  test('when the AI fails she says why: the provider’s own reason, overload, or that it could not be reached', async () => {
+    const refused = helenFailure(new ProviderError('anthropic', 'This API key is not scoped to a workspace, so this request must include the anthropic-workspace-id header.', true, 400), 'Try again in a moment.');
+    assert.match(refused, /Anthropic \(Claude\) refused the request \(This API key is not scoped to a workspace/);
+    assert.match(refused, /Settings > Integrations > Anthropic \(Claude\)/);
+    assert.match(helenFailure(new ProviderError('openai', 'request failed: fetch failed', false), 'Try again.'), /OpenAI did not respond \(request failed: fetch failed\)\. Try again\./);
+    assert.match(helenFailure(new ProviderError('anthropic', 'Too many requests', false, 429), 'Try again.'), /rate limiting BitoCard/);
+    // Through the console: an overloaded provider is named in her answer.
+    ai.state.script = [{ status: 529 }, { status: 529 }, { status: 529 }];
+    const asked = await admin.post('/v1/admin/helen/messages', { message: 'Anything new?' });
+    assert.equal(asked.status, 200, JSON.stringify(asked.json));
+    assert.match(asked.json.messages.at(-1).body, /Anthropic \(Claude\) is overloaded\. Try again in a moment\./);
+    ai.state.script = null;
   });
 
   test('when Helen is off she says how to set her up', async () => {
