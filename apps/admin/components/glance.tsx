@@ -62,7 +62,7 @@ export function PeopleMap({ countries }: { countries: Glance["countries"] }) {
           />
         }
       />
-      <div className="grid gap-6 px-5 pb-5 sm:px-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+      <div className="grid gap-6 px-5 pb-5 sm:grid-cols-[15rem_minmax(0,1fr)] sm:px-6">
         <AfricaTileMap
           values={new Map(Object.keys(africaTiles).map(code => [code, value(code)]))}
           noun={metric}
@@ -131,7 +131,7 @@ export function SignupsCard({ glance }: { glance: Glance }) {
         </AppLink>
       </div>
       <div className="px-3 pb-5 pt-2 sm:px-5">
-        {joined > 0 ? <LineChart label="Daily sign-ups" labels={chart.labels} series={chart.series} /> : <p className="px-3 py-10 text-center text-sm text-muted">Nobody signed up in this period.</p>}
+        {joined > 0 ? <LineChart label="Daily sign-ups" height={200} labels={chart.labels} series={chart.series} /> : <p className="px-3 py-10 text-center text-sm text-muted">Nobody signed up in this period.</p>}
       </div>
     </Card>
   );

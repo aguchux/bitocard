@@ -59,7 +59,7 @@ function WhereMap({ data }: { data: ResellerInsights }) {
           />
         }
       />
-      <div className="grid gap-6 px-5 pb-5 sm:px-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+      <div className="grid gap-6 px-5 pb-5 sm:grid-cols-[15rem_minmax(0,1fr)] sm:px-6">
         <AfricaTileMap values={values} noun={metric} />
         <div>
           <h3 className="text-sm font-semibold">Top countries</h3>
@@ -91,6 +91,7 @@ function SandboxTests({ data }: { data: ResellerInsights }) {
       {calls.total ? (
         <LineChart
           label="Sandbox calls each day"
+          height={170}
           labels={calls.series.map(item => shortDay(item.day))}
           series={[
             { name: "Calls", color: "#2563eb", values: calls.series.map(item => item.total), format: formatNumber },
@@ -171,6 +172,8 @@ export function HomeInsights({ seesMoney, seesDevelopers }: { seesMoney: boolean
           <LineChart
             label="Sales and orders each day"
             labels={labels}
+            width={1200}
+            height={220}
             series={[
               ...(currency ? [{ name: "Sales", color: "#ff2382", values: data.series.map(item => item.revenue), format: money }] : []),
               ...(currency && seesMoney ? [{ name: "Profit", color: "#059669", values: data.series.map(item => item.profit), format: money }] : []),
@@ -227,7 +230,7 @@ export function HomeInsights({ seesMoney, seesDevelopers }: { seesMoney: boolean
           <Trend change={percentChange(data.customers.new, data.customers.previous_new)} caption="new customers vs. previous period" />
           {data.customers.signups.some(item => item.customers) ? (
             <div className="mt-3">
-              <LineChart label="New customers each day" labels={data.customers.signups.map(item => shortDay(item.day))} series={[{ name: "New customers", color: "#7c3aed", values: data.customers.signups.map(item => item.customers), format: formatNumber }]} />
+              <LineChart label="New customers each day" height={170} labels={data.customers.signups.map(item => shortDay(item.day))} series={[{ name: "New customers", color: "#7c3aed", values: data.customers.signups.map(item => item.customers), format: formatNumber }]} />
             </div>
           ) : null}
         </GlanceCard>
@@ -244,6 +247,7 @@ export function HomeInsights({ seesMoney, seesDevelopers }: { seesMoney: boolean
           {data.traffic.views ? (
             <LineChart
               label="Store visitors each day"
+              height={170}
               labels={data.traffic.daily.map(item => shortDay(item.day))}
               series={[
                 { name: "Visitors", color: "#ff2382", values: data.traffic.daily.map(item => item.visitors), format: formatNumber },

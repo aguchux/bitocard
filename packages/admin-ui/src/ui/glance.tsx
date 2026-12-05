@@ -1,6 +1,6 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { AlertTriangle, ArrowRight, type LucideIcon } from 'lucide-react';
 import { AppLink } from '../shell/session';
 import { cn, formatNumber } from '../format';
@@ -153,45 +153,62 @@ export const countryName = (code: string) => {
   }
 };
 
-/** The tile map itself: each country shaded by its value, darker for more. */
+/**
+ * Africa as a small tile map: one square per country, roughly where it lies, shaded by its count. Pointing at a square
+ * (or focusing it) shows a card with the country, its count and its share; with `href` each square opens a page.
+ */
 export function AfricaTileMap({ values, noun, href }: { values: Map<string, number>; noun: string; href?: (code: string) => string | undefined }) {
+  const [active, setActive] = useState<string | null>(null);
   const value = (code: string) => values.get(code) ?? 0;
-  const max = Math.max(1, ...Object.keys(africaTiles).map(value));
+  const codes = Object.keys(africaTiles);
+  const max = Math.max(1, ...codes.map(value));
+  const total = codes.reduce((sum, code) => sum + value(code), 0);
   const shade = (count: number) => {
     if (!count) return { background: '#f1f5f9', color: '#94a3b8' };
     const strength = 0.18 + 0.82 * Math.sqrt(count / max);
     return { background: `rgba(255, 35, 130, ${strength.toFixed(2)})`, color: strength > 0.55 ? '#fff' : '#070f4c' };
   };
+  const shown = active ? africaTiles[active] : null;
+  const count = active ? value(active) : 0;
   return (
-    <div className="overflow-x-auto">
-      <div role="img" aria-label={`Map of Africa: ${noun} per country`} className="grid min-w-[22rem] gap-1" style={{ gridTemplateColumns: 'repeat(9, minmax(0, 1fr))', gridTemplateRows: 'repeat(9, minmax(0, 1fr))' }}>
-        {Object.entries(africaTiles).map(([code, [col, row]]) => {
-          const count = value(code);
-          const link = href?.(code);
-          const inner = (
-            <>
-              <span>{code}</span>
-              {count ? <span className="font-semibold tabular-nums">{count > 999 ? `${Math.round(count / 100) / 10}k` : count}</span> : null}
-            </>
-          );
-          const cell = 'flex size-full flex-col items-center justify-center text-[10px] font-bold leading-tight';
-          const title = `${countryName(code)}: ${formatNumber(count)} ${noun}`;
-          return (
-            <div key={code} className="aspect-square rounded-md transition hover:ring-2 hover:ring-navy-900" style={{ gridColumn: col + 1, gridRow: row + 1, ...shade(count) }}>
-              {link ? (
-                <AppLink href={link} title={title} className={cell}>
-                  {inner}
-                </AppLink>
-              ) : (
-                <span title={title} className={cell}>
-                  {inner}
-                </span>
-              )}
-            </div>
-          );
-        })}
+    <div className="w-full max-w-[15rem]" onMouseLeave={() => setActive(null)}>
+      <div className="relative">
+        <div role="img" aria-label={`Map of Africa: ${noun} per country`} className="grid gap-0.5" style={{ gridTemplateColumns: 'repeat(9, minmax(0, 1fr))', gridTemplateRows: 'repeat(9, minmax(0, 1fr))' }}>
+          {Object.entries(africaTiles).map(([code, [col, row]]) => {
+            const link = href?.(code);
+            const cell = 'flex size-full items-center justify-center rounded-[3px] text-[8px] font-bold leading-none outline-none focus-visible:ring-2 focus-visible:ring-navy-900';
+            const label = `${countryName(code)}: ${formatNumber(value(code))} ${noun}`;
+            const events = { onMouseEnter: () => setActive(code), onFocus: () => setActive(code), onBlur: () => setActive(null) };
+            return (
+              <div key={code} className={cn('aspect-square rounded-[3px] transition', active === code && 'ring-2 ring-navy-900')} style={{ gridColumn: col + 1, gridRow: row + 1, ...shade(value(code)) }}>
+                {link ? (
+                  <AppLink href={link} aria-label={label} className={cell} {...events}>
+                    {code}
+                  </AppLink>
+                ) : (
+                  <span tabIndex={0} aria-label={label} className={cell} {...events}>
+                    {code}
+                  </span>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        {active && shown ? (
+          <div
+            role="status"
+            className="pointer-events-none absolute z-10 w-max max-w-[12rem] -translate-x-1/2 -translate-y-full rounded-lg border border-line bg-white px-2.5 py-1.5 text-xs shadow-lg"
+            style={{ left: `${((shown[0] + 0.5) / 9) * 100}%`, top: `calc(${(shown[1] / 9) * 100}% - 4px)` }}
+          >
+            <p className="font-semibold text-ink">{countryName(active)}</p>
+            <p className="text-muted">
+              <span className="font-semibold text-ink tabular-nums">{formatNumber(count)}</span> {noun}
+              {total && count ? ` · ${Math.round((count / total) * 100)}%` : ''}
+            </p>
+          </div>
+        ) : null}
       </div>
-      <p className="mt-3 text-xs text-muted">Each square is a country, placed roughly where it lies; darker means more {noun}.</p>
+      <p className="mt-2 text-[11px] text-muted">Darker means more {noun}. Point at a country for its figures.</p>
     </div>
   );
 }

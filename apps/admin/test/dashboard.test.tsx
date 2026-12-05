@@ -153,10 +153,10 @@ describe("the admin home", () => {
 
     // The map: Nigeria's tile with its customers, then resellers.
     const map = screen.getByRole("img", { name: "Map of Africa: customers per country" });
-    expect(within(map).getByTitle(/Nigeria: 90 customers/)).toBeTruthy();
+    expect(within(map).getByLabelText(/Nigeria: 90 customers/)).toBeTruthy();
     fireEvent.click(screen.getByRole("tab", { name: "Resellers" }));
     const resellers = await screen.findByRole("img", { name: "Map of Africa: resellers per country" });
-    expect(within(resellers).getByTitle(/Ghana: 2 resellers/).getAttribute("href")).toBe("/resellers?country=GH");
+    expect(within(resellers).getByLabelText(/Ghana: 2 resellers/).getAttribute("href")).toBe("/resellers?country=GH");
     expect(screen.getByText(/New customers/)).toBeTruthy();
   });
 });

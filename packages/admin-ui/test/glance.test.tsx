@@ -1,7 +1,7 @@
 // The dashboards' shared blocks (the admin home and Seller HQ's): what needs attention, area cards with See more,
-// ranked bars, Africa's tile map and country names; and a table whose search starts filled in from a link.
+// ranked bars, Africa's tile map (a card on pointing at a country) and country names; and a table whose search starts filled in from a link.
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { Boxes } from 'lucide-react';
 import { AfricaTileMap, africaTiles, AttentionStrip, Bars, countryName, DataTable, GlanceCard } from '../src';
 
@@ -40,7 +40,10 @@ describe('the dashboard blocks', () => {
   test('the tile map has every tile, shades counts and links only when asked', () => {
     const { rerender } = render(<AfricaTileMap values={new Map([['NG', 1500]])} noun="orders" />);
     expect(screen.getByRole('img', { name: 'Map of Africa: orders per country' })).toBeTruthy();
-    expect(screen.getByTitle('Nigeria: 1,500 orders').textContent).toContain('1.5k');
+    const nigeria = screen.getByLabelText('Nigeria: 1,500 orders');
+    expect(screen.queryByRole('status')).toBeNull();
+    fireEvent.mouseEnter(nigeria);
+    expect(screen.getByRole('status').textContent).toBe('Nigeria1,500 orders · 100%');
     expect(screen.queryAllByRole('link').length).toBe(0);
     rerender(<AfricaTileMap values={new Map()} noun="resellers" href={code => `/resellers?country=${code}`} />);
     expect(screen.getAllByRole('link').length).toBe(Object.keys(africaTiles).length);

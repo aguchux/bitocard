@@ -5,8 +5,6 @@ import { cn } from '../format';
 
 export type ChartSeries = { name: string; color: string; values: number[]; format: (value: number) => string; axis?: 'left' | 'right' };
 
-const width = 720;
-const height = 240;
 const pad = { top: 16, right: 48, bottom: 28, left: 64 };
 
 const niceMax = (value: number) => {
@@ -20,7 +18,22 @@ const niceMax = (value: number) => {
  * A responsive line chart with up to two y-axes (for example sales on the left, order count on the right). Pure SVG:
  * it scales to its container, and hovering or focusing a point shows the values for that day.
  */
-export function LineChart({ labels, series, className, label }: { labels: string[]; series: ChartSeries[]; className?: string; label: string }) {
+export function LineChart({
+  labels,
+  series,
+  className,
+  label,
+  width = 720,
+  height = 240,
+}: {
+  labels: string[];
+  series: ChartSeries[];
+  className?: string;
+  label: string;
+  /** The drawing's own size: the chart scales to its container keeping this shape, so a wider one is shorter on the page. */
+  width?: number;
+  height?: number;
+}) {
   const gradientId = useId();
   const [active, setActive] = useState<number | null>(null);
   const plotWidth = width - pad.left - pad.right;
@@ -62,7 +75,7 @@ export function LineChart({ labels, series, className, label }: { labels: string
           );
         })}
         {labels.map((text, index) =>
-          index % labelEvery === 0 || index === labels.length - 1 ? (
+          (index % labelEvery === 0 && labels.length - 1 - index >= Math.ceil(labelEvery / 2)) || index === labels.length - 1 ? (
             <text key={text + index} x={x(index)} y={height - 6} textAnchor="middle" fontSize="11" fill="#8a92ad">
               {text}
             </text>
