@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { HumanGatedForm } from "@/components/store/human-gate";
 import { createElement, useActionState, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { AlertCircle, CheckCircle2, Eye, EyeOff, KeyRound, LoaderCircle, Mail, RotateCcw, UserPlus, X } from "lucide-react";
@@ -158,10 +159,11 @@ export function Submit({ pending, disabled = false, children, className = "" }: 
 
 const passwordHint = "At least 10 characters. Passwords found in data breaches are refused.";
 
-export function SignInForm({ next }: { next: string }) {
+/** `humanCheck`: the human check is asked before signing in (admins switch it). */
+export function SignInForm({ next, humanCheck = false }: { next: string; humanCheck?: boolean }) {
   const [state, action, pending] = useActionState(signIn, empty);
   return (
-    <form action={action} className="space-y-4">
+    <HumanGatedForm surface="customer_signin" required={humanCheck} asked={state.field === "human_token"} action={action} className="space-y-4">
       <input type="hidden" name="next" value={next} />
       <FormMessage state={state} />
       <TextField label="Email" name="email" type="email" autoComplete="email" required state={state} />
@@ -172,7 +174,7 @@ export function SignInForm({ next }: { next: string }) {
           Forgot your password?
         </Link>
       </div>
-    </form>
+    </HumanGatedForm>
   );
 }
 
@@ -219,11 +221,23 @@ export function CountryField({ markets, defaultValue, state, onChange }: { marke
  * it is kept unverified until the customer confirms it later from their account.
  */
 /** `referralCode`: bitocard.com only (undefined hides the field); prefilled from a referral link. */
-export function SignUpForm({ next, markets = [], market = null, referralCode }: { next: string; markets?: Market[]; market?: string | null; referralCode?: string | null }) {
+export function SignUpForm({
+  next,
+  markets = [],
+  market = null,
+  referralCode,
+  humanCheck = false,
+}: {
+  next: string;
+  markets?: Market[];
+  market?: string | null;
+  referralCode?: string | null;
+  humanCheck?: boolean;
+}) {
   const [state, action, pending] = useActionState(signUp, empty);
   const [country, setCountry] = useState<string | null>(market && /^[A-Z]{2}$/.test(market) ? market : null);
   return (
-    <form action={action} className="space-y-4">
+    <HumanGatedForm surface="customer_signup" required={humanCheck} asked={state.field === "human_token"} action={action} className="space-y-4">
       <input type="hidden" name="next" value={next} />
       <FormMessage state={state} />
       <TextField label="Your name" name="name" autoComplete="name" required minLength={2} maxLength={100} state={state} />
@@ -249,7 +263,7 @@ export function SignUpForm({ next, markets = [], market = null, referralCode }: 
       <Submit pending={pending} className="w-full sm:w-auto inline-flex items-center justify-center gap-2">
         <UserPlus className="size-4 shrink-0" aria-hidden="true" />Create account
       </Submit>
-    </form>
+    </HumanGatedForm>
   );
 }
 

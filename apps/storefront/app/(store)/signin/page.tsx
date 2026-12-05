@@ -6,6 +6,7 @@ import { handoffStart } from "@bitocard/ui/handoff";
 import { ContinueAs } from "@bitocard/ui/handoff-ui";
 import { appUrl } from "@bitocard/ui/site";
 import { SignInForm } from "@/components/store/account-forms";
+import { humanCheckState } from "@/lib/human";
 import { currentCustomer, safeNext, siteOrigin } from "@/lib/customer";
 import { signedInElsewhere } from "@/lib/handoff";
 import { onResellerStore } from "@/lib/store";
@@ -31,7 +32,7 @@ export default async function SignInPage({ searchParams }: { searchParams: Promi
         {resellerStore ? null : <p className="mb-5 text-slate-600">Use the same BitoCard account you buy gift cards and airtime with.</p>}
         {/* Signed in on another BitoCard site: one click, through a one-time code from that site. */}
         {elsewhere && continueHref ? <ContinueAs name={elsewhere.name} host={elsewhere.host} href={continueHref} /> : null}
-        <SignInForm next={next} />
+        <SignInForm next={next} humanCheck={(await humanCheckState()).customer_signin} />
         <p className="mt-6 text-sm text-slate-600">
           New here?{" "}
           <Link href={`/signup?next=${encodeURIComponent(next)}`} className="font-semibold text-azure-500 hover:underline">

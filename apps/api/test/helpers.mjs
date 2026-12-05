@@ -92,7 +92,7 @@ async function withEnv(overrides, fn) {
  * Starts the API on a random port. `database: 'auto'` uses Docker Postgres when configured, otherwise PGlite;
  * `'pglite'` forces a private in-process database (for extra apps inside one test file).
  */
-export async function startApp({ env = {}, extraModules = [], database = 'auto', staticAccounts = false, fraudControls = false } = {}) {
+export async function startApp({ env = {}, extraModules = [], database = 'auto', staticAccounts = false, fraudControls = false, humanCheck = false } = {}) {
   const db = database === 'auto' && dockerUrl ? await dockerDatabase(dockerUrl) : await pgliteDatabase();
   const app = await withEnv({ ...baseEnv, ...env }, () => createApp({ databaseAdapter: db.adapter, extraModules }));
   // Nigeria and Ghana fund local wallets only through account numbers (migration `…_static_account_funding`). Most tests
@@ -106,6 +106,12 @@ export async function startApp({ env = {}, extraModules = [], database = 'auto',
   if (!fraudControls) {
     const { PrismaService } = await import('../dist/database/prisma.service.js');
     await app.get(PrismaService).fraudSettings.update({ where: { id: 1 }, data: { recipientGuard: false, spinRequiresPhone: false } });
+  }
+  // The human check (a puzzle before signing in or up) is on in production; tests sign in constantly, so it starts off
+  // unless asked (`humanCheck: true`).
+  if (!humanCheck) {
+    const { PrismaService } = await import('../dist/database/prisma.service.js');
+    await app.get(PrismaService).humanCheckSettings.update({ where: { id: 1 }, data: { customerSignin: false, customerSignup: false, resellerSignin: false, resellerSignup: false } });
   }
   app.useLogger(dockerUrl ? ['error'] : false);
   await app.listen(0);

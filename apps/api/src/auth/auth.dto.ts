@@ -78,6 +78,12 @@ export class SignUpDto {
   @IsString()
   @Length(20, 100)
   invitation_token?: string;
+
+  @ApiProperty({ required: false, description: 'From solving BitoCard\'s human check (`POST /v1/human/challenges`), where it is asked: one use, five minutes.', example: 'bch_3q9…' })
+  @IsOptional()
+  @IsString()
+  @Length(10, 100)
+  human_token?: string;
 }
 
 /** A signed-in person opens their own reseller account (for example after leaving another reseller's team). */
@@ -118,6 +124,12 @@ export class SignInDto {
   @IsString()
   @Length(1, passwordLength.max)
   password: string;
+
+  @ApiProperty({ required: false, description: 'From solving BitoCard\'s human check (`POST /v1/human/challenges`), where it is asked: one use, five minutes.', example: 'bch_3q9…' })
+  @IsOptional()
+  @IsString()
+  @Length(10, 100)
+  human_token?: string;
 }
 
 export class CodeDto {
@@ -133,6 +145,12 @@ export class SignupEmailDto {
   @IsEmail()
   @MaxLength(254)
   email: string;
+
+  @ApiProperty({ required: false, description: 'From solving BitoCard\'s human check (`POST /v1/human/challenges`), where it is asked: one use, five minutes.', example: 'bch_3q9…' })
+  @IsOptional()
+  @IsString()
+  @Length(10, 100)
+  human_token?: string;
 }
 
 export class SignupEmailVerifyDto extends SignupEmailDto {

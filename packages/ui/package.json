@@ -30,7 +30,8 @@
     "./answer-html": "./src/answer-html.tsx",
     "./rich-text": "./src/rich-text.tsx",
     "./avatar": "./src/avatar.tsx",
-    "./money-input": "./src/money-input.tsx"
+    "./money-input": "./src/money-input.tsx",
+    "./human-check": "./src/human-check.tsx"
   },
   "scripts": {
     "lint": "eslint .",

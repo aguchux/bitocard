@@ -75,6 +75,11 @@
       "product": "bitocard"
     },
     {
+      "job": "human-check",
+      "schedule": "41 3 * * *",
+      "product": "bitocard"
+    },
+    {
       "job": "webhooks",
       "schedule": "*/5 * * * *"
     },

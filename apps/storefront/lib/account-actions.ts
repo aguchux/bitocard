@@ -35,6 +35,8 @@ export async function signUp(_state: FormState, form: FormData): Promise<FormSta
     referral_code: cleanReferralCode(text(form, "referral_code")) ?? undefined,
     // Signing up through a gift's link (`next` is its page): its sender counts as who invited them.
     gift_token: giftTokenOf(text(form, "next")) ?? undefined,
+    // From solving the human check, where it is asked.
+    human_token: text(form, "human_token") || undefined,
   });
   if (!result.ok) return failed(result);
   await keepSession(result.data.session);
@@ -44,7 +46,11 @@ export async function signUp(_state: FormState, form: FormData): Promise<FormSta
 }
 
 export async function signIn(_state: FormState, form: FormData): Promise<FormState> {
-  const result = await customerApi<SessionReply>("POST", "/v1/store/account/signin", { email: text(form, "email"), password: String(form.get("password") ?? "") });
+  const result = await customerApi<SessionReply>("POST", "/v1/store/account/signin", {
+    email: text(form, "email"),
+    password: String(form.get("password") ?? ""),
+    human_token: text(form, "human_token") || undefined,
+  });
   if (!result.ok) return failed(result);
   await keepSession(result.data.session);
   await rememberSignedIn(result.data.customer);

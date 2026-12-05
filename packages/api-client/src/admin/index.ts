@@ -594,3 +594,4 @@ export * from './udozo-pos';
 export * from './promotions';
 export * from './glance';
 export * from './fraud';
+export * from './human-check';

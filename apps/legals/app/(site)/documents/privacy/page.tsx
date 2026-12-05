@@ -28,6 +28,9 @@ export default function PrivacyNotice() {
       <Section id="collect" title="3. What we collect">
         <h3>When you visit our websites</h3>
         <p>Like any website, our servers receive technical information so they can deliver pages and protect the service. This includes your IP address, browser and device type, the pages you request, the referring page, and the date and time of your visit. Our hosting provider processes this information in server and security logs.</p>
+        <h3 id="abuse-protection">Protecting accounts from bots and abuse</h3>
+        <p>Before you sign in or create an account, we may ask you to slide a puzzle piece into place, to show you are a person. We record each puzzle and how it went (whether it was solved, how long the drag took, failed tries), your IP address and browser, and the email address or mobile number you then sign in or up with, for up to 90 days, to stop automated sign-ins and spot abuse. The puzzle uses no cookies and no outside service.</p>
+        <p>We do not accept addresses from temporary or throwaway email providers. An account using one may be signed out and closed after we tell you, keeping only the order and payment records the law asks us to keep. To stop one person using many accounts, we record which accounts send airtime, data or mobile money to each mobile number, refuse a number used from too many accounts or blocked for abuse, and allow Spin and win once per confirmed mobile number.</p>
         <h3>When you choose your country on our store</h3>
         <p>If you tell our store which country you shop from (or that you want to see everything), we remember that choice in a cookie on your device so the store can show products for your country. We use it only for that, keep no record of it against you, and you can change or delete it at any time. See our <Link href="/documents/cookies">cookie notice</Link>.</p>
         <h3>When you create an account on our store</h3>

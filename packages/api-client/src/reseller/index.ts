@@ -24,3 +24,4 @@ export * from './reports';
 export * from './resale';
 export * from './udozo';
 export { watermarkTextMax, watermarkTextPattern, watermarkTextProblem } from '../watermark';
+export * from './human';

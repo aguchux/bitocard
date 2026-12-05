@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { SignUpForm } from "@/components/store/account-forms";
+import { humanCheckState } from "@/lib/human";
 import { markets } from "@/lib/countries";
 import { currentCustomer, safeNext } from "@/lib/customer";
 import { currentMarket } from "@/lib/market";
@@ -42,7 +43,7 @@ export default async function SignUpPage({ searchParams }: { searchParams: Promi
         ) : null}
       </div>
       <section className="rounded-3xl border border-slate-100 bg-white p-6 shadow-sm sm:p-8">
-        <SignUpForm next={next} markets={countries} market={market} referralCode={referralCode} />
+        <SignUpForm next={next} markets={countries} market={market} referralCode={referralCode} humanCheck={(await humanCheckState()).customer_signup} />
         <p className="mt-6 text-sm text-slate-600">
           Already have an account?{" "}
           <Link href={`/signin?next=${encodeURIComponent(next)}`} className="font-semibold text-azure-500 hover:underline">

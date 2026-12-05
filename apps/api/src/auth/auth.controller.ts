@@ -8,6 +8,7 @@ import { AllowTwoStepPending, type Caller, CurrentCaller, Public, SessionOnly } 
 import { DocsTokensService } from './docs-tokens.service.js';
 import { SessionsService } from './sessions.service.js';
 import { SignupVerificationService } from './signup-verification.service.js';
+import { HumanCheckService } from '../human/human.js';
 
 /**
  * Reseller sign-in for the dashboard. These endpoints set or read the session cookie, so they skip idempotency keys:
@@ -18,6 +19,7 @@ import { SignupVerificationService } from './signup-verification.service.js';
 @Controller('auth')
 export class AuthController {
   constructor(
+    private readonly human: HumanCheckService,
     private readonly auth: AuthService,
     private readonly sessions: SessionsService,
     private readonly signupVerification: SignupVerificationService,
@@ -32,7 +34,8 @@ export class AuthController {
   @Public()
   @Post('signup/email')
   @HttpCode(HttpStatus.ACCEPTED)
-  async startSignupEmail(@Body() body: SignupEmailDto) {
+  async startSignupEmail(@Body() body: SignupEmailDto, @Req() req: Request) {
+    await this.human.require('reseller_signup', body.human_token, req, body.email);
     await this.signupVerification.start(body.email);
     return { object: 'notice', message: 'A code is on its way.' };
   }
@@ -56,7 +59,9 @@ export class AuthController {
   })
   @Public()
   @Post('signup')
-  signUp(@Body() body: SignUpDto, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+  async signUp(@Body() body: SignUpDto, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    // A confirmed email (signup_token) or an invitation already came through the check (or a person's inbox).
+    if (!body.signup_token && !body.invitation_token) await this.human.require('reseller_signup', body.human_token, req, body.email);
     return this.auth.signUp(body, req, res);
   }
 
@@ -76,7 +81,8 @@ export class AuthController {
   @Public()
   @Post('signin')
   @HttpCode(HttpStatus.OK)
-  signIn(@Body() body: SignInDto, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+  async signIn(@Body() body: SignInDto, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    await this.human.require('reseller_signin', body.human_token, req, body.identifier);
     return this.auth.signIn(body.identifier, body.password, req, res);
   }
 

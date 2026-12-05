@@ -312,6 +312,7 @@ export function BlocksCard({ blocks }: { blocks: Glance["blocks"] }) {
         { label: "Accounts kept (money or open orders)", value: blocks.blocked_accounts.kept, href: "/settings/email-domains", tone: "amber" },
         { label: "Accounts deleted", value: blocks.blocked_accounts.deleted, href: "/settings/email-domains" },
         { label: "Mobile numbers blocked", value: blocks.blocked_numbers ?? 0, href: "/settings/fraud", tone: "red" },
+        { label: "Bot checks failed or skipped today", value: blocks.bot_checks_failed_today ?? 0, href: "/settings/bot-protection", tone: "amber" },
         { label: "Resellers suspended", value: blocks.suspended.resellers, href: "/resellers?status=suspended", tone: "red" },
         { label: "Customers suspended", value: blocks.suspended.customers, href: "/storefront/customers", tone: "red" },
         { label: "Store domains suspended", value: blocks.suspended.store_domains, href: "/resellers/domains", tone: "red" },

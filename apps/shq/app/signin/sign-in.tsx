@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Lock, Mail } from "lucide-react";
 import { apiBaseUrl } from "@bitocard/api-client";
 import { useSessionQuery, useSignInMutation } from "@bitocard/api-client/reseller";
+import { askedForHuman, useHumanCheck } from "@/components/human-check";
 import { TwoStepSignIn } from "@/components/two-step";
 import { useSignOut } from "@/components/reseller";
 import { AppLink, goNext, safeNext } from "@bitocard/admin-ui/shell";
@@ -70,6 +71,7 @@ export function SignIn() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [signIn, signInState] = useSignInMutation();
+  const human = useHumanCheck("reseller_signin");
   const [signOut, signingOut] = useSignOut();
   // Signed in, but the second step is still to do: it is asked here, before going on (so the docs, which send people
   // here with `next`, get a finished session back).
@@ -81,7 +83,15 @@ export function SignIn() {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    const done = await signIn({ identifier: identifier.trim(), password }).unwrap().catch(() => null);
+    // BitoCard's human check first, where admins ask for it; asked again if the API refuses an expired token.
+    const attempt = async (retry: boolean): Promise<Awaited<ReturnType<ReturnType<typeof signIn>["unwrap"]>> | null> => {
+      const token = human.required || retry ? await human.ask() : null;
+      if ((human.required || retry) && !token) return null;
+      return signIn({ identifier: identifier.trim(), password, ...(token ? { human_token: token } : {}) })
+        .unwrap()
+        .catch((error: unknown) => (!retry && askedForHuman(error) ? attempt(true) : null));
+    };
+    const done = await attempt(false);
     if (done && !done.two_step?.pending) goNext(next, router);
   }
 
@@ -120,6 +130,7 @@ export function SignIn() {
           </Notice>
         ) : null}
 
+        {human.dialog}
         <form onSubmit={submit} className="space-y-4">
           <div>
             <label htmlFor="identifier" className="mb-1.5 block text-sm font-semibold text-ink">

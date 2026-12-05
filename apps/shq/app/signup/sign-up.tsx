@@ -11,6 +11,7 @@ import {
   useStartSignupEmailMutation,
   useVerifySignupEmailMutation,
 } from "@bitocard/api-client/reseller";
+import { askedForHuman, useHumanCheck } from "@/components/human-check";
 import { AppLink } from "@bitocard/admin-ui/shell";
 import { PhoneInput } from "@bitocard/ui/phone-input";
 import { Button, CodeInput, cn, errorMessage, Notice, PasswordToggleButton, Select, Skeleton, Wordmark } from "@bitocard/admin-ui";
@@ -94,6 +95,7 @@ export function SignUp({ termsUrl, privacyUrl }: { termsUrl: string; privacyUrl:
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [startEmail, startState] = useStartSignupEmailMutation();
+  const human = useHumanCheck("reseller_signup");
   const [verifyEmail, verifyState] = useVerifySignupEmailMutation();
   const [signUp, signUpState] = useSignUpMutation();
   const cleanEmail = email.trim().toLowerCase();
@@ -116,13 +118,20 @@ export function SignUp({ termsUrl, privacyUrl }: { termsUrl: string; privacyUrl:
     if (invitation) return go("password");
     // Already confirmed this address: carry on.
     if (confirmed?.email === cleanEmail) return go("business");
-    const sent = await startEmail({ email: cleanEmail })
-      .unwrap()
-      .catch(() => null);
+    const sent = await sendCode();
     if (sent) {
       setCode("");
       go("verify");
     }
+  }
+
+  /** Emails the sign-up code, after BitoCard's human check where admins ask for it (asked again if the token expired). */
+  async function sendCode(retry = false): Promise<unknown> {
+    const token = human.required || retry ? await human.ask() : null;
+    if ((human.required || retry) && !token) return null;
+    return startEmail({ email: cleanEmail, ...(token ? { human_token: token } : {}) })
+      .unwrap()
+      .catch((error: unknown) => (!retry && askedForHuman(error) ? sendCode(true) : null));
   }
 
   async function submitCode(value: string) {
@@ -137,9 +146,7 @@ export function SignUp({ termsUrl, privacyUrl }: { termsUrl: string; privacyUrl:
 
   async function resend() {
     setCode("");
-    const sent = await startEmail({ email: cleanEmail })
-      .unwrap()
-      .catch(() => null);
+    const sent = await sendCode();
     if (sent) setNotice("A new code is on its way.");
   }
 
@@ -183,6 +190,7 @@ export function SignUp({ termsUrl, privacyUrl }: { termsUrl: string; privacyUrl:
 
   return (
     <div className="w-full max-w-md">
+      {human.dialog}
       <div className="mb-8 flex items-center lg:hidden">
         <Wordmark suffix="SHQ" className="text-3xl" />
       </div>

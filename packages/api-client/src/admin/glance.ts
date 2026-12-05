@@ -71,6 +71,8 @@ export type Glance = {
     suspended: { resellers: number; customers: number; store_domains: number; connections: number; assistants: number };
     /** Mobile numbers nothing is sent to (Settings > Fraud controls). */
     blocked_numbers?: number;
+    /** Refused or failed by the human check in the last 24 hours (Settings > Bot protection). */
+    bot_checks_failed_today?: number;
   };
 };
 

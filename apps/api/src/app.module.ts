@@ -71,6 +71,7 @@ import { AppConfigModule } from './app-config/app-config.controller.js';
 import { EmailDomainsModule } from './email-domains/email-domains.controller.js';
 import { EmailDomainAccountsModule } from './email-domains/accounts.js';
 import { FraudModule } from './fraud/fraud.js';
+import { HumanCheckModule } from './human/human.js';
 
 export type AppOptions = {
   /** Database driver adapter to use instead of DATABASE_URL (tests use an in-process Postgres). */
@@ -94,6 +95,7 @@ export class AppModule {
         EmailDomainsModule,
         EmailDomainAccountsModule,
         FraudModule,
+        HumanCheckModule,
         CountriesModule,
         SettingsModule,
         ResellerLimitsModule,

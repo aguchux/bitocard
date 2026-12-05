@@ -92,7 +92,7 @@ export const resellerSessionApi = bitocardApi.injectEndpoints({
   endpoints: build => ({
     session: build.query<Session, void>({ query: () => '/v1/auth/session', providesTags: ['Session'] }),
     /** Step-by-step sign-up: emails a code to confirm the address before the account exists. */
-    startSignupEmail: build.mutation<Notice, { email: string }>({ query: body => ({ url: '/v1/auth/signup/email', method: 'POST', body }) }),
+    startSignupEmail: build.mutation<Notice, { email: string; human_token?: string }>({ query: body => ({ url: '/v1/auth/signup/email', method: 'POST', body }) }),
     /** Confirms the code; the token finishes sign-up with the email already confirmed. */
     verifySignupEmail: build.mutation<SignupVerification, { email: string; code: string }>({ query: body => ({ url: '/v1/auth/signup/email/verify', method: 'POST', body }) }),
     /** Udozo's API: after the email, texts a code to the owner's mobile (`phone_verification_unavailable` where the country has no SMS provider). */
@@ -111,7 +111,7 @@ export const resellerSessionApi = bitocardApi.injectEndpoints({
     }),
     /** Sign-in's first step: the email or mobile alone, then the password when an account uses it. */
     signInLookup: build.mutation<AccountLookup, { identifier: string }>({ query: body => ({ url: '/v1/auth/signin/lookup', method: 'POST', body }) }),
-    signIn: build.mutation<Session, { identifier: string; password: string }>({ query: body => ({ url: '/v1/auth/signin', method: 'POST', body }), invalidatesTags: ['Session'] }),
+    signIn: build.mutation<Session, { identifier: string; password: string; human_token?: string }>({ query: body => ({ url: '/v1/auth/signin', method: 'POST', body }), invalidatesTags: ['Session'] }),
     signOut: build.mutation<void, void>({ query: () => ({ url: '/v1/auth/signout', method: 'POST' }) }),
     verifyEmail: build.mutation<Session, { code: string }>({ query: body => ({ url: '/v1/auth/email/verify', method: 'POST', body }), invalidatesTags: ['Session'] }),
     resendEmailCode: build.mutation<Notice, void>({ query: () => ({ url: '/v1/auth/email/resend', method: 'POST' }) }),

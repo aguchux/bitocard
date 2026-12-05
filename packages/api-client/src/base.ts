@@ -145,6 +145,7 @@ export const tagTypes = [
   'Session',
   'EmailDomains',
   'Fraud',
+  'HumanCheck',
   'Helen',
   'Airtime',
   'BankDeposit',

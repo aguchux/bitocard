@@ -42,6 +42,7 @@ import { RepliesService } from '../support/replies.service.js';
 import { HelenIndexService } from '../helen/index.service.js';
 import { EmailDomainsService } from '../email-domains/email-domains.service.js';
 import { EmailDomainAccountsService } from '../email-domains/accounts.js';
+import { HumanCheckService } from '../human/human.js';
 import { TicketsService } from '../support/tickets.service.js';
 import { ShopAssistantsService } from '../classifieds/assistant/shop-assistants.service.js';
 import { jobRunsFor } from '../products/jobs.js';
@@ -84,6 +85,7 @@ export class CronController {
     helen: HelenIndexService,
     emailDomains: EmailDomainsService,
     emailDomainAccounts: EmailDomainAccountsService,
+    humanCheck: HumanCheckService,
     chats: ChatsService,
     tickets: TicketsService,
     shopAssistants: ShopAssistantsService,
@@ -146,6 +148,8 @@ export class CronController {
       'email-domains': () => emailDomains.refresh(),
       /** Hourly: accounts already on a blocked email domain warned, then closed 24 hours later (kept while money or open orders remain). */
       'email-domain-accounts': () => emailDomainAccounts.run(),
+      /** Daily: the human check's puzzles and events older than 90 days. */
+      'human-check': () => humanCheck.cleanup(),
       /**
        * Every 15 minutes: stores' bitocard.com addresses, past days' visitor hashes and salts, then domain purchases, DNS
        * checks, renewals and reminders.

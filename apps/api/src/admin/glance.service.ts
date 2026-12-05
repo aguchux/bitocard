@@ -362,7 +362,7 @@ export class AdminGlanceService {
   /** Every block and blacklist: throwaway email domains and the accounts on them, and what is suspended. */
   private async blocks() {
     const p = this.prisma;
-    const [domains, blocked, popular, popularBlocked, added, recent, waiting, kept, closed, resellers, customers, storeDomains, connections, bots, numbers] = await Promise.all([
+    const [domains, blocked, popular, popularBlocked, added, recent, waiting, kept, closed, resellers, customers, storeDomains, connections, bots, numbers, bots24h] = await Promise.all([
       p.emailDomain.count(),
       p.emailDomain.count({ where: { blocked: true } }),
       p.emailDomain.count({ where: { popular: true } }),
@@ -378,6 +378,7 @@ export class AdminGlanceService {
       p.resellerConnection.count({ where: { status: 'suspended' } }),
       p.supportBot.count({ where: { status: 'suspended' } }),
       p.blockedRecipient.count(),
+      p.humanCheckEvent.groupBy({ by: ['kind'], where: { createdAt: { gte: new Date(Date.now() - 24 * 3600 * 1000) }, kind: { in: ['missing', 'invalid', 'locked'] } }, _count: { _all: true } }),
     ]);
     return {
       email_domains: {
@@ -392,6 +393,8 @@ export class AdminGlanceService {
       blocked_accounts: { waiting: waiting, kept, deleted: closed },
       suspended: { resellers, customers, store_domains: storeDomains, connections, assistants: bots },
       blocked_numbers: numbers,
+      /** Sign-ins and sign-ups refused by the human check, and puzzles failed three times, in the last 24 hours. */
+      bot_checks_failed_today: bots24h.reduce((sum, row) => sum + row._count._all, 0),
     };
   }
 }

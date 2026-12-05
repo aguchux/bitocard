@@ -1,5 +1,6 @@
-import { Body, Controller, Delete, Get, Header, Headers, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query, Res, UseGuards } from '@nestjs/common';
-import type { Response } from 'express';
+import { HumanCheckService } from '../human/human.js';
+import { Body, Controller, Delete, Get, Header, Headers, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
+import type { Request, Response } from 'express';
 import { ApiExcludeController } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { Equals, IsBoolean, IsEmail, IsIn, IsInt, IsOptional, IsString, IsUrl, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
@@ -51,6 +52,10 @@ class SignUpDto {
   /** bitocard.com: the gift link's token they signed up through; its sender counts as who invited them (without a referral code). */
   @IsOptional() @IsString() @Matches(/^bcg_[A-Za-z0-9_-]{22}$/, { message: 'gift_token must be a gift link token' })
   gift_token?: string;
+
+  /** From solving the human check, where it is asked: one use, five minutes. */
+  @IsOptional() @IsString() @Length(10, 100)
+  human_token?: string;
 }
 
 class SignInDto {
@@ -59,6 +64,10 @@ class SignInDto {
 
   @IsString() @Length(1, passwordLength.max)
   password: string;
+
+  /** From solving the human check, where it is asked: one use, five minutes. */
+  @IsOptional() @IsString() @Length(10, 100)
+  human_token?: string;
 }
 
 class CodeDto {
@@ -247,6 +256,7 @@ export class CustomerAccountController {
   constructor(
     private readonly customers: CustomersService,
     private readonly stores: StoreSellers,
+    private readonly human: HumanCheckService,
     private readonly identity: IdentityService,
     private readonly handoffs: HandoffService,
     private readonly transactionPins: TransactionPinService,
@@ -255,15 +265,17 @@ export class CustomerAccountController {
   /** Returns the session token, so it is never stored for replay. */
   @SkipIdempotency()
   @Post('signup')
-  async signup(@StoreKey() store: string | null, @Body() body: SignUpDto, @Headers('bitocard-app') app?: string) {
+  async signup(@StoreKey() store: string | null, @Body() body: SignUpDto, @Req() req: Request, @Headers('bitocard-app') app?: string) {
+    await this.human.require('customer_signup', body.human_token, req, body.email);
     return this.customers.signup(await this.stores.accountStore(store), body, channelOf(app));
   }
 
   @SkipIdempotency()
   @Post('signin')
   @HttpCode(HttpStatus.OK)
-  async signin(@StoreKey() store: string | null, @Body() body: SignInDto) {
-    return this.customers.signin(await this.stores.accountStore(store), body);
+  async signin(@StoreKey() store: string | null, @Body() body: SignInDto, @Req() req: Request) {
+    await this.human.require('customer_signin', body.human_token, req, body.email);
+    return this.customers.signin(await this.stores.accountStore(store), { email: body.email, password: body.password });
   }
 
   @Post('password/forgot')

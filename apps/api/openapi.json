@@ -35116,6 +35116,11 @@
             "format": "email",
             "maxLength": 254,
             "example": "ada@example.com"
+          },
+          "human_token": {
+            "type": "string",
+            "description": "From solving BitoCard's human check (`POST /v1/human/challenges`), where it is asked: one use, five minutes.",
+            "example": "bch_3q9…"
           }
         },
         "required": [
@@ -35131,6 +35136,11 @@
             "format": "email",
             "maxLength": 254,
             "example": "ada@example.com"
+          },
+          "human_token": {
+            "type": "string",
+            "description": "From solving BitoCard's human check (`POST /v1/human/challenges`), where it is asked: one use, five minutes.",
+            "example": "bch_3q9…"
           },
           "code": {
             "type": "string",
@@ -35195,6 +35205,11 @@
           "invitation_token": {
             "type": "string",
             "description": "Join a reseller's team from an invitation link, instead of creating a reseller account."
+          },
+          "human_token": {
+            "type": "string",
+            "description": "From solving BitoCard's human check (`POST /v1/human/challenges`), where it is asked: one use, five minutes.",
+            "example": "bch_3q9…"
           }
         },
         "required": [
@@ -35247,6 +35262,11 @@
             "minLength": 1,
             "maxLength": 128,
             "example": "correct horse battery"
+          },
+          "human_token": {
+            "type": "string",
+            "description": "From solving BitoCard's human check (`POST /v1/human/challenges`), where it is asked: one use, five minutes.",
+            "example": "bch_3q9…"
           }
         },
         "required": [

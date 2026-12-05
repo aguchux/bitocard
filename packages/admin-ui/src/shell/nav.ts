@@ -126,6 +126,7 @@ export const menus: Record<SectionKey, { title: string; items: SubNavItem[] }> =
       { label: 'Platform fees', href: '/settings/fees', icon: Percent, roles: operationsFinance },
       { label: 'Email domains', href: '/settings/email-domains', icon: MailX, roles: everyone },
       { label: 'Fraud controls', href: '/settings/fraud', icon: ShieldAlert, roles: everyone },
+      { label: 'Bot protection', href: '/settings/bot-protection', icon: Bot, roles: everyone },
     ],
   },
 };
