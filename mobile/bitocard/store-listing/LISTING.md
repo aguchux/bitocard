@@ -105,6 +105,38 @@ The screens are drawn from the app's real screens with made-up data (Ada, ₦128
 person, number, balance or code, and no other company's logo. Swap them for real captures from a sandbox account
 whenever you like.
 
+## App Store
+
+Screenshots for App Store Connect > the app > iOS App > the version > Previews and Screenshots, made by
+`node store-listing/render.mjs --target=ios` (into `out/ios/`; `--target=all` draws the Play and App Store sets
+together, and the plain command still draws only the Play set). The same eight screens in the same order, in an
+iPhone frame (Dynamic Island, home indicator, no Android bar), PNG, RGB with no alpha channel.
+
+| App Store Connect slot | Folder | Size (portrait) |
+|---|---|---|
+| iPhone 6.9" display (required; App Store Connect scales it down for smaller iPhones) | `out/ios/iphone-6.9in/` | 1320 × 2868 |
+| iPhone 6.5" display (optional, covers the older slot) | `out/ios/iphone-6.5in/` | 1284 × 2778 |
+
+No iPad screenshots: the app is iPhone only (`ios.supportsTablet` is `false` in `app.json`), so App Store Connect
+asks for none. If tablets are switched on later, add a 13" iPad size (2064 × 2752) to `iosSizes` in `render.mjs`.
+
+Order and captions (upload in this order; up to 10 per size):
+
+| # | File | Headline | Line beneath |
+|---|---|---|---|
+| 1 | `01-home.png` | Airtime, data and gift cards in one app | One wallet for everything you top up and buy |
+| 2 | `02-mobile.png` | Top up any network in seconds | Type the number. We find the network for you. |
+| 3 | `03-giftcards.png` | Gift cards at the day’s rate | See exactly what you pay before you buy |
+| 4 | `04-pay.png` | Face ID on every payment | Face ID, Touch ID or your iPhone’s passcode |
+| 5 | `05-codes.png` | Your codes stay hidden until you reveal them | Revealed only with Face ID, never in a screenshot |
+| 6 | `06-wallet.png` | Add money your way | Card, bank transfer, mobile money or your own account number |
+| 7 | `07-bills.png` | Pay electricity and TV bills | See the name on the meter before you pay |
+| 8 | `08-orders.png` | Follow every order | Get notified the moment it’s delivered |
+
+Only the payment screen differs from the Play set: it says Face ID (a Face ID icon on Confirm payment) instead of a
+fingerprint. The data is made up as for Play. Before uploading, check each caption is still true in the markets
+the app is published in (mobile money, account numbers and bills vary by country).
+
 ## Store settings
 
 - **Category:** Finance. **Tags:** Mobile top up, Gift cards, Bill payments, Wallet.

@@ -6,7 +6,11 @@
 // The phone screens follow the app's real screens (src/app) with made-up data: no real person, number, balance or
 // code, and no other company's logo (networks are named in plain text, gift cards are generic designs).
 //
-//   node store-listing/render.mjs        (from mobile/bitocard; Chrome or Edge must be installed)
+// With --target=ios it draws the App Store set instead (out/ios: iPhone 6.9" at 1320 x 2868 and 6.5" at 1284 x 2778,
+// portrait, the same screens in an iPhone frame and worded for Face ID); --target=all draws both.
+//
+//   node store-listing/render.mjs                 (from mobile/bitocard; Chrome or Edge must be installed)
+//   node store-listing/render.mjs --target=ios
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -106,6 +110,8 @@ const screenCss = `
 .gc b { font-size: 15px; }
 .gc small { font-size: 12px; opacity: .9; font-weight: 600; }
 .code { font-family: Consolas, monospace; letter-spacing: 3px; font-size: 18px; font-weight: 700; }
+.screen.ios > .body:nth-last-child(2) { padding-bottom: 34px; }
+.homebar { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); width: 134px; height: 5px; border-radius: 3px; background: ${C.text}; z-index: 5; }
 `;
 
 const tile = (label, i, t) => `<div class="tile"><div class="tileicon" style="background:${tints[t][0]}">${icon(i, 22, tints[t][1])}</div>${label}</div>`;
@@ -119,6 +125,9 @@ const giftArt = [
   ['linear-gradient(135deg,#ec4899,#be185d)', 'Movies and TV', 'Clapperboard'],
 ];
 const giftCard = ([bg, name, i], value) => `<div class="gc" style="background:${bg}"><div class="row" style="justify-content:space-between">${icon(i, 26, '#fff')}<small>${value}</small></div><b>${name}</b></div>`;
+
+// Set while drawing the App Store set: iPhone wording (Face ID rather than a fingerprint) and the home indicator.
+let ios = false;
 
 const scenes = {
   home: () => `
@@ -176,7 +185,7 @@ ${statusBar()}${topBar('Confirm payment')}
   <div class="card" style="flex-direction:row;align-items:center"><div class="tileicon" style="background:#e5ecff">${icon('DollarSign', 22, '#1d4ed8')}</div><div style="flex:1"><div class="label">USD wallet</div><div class="small muted">$24.50 available</div></div>${icon('Circle', 24, C.field)}</div>
   <div style="flex:1"></div>
   <div style="background:rgba(7,15,76,.92);border-radius:24px;padding:26px 20px;color:#fff;display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center">
-    ${icon('Fingerprint', 54, C.pink, 1.6)}<div class="heading">Confirm with your fingerprint</div><div class="small" style="color:${C.onNavy2}">To pay ₦86,216.00 from your NGN wallet</div></div>
+    ${ios ? icon('ScanFace', 54, C.pink, 1.6) : icon('Fingerprint', 54, C.pink, 1.6)}<div class="heading">${ios ? 'Confirm with Face ID' : 'Confirm with your fingerprint'}</div><div class="small" style="color:${C.onNavy2}">To pay ₦86,216.00 from your NGN wallet</div></div>
   <div class="btn">${icon('Lock', 18, '#fff')}Pay ₦86,216.00</div>
 </div>`,
 
@@ -241,6 +250,20 @@ ${statusBar()}
 };
 
 // ---- Layouts ---------------------------------------------------------------------------------------------------
+
+// An iPhone in the App Store set: titanium edge, side buttons, the Dynamic Island and the home indicator.
+const iphone = (scene, width) => {
+  const scale = width / 390, screenH = 844 * scale, bezel = 13 * scale, outerW = width + bezel * 2, outerH = screenH + bezel * 2;
+  const button = (side, top, height) => `<div style="position:absolute;${side}:${-4 * scale}px;top:${top * scale}px;width:${5 * scale}px;height:${height * scale}px;border-radius:${3 * scale}px;background:linear-gradient(90deg,#5d6170,#9a9eac,#5d6170)"></div>`;
+  return `<div style="position:relative;width:${outerW}px;height:${outerH}px">
+    ${button('left', 150, 30)}${button('left', 205, 58)}${button('left', 278, 58)}${button('right', 228, 90)}
+    <div style="position:absolute;inset:0;border-radius:${64 * scale}px;background:linear-gradient(145deg,#a7abb8,#5b5f6d 35%,#8d919f 70%,#4a4e5b);padding:${3 * scale}px;box-shadow:0 ${40 * scale}px ${90 * scale}px rgba(5,10,51,.45)">
+      <div style="width:100%;height:100%;border-radius:${61 * scale}px;background:#050507;padding:${bezel - 3 * scale}px">
+        <div style="width:${width}px;height:${screenH}px;border-radius:${50 * scale}px;overflow:hidden;position:relative">
+          <div style="transform:scale(${scale});transform-origin:0 0;width:390px;height:844px"><div class="screen ios">${scenes[scene]()}<div class="homebar"></div></div></div>
+          <div style="position:absolute;top:${11 * scale}px;left:50%;transform:translateX(-50%);width:${124 * scale}px;height:${36 * scale}px;background:#000;border-radius:${20 * scale}px"></div>
+        </div></div></div></div>`;
+};
 
 const phone = (scene, width) => {
   const scale = width / 390;
@@ -312,7 +335,22 @@ const shots = [
   ['light', 'orders', 'Follow every order', 'Get notified the moment it’s delivered'],
 ];
 
-// ---- Feature graphics, 1024 x 500 -------------------------------------------------------------------------------
+// The App Store set: the same screens and order, worded for iPhone (Face ID, Touch ID and the passcode).
+const iosShots = shots.map(([theme, scene, head, sub]) =>
+  scene === 'pay' ? [theme, scene, 'Face ID on every payment', 'Face ID, Touch ID or your iPhone’s passcode'] : [theme, scene, head, sub]);
+
+// App Store portrait screenshot: the words at the top, the iPhone below them, sized to the canvas.
+const iosShot = (w, h, theme, scene, head, sub) => {
+  const t = themes[theme];
+  const size = Math.round(w * 0.066);
+  const phoneTop = Math.round(h * 0.19), room = h - phoneTop - h * 0.035;
+  const pw = Math.round(Math.min(w * 0.74, (room / (844 / 390 + 26 / 390))));
+  return page(`<div style="width:${w}px;height:${h}px;background:${t.bg};position:relative;overflow:hidden">
+    <div style="position:absolute;left:${w * 0.08}px;right:${w * 0.08}px;top:${h * 0.05}px;text-align:center">${headline(t, head, sub, size)}</div>
+    <div style="position:absolute;left:50%;top:${phoneTop}px;transform:translateX(-50%)">${iphone(scene, pw)}</div></div>`, w, h);
+};
+
+// ---- Feature graphics, 1024 x 500-------------------------------------------------------------------------------
 
 const featureCss = `.fg{width:1024px;height:500px;position:relative;overflow:hidden}`;
 const wordmark = (size, dark, accent = dark ? '#ff6fab' : C.pinkText) => `<div class="row" style="gap:${size * 0.4}px"><img src="${dark ? markLight : mark}" style="width:${size * 1.4}px;height:${size * 1.4}px"><span style="font-size:${size}px;font-weight:800;color:${dark ? '#fff' : C.navy}">Bito<span style="color:${accent}">card</span></span></div>`;
@@ -342,9 +380,18 @@ const foldable = [[2160, 2160], [2160, 1620], [1200, 1920]];
 
 // ---- Render --------------------------------------------------------------------------------------------------
 
+// Which set: Google Play's (the default), the App Store's (--target=ios) or both (--target=all).
+const target = (process.argv.find(a => a.startsWith('--target=')) ?? '--target=play').slice('--target='.length);
+if (!['play', 'ios', 'all'].includes(target)) throw new Error(`Unknown --target=${target}: use play, ios or all.`);
+const play = target !== 'ios', appStore = target !== 'play';
+
+// App Store Connect's iPhone sizes, portrait. The app is iPhone only (ios.supportsTablet is false), so no iPad set.
+const iosSizes = [['iphone-6.9in', 1320, 2868], ['iphone-6.5in', 1284, 2778]];
+
 rmSync(work, { recursive: true, force: true });
 mkdirSync(work, { recursive: true });
-for (const dir of ['phone', 'tablet-7in', 'tablet-10in', 'chromebook', 'foldable', 'xr', 'feature-graphic']) mkdirSync(join(out, dir), { recursive: true });
+if (play) for (const dir of ['phone', 'tablet-7in', 'tablet-10in', 'chromebook', 'foldable', 'xr', 'feature-graphic']) mkdirSync(join(out, dir), { recursive: true });
+if (appStore) for (const [dir] of iosSizes) mkdirSync(join(out, 'ios', dir), { recursive: true });
 
 const shoot = (html, w, h, target) => {
   const source = join(work, `${target.replace(/[\\/]/g, '_')}.html`);
@@ -354,7 +401,7 @@ const shoot = (html, w, h, target) => {
   console.log(`${target}  ${w}x${h}`);
 };
 
-shots.forEach(([theme, scene, head, sub], n) => {
+if (play) shots.forEach(([theme, scene, head, sub], n) => {
   const name = `${String(n + 1).padStart(2, '0')}-${scene}.png`;
   shoot(shot(1080, 1920, theme, scene, head, sub), 1080, 1920, `phone/${name}`);
   shoot(shot(1920, 1080, theme, scene, head, sub), 1920, 1080, `tablet-7in/${name}`);
@@ -367,7 +414,15 @@ shots.forEach(([theme, scene, head, sub], n) => {
   // Android XR: 16:9, each side 720 to 7,680 px.
   shoot(xrShot(3840, 2160, scene, head, sub), 3840, 2160, `xr/${name}`);
 });
-for (const [name, body] of features) shoot(page(body, 1024, 500, featureCss), 1024, 500, `feature-graphic/${name}.png`);
+if (play) for (const [name, body] of features) shoot(page(body, 1024, 500, featureCss), 1024, 500, `feature-graphic/${name}.png`);
+if (appStore) {
+  ios = true;
+  iosShots.forEach(([theme, scene, head, sub], n) => {
+    const name = `${String(n + 1).padStart(2, '0')}-${scene}.png`;
+    for (const [dir, w, h] of iosSizes) shoot(iosShot(w, h, theme, scene, head, sub), w, h, `ios/${dir}/${name}`);
+  });
+  ios = false;
+}
 // Play's icon: 512 x 512, the "b" from the master artwork (assets/logo.png) at two thirds of the height, centred on
 // white, so it sits inside Play's rounded mask with room around it (Python's Pillow, as scripts/brand-assets.py uses).
 const playIcon = [
@@ -382,8 +437,10 @@ const playIcon = [
   'icon.alpha_composite(big, ((2048 - big.width) // 2, (2048 - big.height) // 2))',
   'icon.convert("RGB").resize((512, 512), Image.LANCZOS).save(sys.argv[2])',
 ].join('\n');
-execFileSync('python', ['-c', playIcon, join(app, '..', '..', 'assets/logo.png'), join(out, 'icon-512.png')]);
-console.log('icon-512.png  512x512');
+if (play) {
+  execFileSync('python', ['-c', playIcon, join(app, '..', '..', 'assets/logo.png'), join(out, 'icon-512.png')]);
+  console.log('icon-512.png  512x512');
+}
 // Every image without transparency (Chrome sometimes keeps an alpha channel; Play's feature graphic refuses one).
 const flatten = ['import glob, sys', 'from PIL import Image', 'for f in glob.glob(sys.argv[1] + "/**/*.png", recursive=True):', '    im = Image.open(f)', '    if im.mode != "RGB": im.convert("RGB").save(f)'].join('\n');
 execFileSync('python', ['-c', flatten, out]);
