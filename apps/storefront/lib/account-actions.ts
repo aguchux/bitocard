@@ -72,6 +72,15 @@ export async function verifyEmail(_state: FormState, form: FormData): Promise<Fo
   redirect(safeNext(form.get("next")));
 }
 
+/** Before the email is confirmed: move the account to the right address, and the new code goes there. */
+export async function changeUnconfirmedEmail(_state: FormState, form: FormData): Promise<FormState> {
+  const email = text(form, "email");
+  const result = await customerApi<Customer>("POST", "/v1/store/account/email", { email });
+  if (!result.ok) return failed(result);
+  revalidatePath("/account", "layout");
+  return { notice: `We sent a new code to ${result.data.email}.` };
+}
+
 export async function resendCode(): Promise<FormState> {
   const result = await customerApi<Customer>("POST", "/v1/store/account/email/resend", {});
   return result.ok ? { notice: "We have sent you a new code." } : failed(result);

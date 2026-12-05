@@ -4,15 +4,17 @@ import Link from "next/link";
 import { HumanGatedForm } from "@/components/store/human-gate";
 import { createElement, useActionState, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { AlertCircle, CheckCircle2, Eye, EyeOff, KeyRound, LoaderCircle, Mail, RotateCcw, UserPlus, X } from "lucide-react";
+import { AlertCircle, CheckCircle2, Eye, EyeOff, KeyRound, LoaderCircle, LogOut, Mail, RotateCcw, UserPlus, X } from "lucide-react";
 import {
   changePassword,
+  changeUnconfirmedEmail,
   type FormState,
   forgotPassword,
   resendCode,
   resetPassword,
   setCountry,
   setTransactionPin,
+  signOut,
   sendTransactionPinCode,
   signIn,
   signUp,
@@ -270,6 +272,7 @@ export function SignUpForm({
 export function VerifyForm({ next, email }: { next: string; email: string }) {
   const [state, action, pending] = useActionState(verifyEmail, empty);
   const [resent, resend, resending] = useActionState(resendCode, empty);
+  const [changed, change, changing] = useActionState(changeUnconfirmedEmail, empty);
   return (
     <div className="space-y-4">
       <form action={action} className="space-y-4">
@@ -284,7 +287,7 @@ export function VerifyForm({ next, email }: { next: string; email: string }) {
           maxLength={6}
           required
           state={state}
-          hint={`We emailed it to ${email}. It expires in 30 minutes.`}
+          hint={`We emailed it to ${email}. It expires in 30 minutes. Not there? Check your spam folder.`}
         />
         <Submit pending={pending}>Confirm email</Submit>
       </form>
@@ -292,6 +295,19 @@ export function VerifyForm({ next, email }: { next: string; email: string }) {
         <FormMessage state={resent} />
         <button type="submit" disabled={resending} className="mt-2 text-sm font-semibold text-azure-500 hover:underline disabled:opacity-60 inline-flex items-center justify-center gap-2">
           <Mail className="size-4 shrink-0" aria-hidden="true" />Send a new code
+        </button>
+      </form>
+      <details className="rounded-2xl bg-slate-50 px-4 py-3 ring-1 ring-slate-200/70" open={Boolean(changed.error)}>
+        <summary className="cursor-pointer text-sm font-semibold text-navy-900">Wrong email, or no code arriving?</summary>
+        <form action={change} className="mt-3 space-y-3">
+          <FormMessage state={changed} />
+          <TextField label="Your email" name="email" type="email" autoComplete="email" required maxLength={254} state={changed} hint="We move your account to this address and send the code there." />
+          <Submit pending={changing}>Use this email</Submit>
+        </form>
+      </details>
+      <form action={signOut}>
+        <button type="submit" className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600 hover:underline">
+          <LogOut className="size-4 shrink-0" aria-hidden="true" />Sign out
         </button>
       </form>
     </div>

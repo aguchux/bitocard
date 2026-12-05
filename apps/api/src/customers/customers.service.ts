@@ -475,6 +475,30 @@ export class CustomersService {
     return this.present(customer);
   }
 
+  /**
+   * An account whose email was never confirmed (mistyped at sign-up, or the address gets no mail) moves to another
+   * address, and a new code goes there; codes sent to the old address stop working. Once confirmed it cannot be changed
+   * here (`email_already_confirmed`). The same address again just sends a new code.
+   */
+  async changeUnconfirmedEmail(customer: CustomerWithStore, raw: string) {
+    if (customer.emailVerifiedAt) throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'email_already_confirmed', 'Your email is already confirmed.', 'email');
+    const email = raw.trim().toLowerCase();
+    if (email === customer.email) return this.resendVerification(customer);
+    await this.emailDomains.assertAllowed(email);
+    let updated: Customer & { market: Country | null };
+    try {
+      updated = await this.prisma.customer.update({ where: { id: customer.id }, data: { email }, include: { market: true } });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'email_taken', 'An account with this email already exists. Sign in with it instead.', 'email');
+      }
+      throw error;
+    }
+    await this.prisma.customerCode.updateMany({ where: { customerId: customer.id, purpose: 'email_verification', consumedAt: null }, data: { consumedAt: new Date() } });
+    await this.sendCode(updated, customer.store, 'email_verification');
+    return presentCustomer(updated);
+  }
+
   async verifyEmail(customer: Customer, code: string) {
     if (customer.emailVerifiedAt) return this.present(customer);
     await this.consumeCode(customer, 'email_verification', code);

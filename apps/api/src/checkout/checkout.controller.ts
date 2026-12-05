@@ -71,6 +71,11 @@ class SignInDto {
   human_token?: string;
 }
 
+class EmailChangeDto {
+  @Transform(lowerTrim) @IsEmail() @Length(3, 254)
+  email: string;
+}
+
 class CodeDto {
   @Matches(/^\d{6}$/, { message: 'code must be the 6-digit code' })
   code: string;
@@ -379,6 +384,14 @@ export class CustomerAccountController {
   @HttpCode(HttpStatus.OK)
   resend(@CurrentCustomer() caller: CustomerCaller) {
     return this.customers.resendVerification(caller.customer);
+  }
+
+  /** Before the email is confirmed: move the account to the right address (a mistyped one, or one that gets no mail). */
+  @UseGuards(CustomerGuard)
+  @Post('email')
+  @HttpCode(HttpStatus.OK)
+  changeEmail(@CurrentCustomer() caller: CustomerCaller, @Body() body: EmailChangeDto) {
+    return this.customers.changeUnconfirmedEmail(caller.customer, body.email);
   }
 
   @UseGuards(CustomerGuard)

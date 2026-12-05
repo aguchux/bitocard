@@ -126,6 +126,8 @@ export class CountriesService {
         currency: input.currency.toUpperCase(),
         minWithdrawalMinor: BigInt(input.min_withdrawal_minor),
         identityProvider: africanCountries.has(code) ? 'bitocard' : 'didit',
+        // African markets text phone codes through Termii, with Africa's Talking as the backup.
+        ...(africanCountries.has(code) ? { smsProvider: 'termii', smsProviders: ['termii', 'africas_talking'] } : {}),
         // Money sent to a wallet is a payout: customers verify by default. BitoCard's own software is global: on everywhere.
         categories: { create: productCategories.map(category => ({ category, enabled: category === 'software', customerVerification: category === 'mobile_money' })) },
       },
