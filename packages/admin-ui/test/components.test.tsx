@@ -225,7 +225,9 @@ describe('session', () => {
     expect(within(main).getByText('Orders')).toBeTruthy();
     expect(within(main).getByText('Support')).toBeTruthy();
     expect(within(main).queryByText('Catalog')).toBeNull();
-    expect(within(main).queryByText('Settings')).toBeNull();
+    expect(within(main).getByText('Helen')).toBeTruthy();
+    // Settings shows only the pages every role reads (email domains, fraud controls, bot protection), never switches or integrations.
+    expect(within(main).getByText('Settings')).toBeTruthy();
     expect(screen.getByRole('navigation', { name: 'Orders' }).textContent).toContain('Fundings');
     expect(screen.getByRole('navigation', { name: 'Orders' }).textContent).not.toContain('Chargebacks');
   });
