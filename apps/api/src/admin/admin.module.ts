@@ -8,6 +8,7 @@ import { PrismaService } from '../database/prisma.service.js';
 import { asUuid, like, searchWords, userIdsMatching } from '../database/search.js';
 import { FxModule } from '../fx/fx.module.js';
 import { AdminOverviewService } from './overview.service.js';
+import { AdminGlanceService } from './glance.service.js';
 
 class OverviewQueryDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(365) days?: number;
@@ -19,12 +20,22 @@ class OverviewQueryDto {
 @RealmOnly('admin')
 @Controller('admin/overview')
 export class AdminOverviewController {
-  constructor(private readonly overview: AdminOverviewService) {}
+  constructor(
+    private readonly overview: AdminOverviewService,
+    private readonly glance: AdminGlanceService,
+  ) {}
 
   @AdminRoles('operations', 'support', 'finance')
   @Get()
   get(@Query() query: OverviewQueryDto) {
     return this.overview.overview({ days: query.days ?? 30, mode: query.mode ?? 'live' });
+  }
+
+  /** Everything at a glance for the admin home: what waits on the team and the state of every area, as counts. */
+  @AdminRoles('operations', 'support', 'finance')
+  @Get('glance')
+  atAGlance(@Query() query: OverviewQueryDto) {
+    return this.glance.glance({ days: query.days ?? 30, mode: query.mode ?? 'live' });
   }
 }
 
@@ -92,5 +103,5 @@ export class AdminActivityController {
   }
 }
 
-@Module({ imports: [FxModule], controllers: [AdminOverviewController, AdminActivityController], providers: [AdminOverviewService] })
+@Module({ imports: [FxModule], controllers: [AdminOverviewController, AdminActivityController], providers: [AdminOverviewService, AdminGlanceService] })
 export class AdminModule {}

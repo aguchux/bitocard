@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useCallback, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Card, DataTable, errorMessage, FilterSelect, formatDate, PageHeader, StatusBadge, Tabs } from "@bitocard/admin-ui";
 import { AdminShell } from "@bitocard/admin-ui/shell";
 import { type ResellerStatus, useCountriesQuery, useResellersQuery } from "@bitocard/api-client/admin";
@@ -9,12 +9,26 @@ import { usePrefetchQuery } from "@bitocard/api-client";
 
 type Filter = "all" | ResellerStatus;
 
+/** `?status=` and `?country=` open the list filtered (the dashboard's links). */
 export default function ResellersPage() {
+  return (
+    <Suspense fallback={null}>
+      <Resellers />
+    </Suspense>
+  );
+}
+
+const filters: Filter[] = ["all", "pending", "active", "suspended"];
+
+function Resellers() {
   const router = useRouter();
+  const params = useSearchParams();
+  const askedStatus = params.get("status") as Filter | null;
+  const askedCountry = params.get("country") ?? "";
   // Opening a row draws at once: its page's code and data are fetched as the pointer reaches it.
   const prefetchDetail = usePrefetchQuery("reseller");
-  const [status, setStatus] = useState<Filter>("all");
-  const [country, setCountry] = useState("");
+  const [status, setStatus] = useState<Filter>(askedStatus && filters.includes(askedStatus) ? askedStatus : "all");
+  const [country, setCountry] = useState(/^[A-Z]{2}$/.test(askedCountry) ? askedCountry : "");
   const [search, setSearch] = useState("");
   const onSearch = useCallback((words: string) => setSearch(words), []);
   const countries = useCountriesQuery();

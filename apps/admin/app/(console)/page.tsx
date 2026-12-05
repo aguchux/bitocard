@@ -25,7 +25,8 @@ import {
   errorMessage,
 } from "@bitocard/admin-ui";
 import { AdminShell, ModeSwitch, useAdmin, useMode, AppLink } from "@bitocard/admin-ui/shell";
-import { type Overview, useOverviewQuery } from "@bitocard/api-client/admin";
+import { type Overview, useGlanceQuery, useOverviewQuery } from "@bitocard/api-client/admin";
+import { BlocksCard, GlanceAttentionStrip, GlanceSections, PeopleMap, SignupsCard } from "@/components/glance";
 
 const periods = [
   { value: "7", label: "7D" },
@@ -66,6 +67,8 @@ export default function OverviewPage() {
   const [days, setDays] = useState<(typeof periods)[number]["value"]>("30");
   const [chosenCurrency, setCurrency] = useState<string | null>(null);
   const { data, error, isLoading, isFetching, refetch } = useOverviewQuery({ days: Number(days), mode });
+  // Everything else at a glance: what waits on the team and every area's counts, each linking to its page.
+  const glance = useGlanceQuery({ days: Number(days), mode });
   // The hour is only known in the browser; the page is client-rendered behind the session check.
   const [hour] = useState(() => new Date().getHours());
 
@@ -122,7 +125,7 @@ export default function OverviewPage() {
       ) : (
         <>
           {error && !isFetching ? <RefreshFailed message={errorMessage(error, "Could not refresh the overview.")} onRetry={refetch} /> : null}
-          {data ? <AttentionStrip attention={data.attention} /> : null}
+          {glance.data ? <GlanceAttentionStrip items={glance.data.attention} /> : data ? <AttentionStrip attention={data.attention} /> : null}
           <div className={cn("grid gap-4 sm:grid-cols-2 xl:grid-cols-4", isFetching && !isLoading && "opacity-70 transition-opacity")}>
             <StatCard
               loading={isLoading}
@@ -210,6 +213,19 @@ export default function OverviewPage() {
               </ul>
             </Card>
           </div>
+
+          {glance.data ? (
+            <>
+              <div className="grid gap-6 xl:grid-cols-2">
+                <SignupsCard glance={glance.data} />
+                <PeopleMap countries={glance.data.countries} />
+              </div>
+              <GlanceSections glance={glance.data} />
+              <BlocksCard blocks={glance.data.blocks} />
+            </>
+          ) : glance.error ? (
+            <RefreshFailed message={errorMessage(glance.error, "Could not load the rest of the dashboard.")} onRetry={glance.refetch} />
+          ) : null}
 
           <Card>
             <CardHeader

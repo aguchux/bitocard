@@ -592,3 +592,4 @@ export * from './udozo-reviews';
 export * from './udozo-scores';
 export * from './udozo-pos';
 export * from './promotions';
+export * from './glance';
