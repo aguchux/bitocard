@@ -1,19 +1,18 @@
-// "Check your email" is never a dead end: a mistyped address moves to the right one and the new code goes there.
-import { fireEvent, screen } from '@testing-library/react-native';
+// "Check your email" is never a dead end: Cancel signs out and goes back to sign in.
+import { fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { router } from 'expo-router';
 
 import Verify from '@/app/verify';
 
-import { answers, renderScreen } from './helpers';
+import { renderScreen } from './helpers';
 
-const mockRefresh = jest.fn(async () => undefined);
-jest.mock('@/lib/account', () => ({ useAccount: () => ({ customer: { id: 'c1', email: 'ada@exmaple.com', email_verified: false }, refresh: mockRefresh, signOut: jest.fn() }) }));
+const mockSignOut = jest.fn(async () => undefined);
+jest.mock('@/lib/account', () => ({ useAccount: () => ({ customer: { id: 'c1', email: 'ada@example.com', email_verified: false }, refresh: jest.fn(), signOut: mockSignOut }) }));
 
-test('moves the account to another address and says where the code went', async () => {
-  answers({ 'POST /v1/store/account/email': (body: unknown) => (expect(body).toEqual({ email: 'ada@example.com' }), { object: 'customer', email: 'ada@example.com', email_verified: false }) });
+test('Cancel signs out and returns to sign in; there is no change-email form', async () => {
   await renderScreen(<Verify />);
-  await fireEvent.press(screen.getByRole('button', { name: 'Wrong email, or no code?' }));
-  await fireEvent.changeText(await screen.findByLabelText('Your email'), ' ada@example.com ');
-  await fireEvent.press(screen.getByRole('button', { name: 'Use this email' }));
-  expect(await screen.findByText('We sent a new code to ada@example.com.')).toBeTruthy();
-  expect(mockRefresh).toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: 'Wrong email, or no code?' })).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(mockSignOut).toHaveBeenCalled());
+  expect(router.replace).toHaveBeenCalledWith('/welcome');
 });

@@ -12,6 +12,9 @@ vi.mock("next/headers", () => ({
       request.cookies.set(name, value);
       request.set.push({ name, value, options });
     },
+    delete: (name: string | { name: string }) => {
+      request.cookies.delete(typeof name === "string" ? name : name.name);
+    },
   }),
 }));
 
