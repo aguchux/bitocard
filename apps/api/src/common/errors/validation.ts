@@ -5,6 +5,8 @@ function firstProblem(errors: ValidationError[], parent = ''): { param: string; 
   const [error] = errors;
   const param = parent ? `${parent}.${error.property}` : error.property;
   if (error.children?.length) return firstProblem(error.children, param);
+  // A field the endpoint does not take: name it plainly, not class-validator's "property x should not exist".
+  if (error.constraints?.whitelistValidation) return { param, message: `${param} is not a field of this request. Check the field names in the API reference.` };
   const message = Object.values(error.constraints ?? {})[0] ?? 'Invalid value.';
   return { param, message };
 }

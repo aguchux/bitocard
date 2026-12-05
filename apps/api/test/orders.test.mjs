@@ -66,6 +66,11 @@ describe('sandbox orders', () => {
     const { browser } = await funded();
     const q = await quote(browser, { product_id: await amazon(), face_value: 1000, quantity: 2, customer_reference: 'cust-7' }, sandbox);
     const calls = reloadly.calls.length;
+    // The quote is sent as quote_id; customer_reference belongs on the quote. Anything else is named plainly.
+    const wrong = await browser.post('/v1/orders', { quote: q.id, customer_reference: 'cust-7' }, sandbox);
+    assert.equal(wrong.status, 400);
+    assert.equal(wrong.json.error.code, 'parameter_invalid');
+    assert.match(wrong.json.error.message, /is not a field of this request/);
     const created = await browser.post('/v1/orders', { quote_id: q.id }, sandbox);
     assert.equal(created.status, 201);
     const order = created.json;

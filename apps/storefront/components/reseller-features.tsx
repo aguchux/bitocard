@@ -152,9 +152,7 @@ const ApiArt = () => (
       {"{"}
       {"\n"}
       {"  "}
-      <span className="c-key">&quot;quote&quot;</span>: <span className="c-str">&quot;qt_8f2…&quot;</span>,{"\n"}
-      {"  "}
-      <span className="c-key">&quot;customer_reference&quot;</span>: <span className="c-str">&quot;cust_77&quot;</span>
+      <span className="c-key">&quot;quote_id&quot;</span>: <span className="c-str">&quot;6f1c2a9e-…&quot;</span>
       {"\n"}
       {"}"}
       {"\n\n"}
