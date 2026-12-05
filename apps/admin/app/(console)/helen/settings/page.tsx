@@ -32,7 +32,7 @@ export default function HelenSettingsPage() {
       {updateState.error ? <Notice tone="red">{errorMessage(updateState.error)}</Notice> : null}
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
-          <CardHeader title="Watch for suspicious accounts" description="Every hour, on the rules and her own reading. Accounts she finds are listed on Suspicious accounts; nothing is done to them until an admin acts." />
+          <CardHeader title="Watch for suspicious accounts" description="Every hour, on the rules and her own reading. Accounts she finds she blocks at once and emails; admins review them on Suspicious accounts and unblock each one or mark it for deletion." />
           {!data ? (
             <Skeleton className="m-5 h-40" />
           ) : (
@@ -40,16 +40,16 @@ export default function HelenSettingsPage() {
               <li className="flex items-center justify-between gap-4 py-3">
                 <div>
                   <p className="font-medium text-ink">Watch</p>
-                  <p className="text-xs text-muted">Off: nothing new is found; the list stays.</p>
+                  <p className="text-xs text-muted">Off: nothing new is found or blocked; accounts already blocked stay for review.</p>
                 </div>
                 <Toggle label="Helen's watch" checked={data.watch_enabled} disabled={!operations} onChange={value => void update({ watch_enabled: value })} />
               </li>
               <li className="flex items-center justify-between gap-4 py-3">
                 <div>
-                  <p className="font-medium text-ink">Rules’ score to list an account</p>
+                  <p className="font-medium text-ink">Rules’ score to block an account</p>
                   <p className="text-xs text-muted">The points of its signals (a number topped up by 3+ accounts is 3, an irregular name 2…).</p>
                 </div>
-                <Select aria-label="Rules’ score to list an account" className="w-24" value={data.min_score} disabled={!operations} onChange={event => void update({ min_score: Number(event.target.value) })}>
+                <Select aria-label="Rules’ score to block an account" className="w-24" value={data.min_score} disabled={!operations} onChange={event => void update({ min_score: Number(event.target.value) })}>
                   {[...new Set([...ruleScores, data.min_score])].sort((a, b) => a - b).map(value => (
                     <option key={value} value={value}>
                       {value}
@@ -66,10 +66,10 @@ export default function HelenSettingsPage() {
               </li>
               <li className="flex items-center justify-between gap-4 py-3">
                 <div>
-                  <p className="font-medium text-ink">Helen’s score to list an account</p>
-                  <p className="text-xs text-muted">Listed when she scores it this or more, whatever the rules say.</p>
+                  <p className="font-medium text-ink">Helen’s score to block an account</p>
+                  <p className="text-xs text-muted">Blocked when she scores it this or more, whatever the rules say.</p>
                 </div>
-                <Select aria-label="Helen’s score to list an account" className="w-24" value={data.ai_min_score} disabled={!operations} onChange={event => void update({ ai_min_score: Number(event.target.value) })}>
+                <Select aria-label="Helen’s score to block an account" className="w-24" value={data.ai_min_score} disabled={!operations} onChange={event => void update({ ai_min_score: Number(event.target.value) })}>
                   {[...new Set([...aiScores, data.ai_min_score])].sort((a, b) => a - b).map(value => (
                     <option key={value} value={value}>
                       {value}

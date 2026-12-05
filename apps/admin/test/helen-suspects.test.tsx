@@ -1,5 +1,5 @@
 // Helen > Suspicious accounts and Helen > Settings: each account with the rules' signals and Helen's own reading;
-// operations suspend, block, delete in 24 hours, dismiss or undo (support only reads); her watch's settings.
+// Helen blocks them herself and operations unblock each one or mark it for deletion (support only reads); her watch's settings.
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { AdminGate, AdminProviders } from "@bitocard/admin-ui/shell";
@@ -59,9 +59,10 @@ beforeEach(() => {
     if (url.pathname.startsWith("/v1/admin/helen")) calls.push({ method: input.method, path: url.pathname + url.search, body });
     if (url.pathname === "/v1/admin/helen/suspects") {
       const status = url.searchParams.get("status") ?? "open";
-      return ok({ object: "list", counts: { watching: 4, open: 1, dismissed: 0, actioned: 0 }, data: status === "open" ? [suspect("open")] : [] });
+      return ok({ object: "list", counts: { watching: 4, open: 1, dismissed: 0, actioned: 0 }, data: status === "open" ? [suspect("open", "blocked")] : [] });
     }
-    if (url.pathname === "/v1/admin/helen/suspects/s1/action") return ok(suspect("actioned", "blocked"));
+    if (url.pathname === "/v1/admin/helen/suspects/s1/delete") return ok(suspect("actioned", "deletion"));
+    if (url.pathname === "/v1/admin/helen/suspects/s1/unblock") return ok(suspect("dismissed"));
     if (url.pathname === "/v1/admin/helen/watch/settings") {
       if (input.method === "PUT") watch = { ...watch, ...(body as object) };
       return ok(watch);
@@ -84,7 +85,7 @@ const show = (page: React.ReactNode) =>
   );
 
 describe("Helen > Suspicious accounts", () => {
-  test("shows Helen's reading and the signals, and blocks with a reason", slow, async () => {
+  test("shows the accounts Helen blocked with her reading; operations mark one for deletion or unblock it", slow, async () => {
     show(<SuspectsPage />);
     expect(await screen.findByText("Qwerty Xxxx")).toBeTruthy();
     expect(screen.getByText("Helen 91/100 · Likely fraud")).toBeTruthy();
@@ -93,18 +94,28 @@ describe("Helen > Suspicious accounts", () => {
     expect(screen.getByRole("link", { name: "Open account" }).getAttribute("href")).toBe("/storefront/customers/c1");
     expect(screen.getByRole("link", { name: "Ask Helen about this" }).getAttribute("href")).toContain("/helen?ask=");
 
-    fireEvent.click(screen.getByRole("button", { name: "Block" }));
-    const dialog = await screen.findByRole("dialog");
-    fireEvent.change(within(dialog).getByRole("textbox"), { target: { value: "Farming spins with many accounts" } });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Block" }));
-    await waitFor(() => expect(calls.find(call => call.method === "POST")).toEqual({ method: "POST", path: "/v1/admin/helen/suspects/s1/action", body: { action: "block", reason: "Farming spins with many accounts" } }));
+    expect(screen.getByText("Blocked by Helen")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Mark for deletion" }));
+    let dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByRole("textbox"), { target: { value: "Confirmed farming with many accounts" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Mark for deletion" }));
+    await waitFor(() => expect(calls.find(call => call.method === "POST")).toEqual({ method: "POST", path: "/v1/admin/helen/suspects/s1/delete", body: { reason: "Confirmed farming with many accounts" } }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    fireEvent.click(screen.getByRole("button", { name: "Unblock" }));
+    dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByRole("textbox"), { target: { value: "A family phone, checked" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Unblock" }));
+    await waitFor(() => expect(calls.filter(call => call.method === "POST").at(-1)).toEqual({ method: "POST", path: "/v1/admin/helen/suspects/s1/unblock", body: { reason: "A family phone, checked" } }));
   });
 
   test("support reads without acting", slow, async () => {
     roles = ["support"];
     show(<SuspectsPage />);
     await screen.findByText("Qwerty Xxxx");
-    expect(screen.queryByRole("button", { name: "Block" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Unblock" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Mark for deletion" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Run the watch now" })).toBeNull();
   });
 });
@@ -116,7 +127,7 @@ describe("Helen > Settings", () => {
     expect(await screen.findByText("anthropic:claude-sonnet-5-5")).toBeTruthy();
     fireEvent.click(toggle);
     await waitFor(() => expect(calls.find(call => call.method === "PUT")?.body).toEqual({ ai_review: false }));
-    fireEvent.change(screen.getByRole("combobox", { name: "Helen’s score to list an account" }), { target: { value: "80" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Helen’s score to block an account" }), { target: { value: "80" } });
     await waitFor(() => expect(calls.filter(call => call.method === "PUT").at(-1)?.body).toEqual({ ai_min_score: 80 }));
   });
 });

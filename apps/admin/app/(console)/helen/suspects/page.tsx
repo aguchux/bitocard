@@ -1,51 +1,29 @@
 "use client";
 
 import { useState } from "react";
-import { Ban, Clock, Play, ShieldOff, Sparkles, Trash2, Undo2, UserX } from "lucide-react";
+import { Clock, LockOpen, Play, Sparkles, Trash2, UserX } from "lucide-react";
 import { ActionDialog, Badge, Button, Card, errorMessage, FilterSelect, formatRelative, Notice, PageHeader, Skeleton, Tabs, type Tone } from "@bitocard/admin-ui";
 import { AdminShell, AppLink, can, useAdmin } from "@bitocard/admin-ui/shell";
 import {
   type HelenSuspect,
-  type HelenSuspectAction,
   type HelenSuspectStatus,
-  useActOnSuspectMutation,
-  useDismissSuspectMutation,
   useHelenSuspectsQuery,
-  useRestoreSuspectMutation,
+  useMarkSuspectForDeletionMutation,
   useRunHelenWatchMutation,
+  useUnblockSuspectMutation,
 } from "@bitocard/api-client/admin";
 
 const verdictTone: Record<string, Tone> = { fraud: "red", suspicious: "amber", watch: "blue", clear: "green" };
 const verdictLabel: Record<string, string> = { fraud: "Likely fraud", suspicious: "Suspicious", watch: "Keep an eye on", clear: "Looks genuine" };
-const actionLabel: Record<string, string> = { suspended: "Suspended", blocked: "Blocked", deletion: "Deleting" };
-
-const actions: Record<HelenSuspectAction, { label: string; title: (name: string) => string; description: string; tone: "primary" | "danger" }> = {
-  suspend: {
-    label: "Suspend",
-    title: name => `Suspend ${name}?`,
-    description: "They are signed out and cannot sign in, buy or sell until you undo it. They are emailed that the account is suspended (never why).",
-    tone: "primary",
-  },
-  block: {
-    label: "Block",
-    title: name => `Block ${name}?`,
-    description: "Suspended, and their email address can never sign up or sign in again, nor their mobile numbers be topped up. They are emailed that the account is blocked.",
-    tone: "danger",
-  },
-  delete: {
-    label: "Delete in 24 hours",
-    title: name => `Delete ${name} in 24 hours?`,
-    description: "Blocked now, and deleted in 24 hours: personal details removed, orders and the ledger kept. It waits while money or open orders remain. They are emailed with the time. You can undo it until then.",
-    tone: "danger",
-  },
-};
+const actionLabel: Record<string, string> = { blocked: "Blocked by Helen", deletion: "Deleting" };
+type Decision = "unblock" | "delete";
 
 function scoreTone(score: number | null | undefined): Tone {
   if (score === null || score === undefined) return "grey";
   return score >= 80 ? "red" : score >= 60 ? "amber" : score >= 30 ? "blue" : "green";
 }
 
-function SuspectCard({ suspect, editable, onAct }: { suspect: HelenSuspect; editable: boolean; onAct: (action: HelenSuspectAction | "dismiss" | "restore") => void }) {
+function SuspectCard({ suspect, editable, onAct }: { suspect: HelenSuspect; editable: boolean; onAct: (decision: Decision) => void }) {
   const account = suspect.account;
   const name = account?.name ?? "Account";
   const ask = `Why does ${suspect.kind === "customer" ? "customer" : "reseller"} ${account?.email ?? suspect.subject_id} look suspicious? Look up the account and tell me what you find.`;
@@ -59,7 +37,7 @@ function SuspectCard({ suspect, editable, onAct }: { suspect: HelenSuspect; edit
               <Badge tone="grey" dot={false}>
                 {suspect.kind === "customer" ? "Customer" : "Reseller"}
               </Badge>
-              {suspect.action ? <Badge tone={suspect.action === "suspended" ? "amber" : "red"}>{actionLabel[suspect.action]}</Badge> : null}
+              {suspect.action ? <Badge tone="red">{actionLabel[suspect.action]}</Badge> : null}
             </div>
             <p className="truncate text-sm text-muted">
               {account?.email ?? "No email"}
@@ -111,44 +89,16 @@ function SuspectCard({ suspect, editable, onAct }: { suspect: HelenSuspect; edit
           <AppLink href={`/helen?ask=${encodeURIComponent(ask)}`} className="text-sm font-semibold text-violet-700 hover:underline">
             Ask Helen about this
           </AppLink>
-          {editable ? (
+          {editable && suspect.action && account?.status !== "deleted" ? (
             <div className="ml-auto flex flex-wrap gap-2">
-              {suspect.status === "actioned" ? (
-                <>
-                  {suspect.action === "suspended" ? (
-                    <Button size="sm" variant="secondary" icon={<Ban className="size-4" aria-hidden />} onClick={() => onAct("block")}>
-                      Block
-                    </Button>
-                  ) : null}
-                  {suspect.action !== "deletion" ? (
-                    <Button size="sm" variant="danger" icon={<Trash2 className="size-4" aria-hidden />} onClick={() => onAct("delete")}>
-                      Delete in 24 hours
-                    </Button>
-                  ) : null}
-                  {account?.status !== "deleted" ? (
-                    <Button size="sm" variant="ghost" icon={<Undo2 className="size-4" aria-hidden />} onClick={() => onAct("restore")}>
-                      Undo
-                    </Button>
-                  ) : null}
-                </>
-              ) : (
-                <>
-                  {suspect.status !== "dismissed" ? (
-                    <Button size="sm" variant="ghost" onClick={() => onAct("dismiss")}>
-                      Dismiss
-                    </Button>
-                  ) : null}
-                  <Button size="sm" variant="secondary" icon={<ShieldOff className="size-4" aria-hidden />} onClick={() => onAct("suspend")}>
-                    Suspend
-                  </Button>
-                  <Button size="sm" variant="secondary" icon={<Ban className="size-4" aria-hidden />} onClick={() => onAct("block")}>
-                    Block
-                  </Button>
-                  <Button size="sm" variant="danger" icon={<Trash2 className="size-4" aria-hidden />} onClick={() => onAct("delete")}>
-                    Delete in 24 hours
-                  </Button>
-                </>
-              )}
+              <Button size="sm" variant="secondary" icon={<LockOpen className="size-4" aria-hidden />} onClick={() => onAct("unblock")}>
+                {suspect.action === "deletion" ? "Unblock and keep" : "Unblock"}
+              </Button>
+              {suspect.action === "blocked" ? (
+                <Button size="sm" variant="danger" icon={<Trash2 className="size-4" aria-hidden />} onClick={() => onAct("delete")}>
+                  Mark for deletion
+                </Button>
+              ) : null}
             </div>
           ) : null}
         </div>
@@ -158,8 +108,8 @@ function SuspectCard({ suspect, editable, onAct }: { suspect: HelenSuspect; edit
 }
 
 /**
- * Helen > Suspicious accounts: what Helen's watch found, each account with the rules' signals and her own reading
- * (score, verdict, reasons). Operations suspend, block or delete in 24 hours (the person emailed), dismiss, or undo.
+ * Helen > Suspicious accounts: the accounts Helen blocked, each with the rules' signals and her own reading (score,
+ * verdict, reasons). Operations review them and unblock each one or mark it for deletion in 24 hours (the person emailed).
  */
 export default function SuspectsPage() {
   const admin = useAdmin();
@@ -167,11 +117,10 @@ export default function SuspectsPage() {
   const [status, setStatus] = useState<HelenSuspectStatus>("open");
   const [kind, setKind] = useState<"all" | "customer" | "reseller">("all");
   const list = useHelenSuspectsQuery({ status, ...(kind === "all" ? {} : { kind }) });
-  const [act] = useActOnSuspectMutation();
-  const [dismiss] = useDismissSuspectMutation();
-  const [restore] = useRestoreSuspectMutation();
+  const [markForDeletion] = useMarkSuspectForDeletionMutation();
+  const [unblock] = useUnblockSuspectMutation();
   const [run, runState] = useRunHelenWatchMutation();
-  const [pending, setPending] = useState<{ suspect: HelenSuspect; action: HelenSuspectAction | "dismiss" | "restore" } | null>(null);
+  const [pending, setPending] = useState<{ suspect: HelenSuspect; decision: Decision } | null>(null);
   const counts = list.data?.counts;
   const name = pending?.suspect.account?.name ?? "this account";
 
@@ -179,7 +128,7 @@ export default function SuspectsPage() {
     <AdminShell section="helen" current="/helen/suspects" crumbs={[{ label: "Helen", href: "/helen" }, { label: "Suspicious accounts" }]}>
       <PageHeader
         title="Suspicious accounts"
-        description="Every hour Helen scores customers and resellers on what BitoCard records (numbers topped up by many accounts, irregular names, generated addresses, failed human checks, chargebacks and more), then reads the riskiest herself. Nothing happens to an account until you act."
+        description="Every hour Helen scores customers and resellers on what BitoCard records (numbers topped up by many accounts, irregular names, generated addresses, failed human checks, chargebacks and more), reads the riskiest herself, and blocks those she finds at once, telling them. Review her reasons, then unblock each one or mark it for deletion."
         actions={
           editable ? (
             <Button variant="secondary" icon={<Play className="size-4" aria-hidden />} loading={runState.isLoading} onClick={() => void run()}>
@@ -195,10 +144,10 @@ export default function SuspectsPage() {
           value={status}
           onChange={setStatus}
           items={[
-            { value: "open", label: "To act on", count: counts?.open },
+            { value: "open", label: "Blocked, to review", count: counts?.open },
             { value: "watching", label: "Watching", count: counts?.watching },
-            { value: "actioned", label: "Acted on", count: counts?.actioned },
-            { value: "dismissed", label: "Dismissed", count: counts?.dismissed },
+            { value: "actioned", label: "Deleting", count: counts?.actioned },
+            { value: "dismissed", label: "Unblocked", count: counts?.dismissed },
           ]}
         />
         <FilterSelect
@@ -218,34 +167,30 @@ export default function SuspectsPage() {
       {list.data && !list.data.data.length ? (
         <Card className="grid place-items-center gap-2 p-10 text-center">
           <UserX className="size-8 text-muted" aria-hidden />
-          <p className="text-sm text-muted">{status === "open" ? "Nothing to act on. Helen will list accounts here when she finds them." : "None."}</p>
+          <p className="text-sm text-muted">{status === "open" ? "Nothing to review. Accounts Helen blocks appear here." : "None."}</p>
         </Card>
       ) : null}
       <ul className="space-y-3">
         {list.data?.data.map(suspect => (
-          <SuspectCard key={suspect.id} suspect={suspect} editable={editable} onAct={action => setPending({ suspect, action })} />
+          <SuspectCard key={suspect.id} suspect={suspect} editable={editable} onAct={decision => setPending({ suspect, decision })} />
         ))}
       </ul>
       {pending ? (
         <ActionDialog
           open
           onClose={() => setPending(null)}
-          title={pending.action === "dismiss" ? `Dismiss ${name}?` : pending.action === "restore" ? `Undo what was done to ${name}?` : actions[pending.action].title(name)}
+          title={pending.decision === "unblock" ? `Unblock ${name}?` : `Delete ${name} in 24 hours?`}
           description={
-            pending.action === "dismiss"
-              ? "It leaves the list, and comes back only if Helen or the rules score it higher than now."
-              : pending.action === "restore"
-                ? "The account opens again, its address and numbers are freed and any deletion is cancelled. They are emailed that it is open again."
-                : actions[pending.action].description
+            pending.decision === "unblock"
+              ? "The account opens again, its address and numbers are freed and any deletion is cancelled. They are emailed that it is unblocked. Helen blocks it again only if it looks worse than now."
+              : "It stays blocked and is deleted in 24 hours: personal details removed, orders and the ledger kept. It waits while money or open orders remain. They are emailed with the time. You can still unblock it until then."
           }
-          confirmLabel={pending.action === "dismiss" ? "Dismiss" : pending.action === "restore" ? "Undo" : actions[pending.action].label}
-          tone={pending.action === "dismiss" || pending.action === "restore" ? "primary" : actions[pending.action].tone}
-          requireReason={pending.action !== "dismiss"}
+          confirmLabel={pending.decision === "unblock" ? "Unblock" : "Mark for deletion"}
+          tone={pending.decision === "unblock" ? "primary" : "danger"}
           onConfirm={async reason => {
             const id = pending.suspect.id;
-            if (pending.action === "dismiss") await dismiss({ id, ...(reason ? { note: reason } : {}) }).unwrap();
-            else if (pending.action === "restore") await restore({ id, reason }).unwrap();
-            else await act({ id, action: pending.action, reason }).unwrap();
+            if (pending.decision === "unblock") await unblock({ id, reason }).unwrap();
+            else await markForDeletion({ id, reason }).unwrap();
           }}
         />
       ) : null}

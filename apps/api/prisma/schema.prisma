@@ -5660,7 +5660,7 @@ model HelenSuspect {
   score          Int
   /// [{ code, label, count, points }]
   signals        Json
-  /// `watching` (a candidate below both scores, not listed), `open` (to act on), `dismissed` (an admin saw nothing wrong; listed again only when a score rises) or `actioned`.
+  /// `watching` (a candidate below both scores), `open` (blocked by Helen, for an admin to review), `dismissed` (an admin unblocked it; blocked again only when a score rises) or `actioned` (marked for deletion).
   status         String    @default("open")
   /// Helen's own score (0 to 100), verdict (`clear`, `watch`, `suspicious`, `fraud`) and reasons, from reading the account.
   aiScore        Int?      @map("ai_score")
@@ -5670,7 +5670,7 @@ model HelenSuspect {
   /// The signals she read, so she reads it again only when they change (or after a week).
   aiSignalsHash  String?   @map("ai_signals_hash")
   dismissedAiScore Int?    @map("dismissed_ai_score")
-  /// `suspended`, `blocked` or `deletion` (closing in 24 hours), once actioned.
+  /// `blocked` (by Helen) or `deletion` (an admin marked it; deleted 24 hours later).
   action         String?
   /// What the action blocked, so it can be undone: { emails: [hash], phones: [E.164], closure_id }.
   actionDetail   Json?     @map("action_detail")

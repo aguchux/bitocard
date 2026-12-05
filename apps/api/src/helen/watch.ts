@@ -21,7 +21,7 @@ import { createHash } from 'node:crypto';
 
 export type SuspectKind = 'customer' | 'reseller';
 export type SuspectStatus = 'watching' | 'open' | 'dismissed' | 'actioned';
-export type SuspectAction = 'suspend' | 'block' | 'delete';
+export type SuspectAction = 'block' | 'delete';
 export type Signal = { code: string; label: string; count: number; points: number };
 
 const day = 24 * 60 * 60 * 1000;
@@ -139,24 +139,19 @@ function message(to: string, subject: string, paragraphs: string[]): EmailMessag
 export function actionEmail(to: string, input: { action: SuspectAction | 'restored'; account: string; support: string; closeAt?: Date }) {
   const { account, support } = input;
   switch (input.action) {
-    case 'suspend':
-      return message(to, `Your ${account} account is suspended`, [
-        `We found activity on your ${account} account (${to}) that goes against our terms, so it is suspended: you cannot sign in, buy or sell with it for now.`,
-        `If you think this is a mistake, contact ${support}.`,
-      ]);
     case 'block':
       return message(to, `Your ${account} account is blocked`, [
-        `We found activity on your ${account} account (${to}) that goes against our terms, so it is blocked: you cannot sign in, this address cannot be used to sign up again, and the account's mobile numbers cannot be topped up.`,
-        `If you think this is a mistake, contact ${support}.`,
+        `We found activity on your ${account} account (${to}) that may go against our terms, so it is blocked while our team reviews it: you cannot sign in, buy or sell, this address cannot be used to sign up again, and the account's mobile numbers cannot be topped up.`,
+        `If our review finds it was a mistake, we will unblock it and tell you. If you think it is a mistake, contact ${support}.`,
       ]);
     case 'delete':
       return message(to, `Your ${account} account will be deleted in 24 hours`, [
-        `We found activity on your ${account} account (${to}) that goes against our terms. It is suspended now and will be deleted on ${when(input.closeAt!)}, with its personal details removed. Orders already made stay on record.`,
+        `We reviewed your ${account} account (${to}) and found activity that goes against our terms. It stays blocked and will be deleted on ${when(input.closeAt!)}, with its personal details removed. Orders already made stay on record.`,
         'If your wallet still holds money, or an order, trade or payout is still open, the account is not deleted until that is settled.',
         `If you think this is a mistake, contact ${support} before then.`,
       ]);
     default:
-      return message(to, `Your ${account} account is open again`, [`We have looked again at your ${account} account (${to}) and it is open again. You can sign in as before.`]);
+      return message(to, `Your ${account} account is unblocked`, [`We have reviewed your ${account} account (${to}) and it is unblocked. You can sign in and use it as before.`]);
   }
 }
 
@@ -165,9 +160,9 @@ export function actionEmail(to: string, input: { action: SuspectAction | 'restor
  * for shared numbers, numbers many accounts top up, blocked numbers, human check failures, airtime strikes, rejected
  * deposits and gift cards, chargebacks, shared BVNs, referral bursts; for resellers their own chargebacks, disputes
  * lost, shared sign-up numbers and their customers' flags), and lists those at or above the minimum score on Helen >
- * Suspicious accounts. Admins (operations) suspend, block (suspended, and the address and numbers barred for good) or
- * delete in 24 hours, each emailed to the person; dismiss one (listed again only if its score rises); or undo it.
- * Nothing is done to an account without an admin.
+ * Suspicious accounts, and Helen blocks each one at once: the account shut out (a customer disabled and signed out, a
+ * reseller suspended), its address barred from signing up or in again and its numbers from top-ups, the person emailed.
+ * Admins (operations) review her reasons and unblock it, or mark it for deletion in 24 hours (the person emailed again).
  */
 @Injectable()
 export class HelenWatchService {
@@ -240,34 +235,33 @@ export class HelenWatchService {
         });
       }
     }
-    // Candidates no longer found leave; dismissed and actioned ones are kept as a record.
-    const dropped = await this.prisma.helenSuspect.deleteMany({ where: { status: { in: ['watching', 'open'] }, lastSeenAt: { lt: now } } });
+    // Candidates no longer found leave; blocked, unblocked and deleting ones are kept as a record.
+    const dropped = await this.prisma.helenSuspect.deleteMany({ where: { status: 'watching', lastSeenAt: { lt: now } } });
     const reviewed = settings.aiReview ? await this.review(now) : 0;
-    // Who is listed now: open when either score reaches its minimum (a dismissed one only when a score rose).
-    let fresh = 0;
-    const rows = await this.prisma.helenSuspect.findMany({ where: { status: { in: ['watching', 'open', 'dismissed'] } } });
+    // Helen blocks at once every account either score lists (one an admin unblocked only when a score rose since),
+    // and the person is emailed; admins then review her reasons and unblock it or mark it for deletion.
+    let blocked = 0;
+    const rows = await this.prisma.helenSuspect.findMany({ where: { status: { in: ['watching', 'dismissed'] } } });
     for (const row of rows) {
       const listed = row.score >= settings.minScore || (row.aiScore ?? 0) >= settings.aiMinScore;
-      if (row.status === 'watching' && listed) {
-        await this.prisma.helenSuspect.updateMany({ where: { id: row.id, status: 'watching' }, data: { status: 'open' } });
-        fresh += 1;
-      } else if (row.status === 'open' && !listed) {
-        await this.prisma.helenSuspect.updateMany({ where: { id: row.id, status: 'open' }, data: { status: 'watching' } });
-      } else if (row.status === 'dismissed' && listed && (row.score > (row.dismissedScore ?? 0) || (row.aiScore ?? 0) > (row.dismissedAiScore ?? 100))) {
-        await this.prisma.helenSuspect.updateMany({ where: { id: row.id, status: 'dismissed' }, data: { status: 'open', dismissedScore: null, dismissedAiScore: null } });
-        fresh += 1;
+      if (!listed) continue;
+      if (row.status === 'dismissed' && !(row.score > (row.dismissedScore ?? 0) || (row.aiScore ?? 0) > (row.dismissedAiScore ?? 100))) continue;
+      try {
+        if (await this.block(row, now)) blocked += 1;
+      } catch (error) {
+        this.logger.warn({ err: error, suspectId: row.id }, 'Helen could not block an account');
       }
     }
-    if (fresh) {
+    if (blocked) {
       await this.inbox.admins('admin.helen.suspects', {
-        subject: `helen-suspects:${now.toISOString().slice(0, 13)}`,
-        title: 'Helen found suspicious accounts',
-        body: `${fresh} account${fresh === 1 ? '' : 's'} to look at: suspend, block, delete or dismiss each one.`,
+        subject: `helen-blocked:${now.toISOString().slice(0, 13)}`,
+        title: `Helen blocked ${blocked} account${blocked === 1 ? '' : 's'}`,
+        body: 'Review her reasons, then unblock each one or mark it for deletion.',
         link: '/helen/suspects',
       });
     }
     const open = await this.prisma.helenSuspect.count({ where: { status: 'open' } });
-    return { candidates, reviewed, fresh, open, dropped: dropped.count };
+    return { candidates, reviewed, blocked, open, dropped: dropped.count };
   }
 
   /**
@@ -521,7 +515,7 @@ export class HelenWatchService {
       map.set(`customer:${customer.id}`, {
         name: customer.name,
         email: customer.email,
-        status: customer.deletedAt ? 'deleted' : customer.status === 'active' ? 'active' : 'suspended',
+        status: customer.deletedAt ? 'deleted' : customer.status === 'active' ? 'active' : 'blocked',
         country: customer.country,
         joined_at: customer.createdAt.toISOString(),
         store: { name: customer.store.name, house: Boolean(customer.store.reseller?.house) },
@@ -576,99 +570,106 @@ export class HelenWatchService {
     return row;
   }
 
-  async dismiss(actorId: string | null, id: string, input: { note?: string }) {
-    const row = await this.row(id);
-    if (row.status === 'actioned') throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'suspect_actioned', 'Something was already done to this account: undo it instead.');
-    await this.prisma.helenSuspect.update({ where: { id }, data: { status: 'dismissed', dismissedScore: row.score, dismissedAiScore: row.aiScore, note: input.note?.trim() || null, decidedAt: new Date(), decidedById: actorId } });
-    await this.audit.record({ actorId, action: 'helen.suspect_dismissed', targetType: row.kind, targetId: row.subjectId, after: { score: row.score, note: input.note?.trim() || null } });
-    return this.get(id);
+  /** Why Helen blocked it, in a line for the record and the bar lists (never sent to the person). */
+  private reasonOf(row: HelenSuspect) {
+    const signals = (row.signals as unknown as Signal[]).map(item => item.label).join('; ');
+    return (row.aiReason ? `Helen: ${row.aiReason}` : `Helen's watch: ${signals}`).slice(0, 500);
   }
 
   /**
-   * Suspend, block or delete in 24 hours, on an open or dismissed account (or a stronger action on one already
-   * suspended or blocked). Claimed on the row's status and action, so two admins act once. The person is emailed.
+   * Helen blocks an account the watch lists: claimed on the row (so a run twice blocks once), then the customer
+   * disabled and signed out or the reseller suspended (its team shut out of Seller HQ), its email address barred from
+   * signing up or in again and its confirmed numbers from being topped up, and the person emailed. Admins review it.
    */
-  async act(actorId: string | null, id: string, input: { action: SuspectAction; reason: string }) {
-    const row = await this.row(id);
-    const order: Record<string, number> = { suspended: 1, blocked: 2, deletion: 3 };
-    const target = input.action === 'suspend' ? 'suspended' : input.action === 'block' ? 'blocked' : 'deletion';
-    if (row.status === 'actioned' && (order[row.action ?? ''] ?? 0) >= order[target]) {
-      throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'suspect_actioned', 'This account already had that done (or more): undo it first to change it.');
-    }
-    const claimed = await this.prisma.helenSuspect.updateMany({ where: { id, status: row.status, action: row.action }, data: { status: 'actioned', action: target, note: input.reason.trim(), decidedAt: new Date(), decidedById: actorId } });
-    if (!claimed.count) throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'suspect_changed', 'Another admin has just changed this account. Reload and try again.');
-    const now = new Date();
-    const detail = (row.actionDetail ?? {}) as ActionDetail;
+  private async block(row: HelenSuspect, now: Date) {
     const people = row.kind === 'customer' ? await this.customerPeople(row.subjectId) : await this.resellerPeople(row.subjectId);
-    if (!people) {
-      await this.prisma.helenSuspect.update({ where: { id }, data: { status: row.status, action: row.action, note: row.note } });
-      throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'account_gone', 'This account no longer exists.');
-    }
-    // Every action suspends: the customer disabled and signed out, the reseller suspended (its team shut out of Seller HQ).
+    if (!people) return false;
+    const reason = this.reasonOf(row);
+    const claimed = await this.prisma.helenSuspect.updateMany({
+      where: { id: row.id, status: row.status },
+      data: { status: 'open', action: 'blocked', note: reason, decidedAt: now, decidedById: null, dismissedScore: null, dismissedAiScore: null },
+    });
+    if (!claimed.count) return false;
+    const detail: ActionDetail = {};
     if (row.kind === 'customer') {
       await this.prisma.customer.updateMany({ where: { id: row.subjectId, deletedAt: null }, data: { status: 'disabled' } });
       await this.prisma.customerSession.updateMany({ where: { customerId: row.subjectId, revokedAt: null }, data: { revokedAt: now } });
     } else {
       const before = await this.prisma.reseller.findUnique({ where: { id: row.subjectId }, select: { status: true } });
-      detail.reseller_status = detail.reseller_status ?? before?.status ?? 'pending';
+      detail.reseller_status = before?.status ?? 'pending';
       if (before && before.status !== 'suspended') {
         await this.prisma.reseller.update({ where: { id: row.subjectId }, data: { status: 'suspended' } });
         await this.inbox.reseller(row.subjectId, 'account.suspended', {
           subject: `suspended:${now.toISOString()}`,
-          title: 'Your account is suspended',
-          body: 'Live orders and your store are paused, and your API keys stop working. Contact support to find out why and what to do next.',
+          title: 'Your account is blocked',
+          body: 'Live orders and your store are paused, and your API keys stop working, while BitoCard reviews the account. Contact support if you think this is a mistake.',
           link: '/settings/business',
         });
       }
     }
-    if (target === 'blocked' || target === 'deletion') {
-      const emails = new Set(detail.emails ?? []);
-      for (const address of people.emails) {
-        const hash = blockedEmailHash(this.config, address);
-        const exists = await this.prisma.blockedEmail.findUnique({ where: { emailHash: hash } });
-        if (!exists) {
-          await this.prisma.blockedEmail.create({ data: { emailHash: hash, reason: input.reason.trim(), blockedById: actorId } });
-          emails.add(hash);
-        }
-      }
-      const phones = new Set(detail.phones ?? []);
-      for (const phone of people.phones) {
-        const exists = await this.prisma.blockedRecipient.findUnique({ where: { phone } });
-        if (!exists) {
-          await this.prisma.blockedRecipient.create({ data: { phone, reason: input.reason.trim(), blockedById: actorId } });
-          phones.add(phone);
-        }
-      }
-      detail.emails = [...emails];
-      detail.phones = [...phones];
+    detail.emails = [];
+    for (const address of people.emails) {
+      const hash = blockedEmailHash(this.config, address);
+      if (await this.prisma.blockedEmail.findUnique({ where: { emailHash: hash } })) continue;
+      await this.prisma.blockedEmail.create({ data: { emailHash: hash, reason, blockedById: null } });
+      detail.emails.push(hash);
     }
-    let closeAt: Date | undefined;
-    if (target === 'deletion') {
-      closeAt = new Date(now.getTime() + closeAfterMs);
-      const kind = row.kind === 'customer' ? 'customer' : 'user';
-      const subjectId = row.kind === 'customer' ? row.subjectId : people.ownerId;
-      if (!subjectId) throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'account_gone', 'This reseller has no owner to delete.');
-      const fields = { source: 'admin', reason: input.reason.trim(), requestedById: actorId, domain: '', foundAt: now, closeAfter: closeAt, warnedAt: now, closedAt: null, clearedAt: null, clearedReason: null, keptReason: null, sparedAt: null, sparedById: null };
-      const closure = await this.prisma.emailDomainClosure.upsert({ where: { kind_subjectId: { kind, subjectId } }, create: { kind, subjectId, ...fields }, update: fields });
-      detail.closure_id = closure.id;
+    detail.phones = [];
+    for (const phone of people.phones) {
+      if (await this.prisma.blockedRecipient.findUnique({ where: { phone } })) continue;
+      await this.prisma.blockedRecipient.create({ data: { phone, reason, blockedById: null } });
+      detail.phones.push(phone);
     }
+    await this.prisma.helenSuspect.update({ where: { id: row.id }, data: { actionDetail: detail as Prisma.InputJsonValue } });
+    await this.audit.record({ actorId: null, action: 'helen.account_blocked', targetType: row.kind, targetId: row.subjectId, after: { reason, score: row.score, ai_score: row.aiScore } });
+    await this.tell(people, 'block');
+    return true;
+  }
+
+  /**
+   * An admin, having reviewed Helen's reasons, marks a blocked account for deletion: it stays blocked and is deleted
+   * 24 hours later by the closures job (kept while money or open orders remain). The person is emailed with the time.
+   */
+  async markForDeletion(actorId: string | null, id: string, input: { reason: string }) {
+    const row = await this.row(id);
+    if (row.status !== 'open' || row.action !== 'blocked') {
+      throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', row.action === 'deletion' ? 'suspect_deleting' : 'suspect_not_blocked', row.action === 'deletion' ? 'This account is already being deleted.' : 'Only an account Helen blocked can be marked for deletion.');
+    }
+    const people = row.kind === 'customer' ? await this.customerPeople(row.subjectId) : await this.resellerPeople(row.subjectId);
+    const subjectId = row.kind === 'customer' ? row.subjectId : people?.ownerId;
+    if (!people || !subjectId) throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'account_gone', 'This account no longer exists.');
+    const now = new Date();
+    const claimed = await this.prisma.helenSuspect.updateMany({ where: { id, status: 'open', action: 'blocked' }, data: { status: 'actioned', action: 'deletion', decidedAt: now, decidedById: actorId } });
+    if (!claimed.count) throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'suspect_changed', 'Another admin has just changed this account. Reload and try again.');
+    const closeAt = new Date(now.getTime() + closeAfterMs);
+    const kind = row.kind === 'customer' ? 'customer' : 'user';
+    const fields = { source: 'admin', reason: input.reason.trim(), requestedById: actorId, domain: '', foundAt: now, closeAfter: closeAt, warnedAt: now, closedAt: null, clearedAt: null, clearedReason: null, keptReason: null, sparedAt: null, sparedById: null };
+    const closure = await this.prisma.emailDomainClosure.upsert({ where: { kind_subjectId: { kind, subjectId } }, create: { kind, subjectId, ...fields }, update: fields });
+    const detail = { ...((row.actionDetail ?? {}) as ActionDetail), closure_id: closure.id };
     await this.prisma.helenSuspect.update({ where: { id }, data: { actionDetail: detail as Prisma.InputJsonValue } });
-    await this.audit.record({ actorId, action: `helen.account_${target === 'deletion' ? 'marked_for_deletion' : target}`, targetType: row.kind, targetId: row.subjectId, after: { reason: input.reason.trim(), score: row.score, ...(closeAt ? { deletes_at: closeAt.toISOString() } : {}) } });
-    await this.tell(people, input.action, closeAt);
+    await this.audit.record({ actorId, action: 'helen.account_marked_for_deletion', targetType: row.kind, targetId: row.subjectId, after: { reason: input.reason.trim(), deletes_at: closeAt.toISOString() } });
+    await this.tell(people, 'delete', closeAt);
     return this.get(id);
   }
 
-  /** Undoes the action: the deletion cancelled (never once done), the address and numbers it barred freed, the account open again. */
-  async restore(actorId: string | null, id: string, input: { reason: string }) {
+  /**
+   * An admin unblocks an account Helen blocked (or one marked for deletion, until it is deleted): the deletion
+   * cancelled, the address and numbers freed, the account open again and the person emailed. It is listed again only
+   * if a score rises above what it was.
+   */
+  async unblock(actorId: string | null, id: string, input: { reason: string }) {
     const row = await this.row(id);
-    if (row.status !== 'actioned') throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'suspect_not_actioned', 'Nothing has been done to this account.');
+    if (!(row.status === 'open' || row.status === 'actioned') || !row.action) throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'suspect_not_blocked', 'This account is not blocked.');
     const detail = (row.actionDetail ?? {}) as ActionDetail;
     if (detail.closure_id) {
       const closure = await this.prisma.emailDomainClosure.findUnique({ where: { id: detail.closure_id } });
       if (closure?.closedAt) throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'account_closed', 'This account was already deleted.');
       await this.prisma.emailDomainClosure.updateMany({ where: { id: detail.closure_id, closedAt: null }, data: { clearedAt: new Date(), clearedReason: 'cancelled', keptReason: null } });
     }
-    const claimed = await this.prisma.helenSuspect.updateMany({ where: { id, status: 'actioned' }, data: { status: 'dismissed', action: null, actionDetail: Prisma.DbNull, dismissedScore: row.score, dismissedAiScore: row.aiScore, note: input.reason.trim(), decidedAt: new Date(), decidedById: actorId } });
+    const claimed = await this.prisma.helenSuspect.updateMany({
+      where: { id, status: row.status, action: row.action },
+      data: { status: 'dismissed', action: null, actionDetail: Prisma.DbNull, dismissedScore: row.score, dismissedAiScore: row.aiScore, note: input.reason.trim(), decidedAt: new Date(), decidedById: actorId },
+    });
     if (!claimed.count) throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'suspect_changed', 'Another admin has just changed this account. Reload and try again.');
     if (detail.emails?.length) await this.prisma.blockedEmail.deleteMany({ where: { emailHash: { in: detail.emails } } });
     if (detail.phones?.length) await this.prisma.blockedRecipient.deleteMany({ where: { phone: { in: detail.phones } } });
@@ -677,18 +678,18 @@ export class HelenWatchService {
     } else {
       const reseller = await this.prisma.reseller.findUnique({ where: { id: row.subjectId } });
       if (reseller?.status === 'suspended') {
-        const status = detail.reseller_status && detail.reseller_status !== 'suspended' ? detail.reseller_status : reseller.verifiedAt || reseller.testAccountAt ? 'active' : 'pending';
-        const back = status === 'active' && !reseller.verifiedAt && !reseller.testAccountAt ? 'pending' : status;
+        const wanted = detail.reseller_status && detail.reseller_status !== 'suspended' ? detail.reseller_status : 'active';
+        const back = wanted === 'active' && !reseller.verifiedAt && !reseller.testAccountAt ? 'pending' : wanted;
         await this.prisma.reseller.update({ where: { id: row.subjectId }, data: { status: back as 'active' | 'pending' } });
         await this.inbox.reseller(row.subjectId, 'account.reinstated', {
           subject: `reinstated:${new Date().toISOString()}`,
-          title: 'Your account is no longer suspended',
+          title: 'Your account is unblocked',
           body: back === 'active' ? 'You can take live orders again, and your store and API keys work again.' : 'Finish the identity check to take live orders again.',
           link: back === 'active' ? '/settings/business' : '/settings/verification',
         });
       }
     }
-    await this.audit.record({ actorId, action: 'helen.account_restored', targetType: row.kind, targetId: row.subjectId, after: { reason: input.reason.trim(), undid: row.action } });
+    await this.audit.record({ actorId, action: 'helen.account_unblocked', targetType: row.kind, targetId: row.subjectId, after: { reason: input.reason.trim(), was: row.action } });
     const people = row.kind === 'customer' ? await this.customerPeople(row.subjectId) : await this.resellerPeople(row.subjectId);
     if (people) await this.tell(people, 'restored');
     return this.get(id);
@@ -753,22 +754,9 @@ class ListDto {
   kind?: SuspectKind;
 }
 
-class ActDto {
-  @IsIn(['suspend', 'block', 'delete'])
-  action: SuspectAction;
-
-  @IsString() @Length(3, 500)
-  reason: string;
-}
-
 class ReasonDto {
   @IsString() @Length(3, 500)
   reason: string;
-}
-
-class DismissDto {
-  @IsOptional() @IsString() @Length(0, 500)
-  note?: string;
 }
 
 class SettingsDto {
@@ -805,25 +793,20 @@ export class AdminHelenWatchController {
     return this.watch.get(id);
   }
 
-  @Post('suspects/:id/action')
+  /** Marks an account Helen blocked for deletion in 24 hours (operations, after reviewing her reasons). */
+  @Post('suspects/:id/delete')
   @HttpCode(HttpStatus.OK)
   @AdminRoles('operations')
-  act(@CurrentCaller() caller: Caller, @Param('id', ParseUUIDPipe) id: string, @Body() body: ActDto) {
-    return this.watch.act(adminId(caller), id, body);
+  markForDeletion(@CurrentCaller() caller: Caller, @Param('id', ParseUUIDPipe) id: string, @Body() body: ReasonDto) {
+    return this.watch.markForDeletion(adminId(caller), id, body);
   }
 
-  @Post('suspects/:id/dismiss')
+  /** Unblocks an account Helen blocked, or cancels its deletion (operations). */
+  @Post('suspects/:id/unblock')
   @HttpCode(HttpStatus.OK)
   @AdminRoles('operations')
-  dismiss(@CurrentCaller() caller: Caller, @Param('id', ParseUUIDPipe) id: string, @Body() body: DismissDto) {
-    return this.watch.dismiss(adminId(caller), id, body);
-  }
-
-  @Post('suspects/:id/restore')
-  @HttpCode(HttpStatus.OK)
-  @AdminRoles('operations')
-  restore(@CurrentCaller() caller: Caller, @Param('id', ParseUUIDPipe) id: string, @Body() body: ReasonDto) {
-    return this.watch.restore(adminId(caller), id, body);
+  unblock(@CurrentCaller() caller: Caller, @Param('id', ParseUUIDPipe) id: string, @Body() body: ReasonDto) {
+    return this.watch.unblock(adminId(caller), id, body);
   }
 
   /** Runs the watch now (operations), as the `helen-watch` job does every hour. */

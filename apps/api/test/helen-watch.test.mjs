@@ -1,7 +1,7 @@
 // Helen's watch: store customers and resellers scored on what BitoCard records (numbers topped up by many accounts,
 // irregular names, generated addresses…) and read by Helen herself (her own 0 to 100 score and reasons), listed on
-// Helen > Suspicious accounts; operations suspend, block (the address barred from signing up again) or delete in 24
-// hours, each emailed to the person, dismiss, or undo.
+// Helen > Suspicious accounts; she blocks each one at once (the address barred from signing up again), the person
+// emailed, and operations review her reasons and unblock it or mark it for deletion in 24 hours.
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { adminClient, lastEmailCode, startApp } from './helpers.mjs';
@@ -84,81 +84,79 @@ describe("Helen's watch", () => {
     assert.equal(parseReview('I think it is fine'), null);
   });
 
-  test('accounts are scored and read by Helen, listed, and acted on with the person told; undone; deleted after 24 hours', async () => {
+  test('Helen blocks the accounts she lists at once and tells them; admins unblock or mark for deletion, deleted after 24 hours', async () => {
     const phone = '+2348039990001';
     const farmer = await customer('Qwerty Xxxx');
     const others = [await customer('Bola Ade'), await customer('Tunde Bello'), await customer('Kemi Ojo')];
     for (const shopper of [farmer, ...others]) await topsUp(shopper, phone);
     const real = await customer('Chidinma Okafor');
 
-    ai.state.script = Array.from({ length: 10 }, () => ({ text: '{"score": 91, "verdict": "fraud", "reasons": ["A keyboard-mash name", "Tops up a number four accounts top up"]}' }));
+    // Helen reads each account: the made-up name looks like fraud, the others sharing the number do not.
+    ai.state.respond = body =>
+      JSON.stringify(body).includes('Qwerty Xxxx')
+        ? { text: '{"score": 91, "verdict": "fraud", "reasons": ["A keyboard-mash name", "Tops up a number four accounts top up"]}' }
+        : { text: '{"score": 25, "verdict": "clear", "reasons": ["A family number"]}' };
     const report = await watch.run();
-    assert.ok(report.candidates >= 4 && report.reviewed >= 1, JSON.stringify(report));
+    assert.deepEqual([report.candidates, report.reviewed, report.blocked], [4, 4, 1], JSON.stringify(report));
 
+    // Blocked at once by Helen: shut out, the address barred, the person emailed, admins told.
     const listed = await support.get('/v1/admin/helen/suspects');
     assert.equal(listed.status, 200);
     const row = listed.json.data.find(item => item.subject_id === farmer.id);
     assert.ok(row, 'the farmer is listed');
+    assert.deepEqual([row.status, row.action, row.account.status], ['open', 'blocked', 'blocked']);
     assert.deepEqual(row.signals.map(item => item.code).sort(), ['crowded_number', 'irregular_name']);
-    assert.equal(row.ai.score, 91);
-    assert.equal(row.ai.verdict, 'fraud');
-    assert.equal(row.account.email, farmer.email);
+    assert.deepEqual([row.ai.score, row.ai.verdict], [91, 'fraud']);
+    assert.match(row.note, /^Helen: /);
     assert.equal(row.account.link, `/storefront/customers/${farmer.id}`);
     assert.ok(!listed.json.data.some(item => item.subject_id === real.id), 'a real name with no signals is never a candidate');
-    assert.ok(await prisma.notification.findFirst({ where: { type: 'admin.helen.suspects' } }));
-
-    // Support reads; only operations act.
-    assert.equal((await support.post(`/v1/admin/helen/suspects/${row.id}/action`, { action: 'block', reason: 'Farming spins' })).status, 403);
-
-    // Block: suspended and signed out, its address barred from signing up again, the person emailed.
-    const blocked = await operations.post(`/v1/admin/helen/suspects/${row.id}/action`, { action: 'block', reason: 'Farming spins with many accounts' });
-    assert.equal(blocked.status, 200, JSON.stringify(blocked.json));
-    assert.deepEqual([blocked.json.status, blocked.json.action, blocked.json.account.status], ['actioned', 'blocked', 'suspended']);
     assert.equal((await prisma.customer.findUniqueOrThrow({ where: { id: farmer.id } })).status, 'disabled');
     assert.ok((await outbox()).some(item => item.to === farmer.email && /is blocked/.test(item.subject)));
+    assert.ok(await prisma.notification.findFirst({ where: { type: 'admin.helen.suspects' } }));
+    assert.ok(await prisma.auditLog.findFirst({ where: { action: 'helen.account_blocked', targetId: farmer.id, actorId: null } }));
     const again = await storeServer().post('/v1/store/account/signup', { name: 'Another Name', email: farmer.email.toUpperCase(), password: 'correct horse battery', country: 'NG' });
     assert.equal(again.json.error?.code, 'email_blocked', JSON.stringify(again.json));
-    assert.equal((await operations.post(`/v1/admin/helen/suspects/${row.id}/action`, { action: 'suspend', reason: 'Less' })).json.error.code, 'suspect_actioned');
+    // Running again blocks nothing twice.
+    assert.equal((await watch.run()).blocked, 0);
 
-    // Undo: open again, the address free, the person told.
-    const restored = await operations.post(`/v1/admin/helen/suspects/${row.id}/restore`, { reason: 'It was a family phone' });
-    assert.equal(restored.status, 200, JSON.stringify(restored.json));
-    assert.deepEqual([restored.json.status, restored.json.action], ['dismissed', null]);
+    // Support reads; only operations unblock or delete.
+    assert.equal((await support.post(`/v1/admin/helen/suspects/${row.id}/unblock`, { reason: 'Looks fine' })).status, 403);
+
+    // Unblocked: open again, the address free, the person told; not blocked again while the scores stay the same.
+    const unblocked = await operations.post(`/v1/admin/helen/suspects/${row.id}/unblock`, { reason: 'It was a family phone' });
+    assert.equal(unblocked.status, 200, JSON.stringify(unblocked.json));
+    assert.deepEqual([unblocked.json.status, unblocked.json.action], ['dismissed', null]);
     assert.equal((await prisma.customer.findUniqueOrThrow({ where: { id: farmer.id } })).status, 'active');
     assert.equal(await prisma.blockedEmail.count(), 0);
-    assert.ok((await outbox()).some(item => item.to === farmer.email && /open again/.test(item.subject)));
+    assert.ok((await outbox()).some(item => item.to === farmer.email && /unblocked/.test(item.subject)));
+    assert.equal((await operations.post(`/v1/admin/helen/suspects/${row.id}/delete`, { reason: 'Too late' })).json.error.code, 'suspect_not_blocked');
+    await watch.run();
+    assert.equal((await support.get(`/v1/admin/helen/suspects/${row.id}`)).json.status, 'dismissed');
 
-    // Delete in 24 hours: suspended now, warned with the time, deleted by the closures job once due.
-    const deleting = await operations.post(`/v1/admin/helen/suspects/${row.id}/action`, { action: 'delete', reason: 'Confirmed farming' });
+    // A score above the one it was unblocked at: Helen blocks it again.
+    await prisma.helenSuspect.update({ where: { id: row.id }, data: { dismissedScore: 2 } });
+    await watch.run();
+    assert.equal((await support.get(`/v1/admin/helen/suspects/${row.id}`)).json.action, 'blocked');
+
+    // Marked for deletion after review: still blocked, warned with the time, deleted by the closures job once due.
+    const deleting = await operations.post(`/v1/admin/helen/suspects/${row.id}/delete`, { reason: 'Confirmed farming' });
     assert.equal(deleting.status, 200, JSON.stringify(deleting.json));
-    assert.equal(deleting.json.action, 'deletion');
+    assert.deepEqual([deleting.json.status, deleting.json.action], ['actioned', 'deletion']);
     assert.ok(deleting.json.account.deletes_at);
     assert.ok((await outbox()).some(item => item.to === farmer.email && /deleted in 24 hours/.test(item.subject)));
     const closures = server.app.get((await import('../dist/email-domains/accounts.js')).EmailDomainAccountsService);
     await closures.run(new Date(Date.now() + 60 * 60 * 1000));
     assert.equal((await prisma.customer.findUniqueOrThrow({ where: { id: farmer.id } })).deletedAt, null, 'not before the 24 hours');
     await closures.run(new Date(Date.now() + 25 * 60 * 60 * 1000));
-    const gone = await prisma.customer.findUniqueOrThrow({ where: { id: farmer.id } });
-    assert.ok(gone.deletedAt);
+    assert.ok((await prisma.customer.findUniqueOrThrow({ where: { id: farmer.id } })).deletedAt);
     assert.ok(await prisma.auditLog.findFirst({ where: { action: 'helen.account_deleted', targetId: farmer.id } }));
-    // Admin deletions never show among accounts on blocked email domains.
     assert.ok(!(await support.get('/v1/admin/email-domains/accounts?status=closed')).json.data.some(item => item.subject_id === farmer.id));
-    assert.equal((await operations.post(`/v1/admin/helen/suspects/${row.id}/restore`, { reason: 'Too late' })).json.error.code, 'account_closed');
+    assert.equal((await operations.post(`/v1/admin/helen/suspects/${row.id}/unblock`, { reason: 'Too late' })).json.error.code, 'account_closed');
   });
 
-  test('dismissed accounts come back only when a score rises; the settings are operations’', async () => {
-    const odd = await customer('Zzzz Kkkk', `xkqzptw${Date.now()}@example.com`);
-    await watch.updateSettings(null, { min_score: 3 });
-    ai.state.script = Array.from({ length: 10 }, () => ({ text: '{"score": 40, "verdict": "watch", "reasons": ["Odd name"]}' }));
-    await watch.run();
-    const row = (await support.get('/v1/admin/helen/suspects')).json.data.find(item => item.subject_id === odd.id);
-    assert.ok(row);
-    assert.equal((await operations.post(`/v1/admin/helen/suspects/${row.id}/dismiss`, { note: 'A real customer' })).json.status, 'dismissed');
-    await watch.run();
-    assert.equal((await support.get(`/v1/admin/helen/suspects/${row.id}`)).json.status, 'dismissed');
-
+  test('the settings are operations’, and the watch off finds and blocks nothing', async () => {
     const settings = await support.get('/v1/admin/helen/watch/settings');
-    assert.deepEqual([settings.json.watch_enabled, settings.json.min_score, settings.json.ai_review, settings.json.ai_min_score, settings.json.ai_available], [true, 3, true, 70, true]);
+    assert.deepEqual([settings.json.watch_enabled, settings.json.min_score, settings.json.ai_review, settings.json.ai_min_score, settings.json.ai_available], [true, 5, true, 70, true]);
     assert.equal((await support.put('/v1/admin/helen/watch/settings', { min_score: 8 })).status, 403);
     const changed = await operations.put('/v1/admin/helen/watch/settings', { min_score: 6, ai_min_score: 80, watch_enabled: false });
     assert.deepEqual([changed.status, changed.json.min_score, changed.json.ai_min_score, changed.json.watch_enabled], [200, 6, 80, false]);

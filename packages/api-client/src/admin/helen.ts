@@ -15,7 +15,6 @@ export type HelenIndex = { object: 'helen_index'; embedding_model: string | null
 /** Helen's watch: suspicious accounts and her settings (Helen > Suspicious accounts, Helen > Settings). */
 export type HelenSignal = { code: string; label: string; count: number; points: number };
 export type HelenSuspectStatus = 'watching' | 'open' | 'dismissed' | 'actioned';
-export type HelenSuspectAction = 'suspend' | 'block' | 'delete';
 export type HelenSuspect = {
   object: 'helen_suspect';
   id: string;
@@ -25,7 +24,8 @@ export type HelenSuspect = {
   signals: HelenSignal[];
   ai: { score: number | null; verdict: string | null; reason: string | null; reviewed_at: string } | null;
   status: HelenSuspectStatus;
-  action: 'suspended' | 'blocked' | 'deletion' | null;
+  /** `blocked` by Helen (to review), `deletion` once an admin marked it. */
+  action: 'blocked' | 'deletion' | null;
   note: string | null;
   first_seen_at: string;
   last_seen_at: string;
@@ -72,16 +72,12 @@ export const helenApi = bitocardApi.injectEndpoints({
       query: params => ({ url: '/v1/admin/helen/suspects', params }),
       providesTags: [{ type: 'Helen', id: 'SUSPECTS' }],
     }),
-    actOnSuspect: build.mutation<HelenSuspect, { id: string; action: HelenSuspectAction; reason: string }>({
-      query: ({ id, ...body }) => ({ url: `/v1/admin/helen/suspects/${id}/action`, method: 'POST', body }),
+    markSuspectForDeletion: build.mutation<HelenSuspect, { id: string; reason: string }>({
+      query: ({ id, ...body }) => ({ url: `/v1/admin/helen/suspects/${id}/delete`, method: 'POST', body }),
       invalidatesTags: [{ type: 'Helen', id: 'SUSPECTS' }],
     }),
-    dismissSuspect: build.mutation<HelenSuspect, { id: string; note?: string }>({
-      query: ({ id, ...body }) => ({ url: `/v1/admin/helen/suspects/${id}/dismiss`, method: 'POST', body }),
-      invalidatesTags: [{ type: 'Helen', id: 'SUSPECTS' }],
-    }),
-    restoreSuspect: build.mutation<HelenSuspect, { id: string; reason: string }>({
-      query: ({ id, ...body }) => ({ url: `/v1/admin/helen/suspects/${id}/restore`, method: 'POST', body }),
+    unblockSuspect: build.mutation<HelenSuspect, { id: string; reason: string }>({
+      query: ({ id, ...body }) => ({ url: `/v1/admin/helen/suspects/${id}/unblock`, method: 'POST', body }),
       invalidatesTags: [{ type: 'Helen', id: 'SUSPECTS' }],
     }),
     runHelenWatch: build.mutation<{ object: 'helen_watch_run'; report: Record<string, unknown> }, void>({
@@ -96,7 +92,7 @@ export const helenApi = bitocardApi.injectEndpoints({
   }),
 });
 
-export const { useHelenSuspectsQuery, useActOnSuspectMutation, useDismissSuspectMutation, useRestoreSuspectMutation, useRunHelenWatchMutation, useHelenWatchSettingsQuery, useUpdateHelenWatchSettingsMutation } = helenApi;
+export const { useHelenSuspectsQuery, useMarkSuspectForDeletionMutation, useUnblockSuspectMutation, useRunHelenWatchMutation, useHelenWatchSettingsQuery, useUpdateHelenWatchSettingsMutation } = helenApi;
 
 export const { useHelenSettingsQuery, useHelenThreadsQuery, useHelenThreadQuery, useAskHelenMutation, useDeleteHelenThreadMutation, useLazyHelenSearchQuery, useHelenIndexQuery, useRunHelenIndexMutation, useRebuildHelenIndexMutation } = helenApi;
 
