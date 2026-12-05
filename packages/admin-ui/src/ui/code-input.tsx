@@ -77,7 +77,7 @@ export function CodeInput({
   };
 
   return (
-    <div role="group" aria-label={label} id={id} className="flex justify-between gap-2 sm:gap-3">
+    <div role="group" aria-label={label} id={id} className="flex w-full max-w-sm gap-2 sm:gap-2.5">
       {digits.map((digit, index) => (
         <input
           key={index}
@@ -100,8 +100,8 @@ export function CodeInput({
           onPaste={onPaste}
           onFocus={event => event.target.select()}
           className={cn(
-            'h-14 w-full min-w-0 max-w-14 rounded-lg border bg-white text-center font-mono text-2xl font-semibold text-ink focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100 disabled:bg-canvas',
-            invalid ? 'border-red-400' : 'border-line',
+            'h-12 w-full min-w-0 max-w-12 rounded-lg border-2 bg-white text-center font-mono text-xl font-semibold text-ink shadow-sm transition hover:border-slate-400 focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-brand-100 disabled:bg-canvas',
+            invalid ? 'border-red-400 bg-red-50' : digit ? 'border-navy-900/60' : 'border-slate-300',
           )}
         />
       ))}
