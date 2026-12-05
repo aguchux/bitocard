@@ -146,7 +146,13 @@ describe('refunding delivered checkout orders', () => {
     assert.equal(refunded.json.status, 'refunded');
     assert.deepEqual([refunded.json.checkout.id, refunded.json.checkout.own_gateway, refunded.json.checkout.gateway], [started.json.id, false, 'paystack'], 'admins see the store checkout');
     // The store customer who placed it, with their email and mobile (none given here).
-    assert.deepEqual(refunded.json.account, { kind: 'customer', id: shopper.id, name: 'Chi Okafor', email: shopper.email, phone: null, phone_verified: false });
+    const { store: boughtFrom, ...account } = refunded.json.account;
+    assert.deepEqual(account, { kind: 'customer', id: shopper.id, name: 'Chi Okafor', email: shopper.email, phone: null, phone_verified: false });
+    assert.equal(boughtFrom.house, true, 'bitocard.com');
+    // The order names who it belongs to, and the customer opens on the admin's customer page.
+    assert.deepEqual([refunded.json.reseller.id, refunded.json.reseller.house], [refunded.json.reseller_id, true]);
+    const page = await support.get(`/v1/admin/storefront/customers/${shopper.id}`);
+    assert.deepEqual([page.status, page.json.store.house, page.json.store.reseller], [200, true, null]);
 
     const after = await shopper.get(`/v1/store/checkouts/${started.json.id}`);
     assert.deepEqual([after.json.status, Boolean(after.json.refunded_at)], ['refunded', true]);
@@ -291,6 +297,12 @@ describe('checkout on resellers’ hosted stores', () => {
     assert.equal((await elsewhere.get('/v1/store/account')).status, 401, 'not a bitocard.com session');
     assert.equal((await storeServer().post('/v1/store/account/signin', { email: shopper.email, password: 'correct horse battery' })).status, 401, 'no account at bitocard.com');
     assert.equal((await storeServer('nosuchstore1').post('/v1/store/account/signup', { name: 'Ada', email: 'a@example.com', password: 'correct horse battery' })).json.error.code, 'store_unavailable');
+
+    // BitoCard's admins can follow an order to a reseller's customer, read only: changes are the reseller's.
+    const seen = await admin.get(`/v1/admin/storefront/customers/${shopper.id}`);
+    assert.equal(seen.status, 200, JSON.stringify(seen.json));
+    assert.deepEqual([seen.json.store.subdomain, seen.json.store.house, seen.json.store.reseller.id], [subdomain, false, row.store.resellerId]);
+    assert.equal((await admin.patch(`/v1/admin/storefront/customers/${shopper.id}`, { identity_check: false })).status, 404);
   });
 
   test('in the sandbox, the reseller sells: the customer pays, the order is delivered, and the margin is the reseller’s', async () => {
@@ -712,7 +724,7 @@ describe('store owners manage their customers', () => {
     assert.equal((await (await adminClient(server, ['support'])).put('/v1/admin/storefront/settings', { desktop_nav: 'rail' })).status, 403);
   });
 
-  test('a reseller manages only their own store’s customers, the same way; admins never reach them', async () => {
+  test('a reseller manages only their own store’s customers, the same way; admins only read them', async () => {
     const store = await resellerStore([product]);
     const shopper = await customer(store.subdomain);
     const detail = await store.browser.get(`/v1/stores/${store.storeId}/customers/${shopper.id}`);
@@ -721,7 +733,9 @@ describe('store owners manage their customers', () => {
     assert.equal((await shopper.get('/v1/store/checkouts')).status, 401);
     assert.equal((await store.browser.post(`/v1/stores/${store.storeId}/customers/${shopper.id}/unlock`)).status, 200);
     assert.equal((await store.browser.post(`/v1/stores/${store.storeId}/customers/${shopper.id}/sign-out`)).status, 200);
-    assert.equal((await admin.get(`/v1/admin/storefront/customers/${shopper.id}`)).status, 404, 'not a bitocard.com customer');
+    // BitoCard's admins read them (to follow an order) but never change them.
+    assert.equal((await admin.get(`/v1/admin/storefront/customers/${shopper.id}`)).json.store.house, false);
+    assert.equal((await admin.post(`/v1/admin/storefront/customers/${shopper.id}/sign-out`)).status, 404, 'not a bitocard.com customer');
     const other = await resellerStore([]);
     assert.equal((await other.browser.get(`/v1/stores/${store.storeId}/customers/${shopper.id}`)).status, 404);
     const house = await customer();

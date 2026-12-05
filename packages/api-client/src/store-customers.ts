@@ -19,6 +19,8 @@ export type StoreCustomer = {
 /** One customer with their account state and latest purchases (never their codes). */
 export type StoreCustomerDetail = Omit<StoreCustomer, 'object'> & {
   object: 'store_customer_detail';
+  /** On BitoCard's admin view: the customer's store (`house`: bitocard.com) and, for a reseller's store, its reseller. */
+  store?: { id: string; name: string; subdomain: string; house: boolean; reseller: { id: string; name: string } | null };
   last_sign_in_at: string | null;
   /** Locked after too many wrong passwords until then; null when not locked. */
   locked_until: string | null;

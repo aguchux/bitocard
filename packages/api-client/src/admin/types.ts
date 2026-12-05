@@ -257,11 +257,22 @@ export type AdminOrder = Order & { reseller_id: string; needs_review: boolean; s
  * owner (their own systems or the API). `phone_verified` says whether the mobile was confirmed.
  */
 export type AdminOrderAccount =
-  | { kind: 'customer'; id: string; name: string; email: string; phone: string | null; phone_verified: boolean }
+  | {
+      kind: 'customer';
+      id: string;
+      name: string;
+      email: string;
+      phone: string | null;
+      phone_verified: boolean;
+      /** The store they bought from: bitocard.com (`house`) or a reseller's. */
+      store?: { id: string; name: string; subdomain: string; house: boolean };
+    }
   | { kind: 'reseller'; id: string; business: string; name: string; email: string; phone: string | null; phone_verified: boolean };
 
 export type AdminOrderDetail = Order & {
   reseller_id: string;
+  /** Who the order belongs to; BitoCard's own market accounts are `house`. */
+  reseller?: { id: string; name: string; house: boolean; country: string | null; status: string } | null;
   needs_review: boolean;
   /** Null on API versions before it, or when the account cannot be found. */
   account?: AdminOrderAccount | null;

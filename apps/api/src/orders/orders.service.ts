@@ -829,6 +829,9 @@ export class OrdersService {
     return {
       ...this.present(order),
       reseller_id: order.resellerId,
+      reseller: await this.prisma.reseller
+        .findUnique({ where: { id: order.resellerId }, select: { id: true, name: true, house: true, country: true, status: true } })
+        .then(row => (row ? { id: row.id, name: row.name, house: row.house, country: row.country, status: row.status } : null)),
       account: await this.accountOf(order),
       needs_review: order.needsReview,
       supplier: {
@@ -910,8 +913,22 @@ export class OrdersService {
    */
   private async accountOf(order: { customerId: string | null; resellerId: string }) {
     if (order.customerId) {
-      const customer = await this.prisma.customer.findUnique({ where: { id: order.customerId }, select: { id: true, name: true, email: true, phone: true, phoneVerifiedAt: true } });
-      if (customer) return { kind: 'customer' as const, id: customer.id, name: customer.name, email: customer.email, phone: customer.phone, phone_verified: Boolean(customer.phone && customer.phoneVerifiedAt) };
+      const customer = await this.prisma.customer.findUnique({
+        where: { id: order.customerId },
+        select: { id: true, name: true, email: true, phone: true, phoneVerifiedAt: true, store: { select: { id: true, name: true, subdomain: true, reseller: { select: { house: true } } } } },
+      });
+      if (customer) {
+        return {
+          kind: 'customer' as const,
+          id: customer.id,
+          name: customer.name,
+          email: customer.email,
+          phone: customer.phone,
+          phone_verified: Boolean(customer.phone && customer.phoneVerifiedAt),
+          /** The store they bought from: bitocard.com (`house`) or a reseller's. */
+          store: { id: customer.store.id, name: customer.store.name, subdomain: customer.store.subdomain, house: customer.store.reseller.house },
+        };
+      }
     }
     const reseller = await this.prisma.reseller.findUnique({
       where: { id: order.resellerId },

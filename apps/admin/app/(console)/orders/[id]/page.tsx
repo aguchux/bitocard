@@ -126,12 +126,29 @@ export default function OrderPage() {
                     {
                       label: "Reseller",
                       value: (
-                        <AppLink href={`/resellers/${order.reseller_id}`} className="font-medium text-blue-600 hover:underline">
-                          View reseller
-                        </AppLink>
+                        <span>
+                          <AppLink href={`/resellers/${order.reseller_id}`} className="font-medium text-blue-600 hover:underline">
+                            {order.reseller ? (order.reseller.house ? `BitoCard${order.reseller.country ? ` (${order.reseller.country})` : ""}` : order.reseller.name) : "View reseller"}
+                          </AppLink>
+                          {order.reseller?.house ? <span className="block text-xs text-muted">BitoCard&rsquo;s own store sells it</span> : null}
+                        </span>
                       ),
                     },
-                    { label: "Customer reference", value: order.customer_reference ?? "—" },
+                    order.account?.kind === "customer"
+                      ? {
+                          label: "Customer",
+                          value: (
+                            <span>
+                              <AppLink href={`/storefront/customers/${order.account.id}`} className="font-medium text-blue-600 hover:underline">
+                                {order.account.name}
+                              </AppLink>
+                              <span className="block text-xs text-muted">
+                                {order.account.store ? (order.account.store.house ? "bitocard.com customer" : `Customer of ${order.account.store.name}`) : order.account.email}
+                              </span>
+                            </span>
+                          ),
+                        }
+                      : { label: "Customer reference", value: order.customer_reference ?? "—" },
                     ...(order.checkout
                       ? [
                           {

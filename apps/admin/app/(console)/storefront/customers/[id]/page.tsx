@@ -33,6 +33,8 @@ export default function StorefrontCustomerPage() {
   const [unlock, unlockState] = useUnlockStorefrontCustomerMutation();
   const [signOut, signOutState] = useSignOutStorefrontCustomerMutation();
   const failed = updateState.error ?? unlockState.error ?? signOutState.error;
+  // A reseller's store's customer is theirs to change: BitoCard reads them only.
+  const ours = !customer.data?.store || customer.data.store.house;
   return (
     <AdminShell
       section="storefront"
@@ -41,7 +43,25 @@ export default function StorefrontCustomerPage() {
     >
       <PageHeader
         title={customer.data?.name ?? "Customer"}
-        description="A bitocard.com customer."
+        description={
+          customer.data?.store && !customer.data.store.house ? (
+            <>
+              A customer of {customer.data.store.name}
+              {customer.data.store.reseller ? (
+                <>
+                  {" "}(
+                  <AppLink href={`/resellers/${customer.data.store.reseller.id}`} className="font-semibold text-blue-600 hover:underline">
+                    {customer.data.store.reseller.name}
+                  </AppLink>
+                  )
+                </>
+              ) : null}
+              . Their store looks after them; shown here read only.
+            </>
+          ) : (
+            "A bitocard.com customer."
+          )
+        }
         actions={(
           <>
             <AppLink href={`/orders/fundings?customer_id=${id}`} className="inline-flex min-h-11 items-center gap-2 rounded-xl px-4 text-sm font-semibold text-muted hover:bg-white hover:text-ink"><Wallet className="size-4" aria-hidden />Fundings</AppLink>
@@ -54,8 +74,8 @@ export default function StorefrontCustomerPage() {
           <div className="space-y-6">
           <StoreCustomerView
             customer={data}
-            canChange={can(admin, "operations")}
-            canUnlock={can(admin, "operations", "support")}
+            canChange={ours && can(admin, "operations")}
+            canUnlock={ours && can(admin, "operations", "support")}
             busy={updateState.isLoading || unlockState.isLoading || signOutState.isLoading}
             error={failed ? errorMessage(failed) : null}
             storeChecksOff={settings.data ? !settings.data.customer_verification : false}
@@ -79,7 +99,8 @@ export default function StorefrontCustomerPage() {
               )
             }
           />
-          {can(admin, "operations", "support") ? <MakeResellerCard customerId={id} canChange={can(admin, "operations")} /> : null}
+          {ours && can(admin, "operations", "support") ? <MakeResellerCard customerId={id} canChange={can(admin, "operations")} /> : null}
+          {ours ? (
           <Card>
             <CardHeader title="Wallet top-ups" description="Money added by BitoCard by hand. Spend only: it is never withdrawn." />
             <div className="px-5 pb-5 sm:px-6">
@@ -91,6 +112,7 @@ export default function StorefrontCustomerPage() {
               />
             </div>
           </Card>
+          ) : null}
           </div>
         )}
       </QueryView>

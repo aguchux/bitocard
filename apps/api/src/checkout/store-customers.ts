@@ -125,6 +125,29 @@ export class StoreCustomersService {
     };
   }
 
+  /**
+   * A customer of any store, for BitoCard's admins following an order to whoever bought it, with the store and (for a
+   * reseller's store) its reseller. Only bitocard.com's customers can be changed here (`house`); a reseller's are theirs.
+   */
+  async getForAdmin(id: string) {
+    const customer = await this.prisma.customer.findUnique({
+      where: { id },
+      select: { storeId: true, store: { select: { id: true, name: true, subdomain: true, reseller: { select: { id: true, name: true, house: true } } } } },
+    });
+    if (!customer) throw notFound();
+    const house = customer.storeId === houseStoreId || customer.store.reseller.house;
+    return {
+      ...(await this.get(customer.storeId, id)),
+      store: {
+        id: customer.store.id,
+        name: customer.store.name,
+        subdomain: customer.store.subdomain,
+        house,
+        reseller: house ? null : { id: customer.store.reseller.id, name: customer.store.reseller.name },
+      },
+    };
+  }
+
   /** Identity check on or off, and the account enabled or disabled (disabling signs it out everywhere). */
   async update(storeId: string, id: string, input: { identity_check?: boolean; status?: 'active' | 'disabled' }, actor: Actor) {
     const before = await this.prisma.customer.findFirst({ where: { id, storeId } });
@@ -294,9 +317,10 @@ export class AdminStoreCustomersController {
     return this.customers.list(houseStoreId, query);
   }
 
+  /** Any store's customer, so an order can be followed to whoever bought it; changes stay bitocard.com's own. */
   @Get('customers/:id')
   get(@Param('id', ParseUUIDPipe) id: string) {
-    return this.customers.get(houseStoreId, id);
+    return this.customers.getForAdmin(id);
   }
 
   @AdminRoles('operations')
