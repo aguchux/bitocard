@@ -6,6 +6,7 @@ import { EmailService } from '../notifications/email.service.js';
 import { signupCodeEmail } from '../notifications/templates.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { maxCodeAttempts, maxCodesPerDay } from './codes.service.js';
+import { EmailDomainsService } from '../email-domains/email-domains.service.js';
 
 const codeLifetimeMs = 30 * 60 * 1000;
 const resendAfterMs = 60 * 1000;
@@ -29,9 +30,11 @@ export class SignupVerificationService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly email: EmailService,
+    private readonly emailDomains: EmailDomainsService,
   ) {}
 
   async start(email: string) {
+    await this.emailDomains.assertAllowed(email);
     // Taken as someone's primary address or as one of their other addresses.
     const [primary, other] = await Promise.all([
       this.prisma.user.findUnique({ where: { realm_email: { realm: 'reseller', email } } }),

@@ -143,6 +143,8 @@ export const configSchema = z.object({
   /** BitoCard Verify, where people complete identity checks in Verify countries. */
   VERIFY_URL: z.string().url().default('https://verify.bitocard.com'),
   SHOP_URL: z.string().url().default('https://shop.bitocard.com'),
+  /** The public list of disposable email domains the `email-domains` job adds to the library (one domain a line). */
+  DISPOSABLE_EMAIL_LIST_URL: z.string().url().default('https://raw.githubusercontent.com/disposable-email-domains/disposable-email-domains/main/disposable_email_blocklist.conf'),
 
   // Payments, reserved accounts and payouts. A provider without keys is switched off; the sandbox never calls providers.
   FLUTTERWAVE_SECRET_KEY: z.string().optional(),

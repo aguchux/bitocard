@@ -40,6 +40,7 @@ import { BotsService } from '../support/bots.service.js';
 import { ChatsService } from '../support/chats.service.js';
 import { RepliesService } from '../support/replies.service.js';
 import { HelenIndexService } from '../helen/index.service.js';
+import { EmailDomainsService } from '../email-domains/email-domains.service.js';
 import { TicketsService } from '../support/tickets.service.js';
 import { ShopAssistantsService } from '../classifieds/assistant/shop-assistants.service.js';
 import { jobRunsFor } from '../products/jobs.js';
@@ -80,6 +81,7 @@ export class CronController {
     bots: BotsService,
     replies: RepliesService,
     helen: HelenIndexService,
+    emailDomains: EmailDomainsService,
     chats: ChatsService,
     tickets: TicketsService,
     shopAssistants: ShopAssistantsService,
@@ -138,6 +140,8 @@ export class CronController {
       'support-replies': () => replies.job(),
       /** Every 10 minutes: Helen's index brought up to date (records changed since, guides when they change, embeddings, deletions). */
       helen: () => helen.run(),
+      /** Weekly: new domains from the public list of throwaway email providers, added allowed (admins block them). */
+      'email-domains': () => emailDomains.refresh(),
       /**
        * Every 15 minutes: stores' bitocard.com addresses, past days' visitor hashes and salts, then domain purchases, DNS
        * checks, renewals and reminders.

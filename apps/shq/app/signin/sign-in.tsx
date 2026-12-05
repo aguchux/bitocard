@@ -53,6 +53,7 @@ export const googleErrors: Record<string, string> = {
   google_account_not_found: "No BitoCard account uses this Google account yet. Sign up first, then you can sign in with Google.",
   google_email_unverified: "Google has not confirmed this email address. Use another Google account or your email and password.",
   account_disabled: "This account is disabled. Contact support.",
+  email_domain_blocked: "We do not accept addresses from this email provider. Use a permanent address, such as your personal or work email.",
 };
 
 /**

@@ -17,6 +17,7 @@ import { SignupVerificationService } from './signup-verification.service.js';
 import type { CreateResellerAccountDto, SignUpDto } from './auth.dto.js';
 import { InboxService } from '../notifications/inbox.service.js';
 import { TwoStepService } from './two-step.service.js';
+import { EmailDomainsService } from '../email-domains/email-domains.service.js';
 
 export const lockout = { maxFailures: 5, durationMs: 15 * 60 * 1000 };
 
@@ -81,11 +82,14 @@ export class AuthService {
     private readonly signupVerification: SignupVerificationService,
     private readonly inbox: InboxService,
     private readonly twoStep: TwoStepService,
+    private readonly emailDomains: EmailDomainsService,
   ) {}
 
   async signUp(input: SignUpDto, req: Request, res: Response) {
     const invitation = input.invitation_token ? await this.team.findValid(input.invitation_token, input.email) : null;
     if (!invitation) await this.countries.assertSignupOpen(input.country ?? '');
+    // Throwaway inboxes an admin has blocked cannot open an account (an invited address was chosen by the team).
+    if (!invitation) await this.emailDomains.assertAllowed(input.email);
     // The owner's mobile number, from the business country; kept unconfirmed for BitoCard's operations (never signs in).
     const signupPhone = !invitation && input.phone ? normalisePhone(input.phone, input.country ?? null) : null;
     await this.passwords.assertAcceptable(input.password);
@@ -334,6 +338,7 @@ export class AuthService {
       throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'too_many_emails', `You can have up to ${maxOtherEmails + 1} addresses. Remove one first.`, 'email');
     }
     if (await this.emailTaken(email, userId)) throw emailInUse();
+    await this.emailDomains.assertAllowed(email);
     const code = await this.codes.issue(userId, 'email_change', email);
     try {
       await this.email.send(emailAddCodeEmail(email, code));

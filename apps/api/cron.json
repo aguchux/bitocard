@@ -65,6 +65,11 @@
       "product": "bitocard"
     },
     {
+      "job": "email-domains",
+      "schedule": "17 4 * * 1",
+      "product": "bitocard"
+    },
+    {
       "job": "webhooks",
       "schedule": "*/5 * * * *"
     },

@@ -5464,3 +5464,25 @@ model HelenMessage {
   @@index([threadId, createdAt])
   @@map("helen_messages")
 }
+
+/// Email domains of throwaway, temporary and generated inboxes (mailinator.com, yopmail.com, dropmail.me…), from public
+/// lists (`list`) and admins (`admin`). Every domain is allowed until an admin blocks it; a blocked domain (or any
+/// subdomain of it) cannot sign up or be added to an account (`EmailDomainsService.assertAllowed`).
+model EmailDomain {
+  /// Lower case, no trailing dot.
+  domain      String    @id
+  /// `list` (a public list of disposable domains) or `admin` (added by hand).
+  source      String    @default("list")
+  /// One of the best-known throwaway providers, shown first to admins.
+  popular     Boolean   @default(false)
+  blocked     Boolean   @default(false)
+  blockedAt   DateTime? @map("blocked_at")
+  blockedById String?   @map("blocked_by_id") @db.Uuid
+  note        String?
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  @@index([blocked])
+  @@index([popular])
+  @@map("email_domains")
+}

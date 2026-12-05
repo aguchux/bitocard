@@ -1,4 +1,4 @@
-import { Sparkles, Database, AlertTriangle, Banknote, FlaskConical, Landmark, Gift, Inbox, LifeBuoy, MessagesSquare, Cpu, Bot, ShieldEllipsis, Bell, CreditCard, MessageSquareWarning, BellRing, PlugZap, Plug, Percent, BadgePercent, Boxes, Building2, ChartNoAxesColumn, Clock, Globe2, History, House, KeyRound, Image, Images, BookImage, LayoutGrid, Shapes, ListChecks, Package, ReceiptText, Settings, ShieldCheck, ScanFace, Smartphone, ToggleRight, TrendingUp, Trophy, Truck, Users, Wallet, type LucideIcon } from 'lucide-react';
+import { Sparkles, MailX, Database, AlertTriangle, Banknote, FlaskConical, Landmark, Gift, Inbox, LifeBuoy, MessagesSquare, Cpu, Bot, ShieldEllipsis, Bell, CreditCard, MessageSquareWarning, BellRing, PlugZap, Plug, Percent, BadgePercent, Boxes, Building2, ChartNoAxesColumn, Clock, Globe2, History, House, KeyRound, Image, Images, BookImage, LayoutGrid, Shapes, ListChecks, Package, ReceiptText, Settings, ShieldCheck, ScanFace, Smartphone, ToggleRight, TrendingUp, Trophy, Truck, Users, Wallet, type LucideIcon } from 'lucide-react';
 import type { AdminRole } from '@bitocard/api-client/admin';
 
 export type SectionKey = 'home' | 'orders' | 'catalog' | 'resellers' | 'verifications' | 'activity' | 'storefront' | 'reports' | 'support' | 'settings';
@@ -124,6 +124,7 @@ export const menus: Record<SectionKey, { title: string; items: SubNavItem[] }> =
       { label: 'Integrations', href: '/settings/integrations', icon: PlugZap, roles: operators },
       { label: 'pawaPay coverage', href: '/settings/pawapay', icon: Smartphone, roles: operators },
       { label: 'Platform fees', href: '/settings/fees', icon: Percent, roles: operationsFinance },
+      { label: 'Email domains', href: '/settings/email-domains', icon: MailX, roles: everyone },
     ],
   },
 };

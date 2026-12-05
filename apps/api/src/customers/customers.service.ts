@@ -11,6 +11,7 @@ import { SmsService } from '../notifications/sms.service.js';
 import { customerCodeEmail } from '../notifications/templates.js';
 import { houseSubdomain } from './store-key.js';
 import { houseStoreId } from '../checkout/house-ids.js';
+import { EmailDomainsService } from '../email-domains/email-domains.service.js';
 
 const minute = 60 * 1000;
 /** Customers stay signed in for 30 days on the store's own cookie. */
@@ -106,6 +107,7 @@ export class CustomersService {
     private readonly email: EmailService,
     private readonly sms: SmsService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
+    private readonly emailDomains: EmailDomainsService,
   ) {}
 
   /** The customer signed in with this token, or null (ended, expired or suspended). */
@@ -187,6 +189,8 @@ export class CustomersService {
     channel: SignupChannel = 'web',
   ) {
     const email = input.email.trim().toLowerCase();
+    // Throwaway inboxes an admin has blocked cannot open an account at any store.
+    await this.emailDomains.assertAllowed(email);
     const country = await this.signupCountry(store, input.country);
     await this.passwords.assertAcceptable(input.password);
     const phone = input.phone ? normalisePhone(input.phone, country) : null;

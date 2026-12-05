@@ -575,6 +575,7 @@ export * from './domains';
 export * from './reports';
 export * from './supplier-funding';
 export * from './wallet-leaderboard';
+export * from './email-domains';
 export * from './prestmit-sandbox';
 export * from './reserved-accounts';
 export * from './fundings';

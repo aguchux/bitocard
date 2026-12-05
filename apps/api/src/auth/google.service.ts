@@ -9,6 +9,7 @@ import { randomToken, sha256 } from '../common/crypto.js';
 import { ApiError } from '../common/errors/api-error.js';
 import { originAllowed } from './auth.guard.js';
 import { SessionsService } from './sessions.service.js';
+import { EmailDomainsService } from '../email-domains/email-domains.service.js';
 
 export const oauthCookie = 'bc_oauth_state';
 const stateLifetimeMs = 10 * 60 * 1000;
@@ -111,6 +112,7 @@ export class GoogleService {
     private readonly prisma: PrismaService,
     private readonly sessions: SessionsService,
     private readonly integrations: IntegrationsService,
+    private readonly emailDomains: EmailDomainsService,
   ) {}
 
   /** Starts the flow and returns the Google URL to redirect to. */
@@ -207,6 +209,7 @@ export class GoogleService {
 
     // Signing in never creates an account: the person signs up first, on purpose.
     if (intent !== 'signup') throw new GoogleSignInError('google_account_not_found');
+    if (await this.emailDomains.blockedDomain(email)) throw new GoogleSignInError('email_domain_blocked');
 
     // A new person: Google has confirmed the email. Their reseller account is opened during onboarding.
     return this.prisma.$transaction(async tx => {
