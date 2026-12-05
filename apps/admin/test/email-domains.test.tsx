@@ -16,6 +16,7 @@ const { default: EmailDomainsPage } = await import("@/app/(console)/settings/ema
 const slow = { timeout: 10000 };
 let roles: string[];
 let rows: Array<{ domain: string; source: "list" | "admin"; popular: boolean; blocked: boolean; note: string | null }>;
+let spared = false;
 let calls: Array<{ method: string; path: string; body: unknown }>;
 
 const present = (row: (typeof rows)[number]) => ({ object: "email_domain", ...row, blocked_at: row.blocked ? "2026-12-05T08:00:00.000Z" : null, created_at: "2026-12-05T08:00:00.000Z", updated_at: "2026-12-05T08:00:00.000Z" });
@@ -28,6 +29,7 @@ beforeEach(() => {
     this.removeAttribute("open");
   };
   roles = ["operations"];
+  spared = false;
   calls = [];
   rows = [
     { domain: "mailinator.com", source: "list", popular: true, blocked: false, note: null },
@@ -41,6 +43,15 @@ beforeEach(() => {
     const body = input.method === "GET" ? null : await input.clone().json().catch(() => null);
     if (url.pathname === "/v1/admin/auth/session") return ok({ object: "admin_session", admin: { object: "admin", id: "a1", name: "Obi Eze", email: "obi@bitocard.com", roles, authenticator: true, authenticator_required: false }, step_up_until: null });
     if (url.pathname.includes("notifications")) return ok({ object: "list", data: [], has_more: false, count: 0 });
+    if (url.pathname === "/v1/admin/email-domains/accounts") {
+      const status = url.searchParams.get("status");
+      const data = status === "waiting" ? [{ object: "email_domain_account", id: "c1", kind: "customer", subject_id: "s1", name: "Temp Tola", email: "tola@yopmail.com", store: "BitoCard", resellers: [], domain: "yopmail.com", status: spared ? "spared" : "waiting", found_at: "2026-12-05T08:00:00.000Z", close_after: "2026-12-06T08:00:00.000Z", warned_at: "2026-12-05T08:00:00.000Z", closed_at: null, cleared_reason: null, kept_reasons: [] }] : [];
+      return ok({ object: "list", counts: { waiting: spared ? 0 : 1, kept: 0, closed: 0 }, data: spared ? [] : data });
+    }
+    if (url.pathname === "/v1/admin/email-domains/accounts/c1/spare") {
+      spared = true;
+      return ok({ object: "email_domain_account", id: "c1", status: "spared" }, 201);
+    }
     if (url.pathname.startsWith("/v1/admin/email-domains")) calls.push({ method: input.method, path: url.pathname + url.search, body });
     if (url.pathname === "/v1/admin/email-domains" && input.method === "GET") {
       const p = url.searchParams;
@@ -118,6 +129,15 @@ describe("email domains", () => {
     expect(await screen.findByText("76 new domains added from the list, allowed.")).toBeTruthy();
   });
 
+  test("lists accounts waiting to be deleted and spares one", slow, async () => {
+    renderPage();
+    expect((await screen.findAllByText("Temp Tola")).length).toBeGreaterThan(0);
+    expect(await screen.findByRole("tab", { name: /Waiting \(1\)/ })).toBeTruthy();
+    fireEvent.click(screen.getAllByRole("button", { name: "Spare" })[0]);
+    await waitFor(() => expect(spared).toBe(true));
+    await waitFor(() => expect(screen.queryAllByText("Temp Tola")).toHaveLength(0));
+  });
+
   test("support reads without controls", slow, async () => {
     roles = ["support"];
     renderPage();
@@ -125,5 +145,7 @@ describe("email domains", () => {
     expect((screen.getAllByRole("switch", { name: "Block mailinator.com" })[0] as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByRole("button", { name: "Block a domain" })).toBeNull();
     expect(screen.queryByRole("button", { name: /Block all/ })).toBeNull();
+    expect((await screen.findAllByText("Temp Tola")).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: "Spare" })).toBeNull();
   });
 });

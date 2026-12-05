@@ -27,6 +27,31 @@ export type EmailDomainBulk = {
   source?: 'list' | 'admin';
 };
 
+export type EmailDomainAccountStatus = 'waiting' | 'kept' | 'closed' | 'spared' | 'cleared';
+
+/** An account already open on a blocked domain: warned, then closed 24 hours later unless something keeps it. */
+export type EmailDomainAccount = {
+  object: 'email_domain_account';
+  id: string;
+  kind: 'customer' | 'user';
+  subject_id: string;
+  name: string | null;
+  email: string | null;
+  /** A customer's store. */
+  store: string | null;
+  /** A Seller HQ person's reseller accounts. */
+  resellers: Array<{ id: string; name: string; role: string }>;
+  domain: string;
+  status: EmailDomainAccountStatus;
+  found_at: string;
+  close_after: string;
+  warned_at: string | null;
+  closed_at: string | null;
+  cleared_reason: string | null;
+  kept_reasons: Array<{ code: string; label: string }>;
+};
+export type EmailDomainAccountList = { object: 'list'; data: EmailDomainAccount[]; counts: { waiting: number; kept: number; closed: number } };
+
 const params = (filter: EmailDomainFilter) =>
   Object.fromEntries(
     Object.entries({ ...filter, popular: filter.popular ? 'true' : undefined }).filter(([, value]) => value !== undefined && value !== ''),
@@ -55,6 +80,14 @@ export const emailDomainsApi = bitocardApi.injectEndpoints({
       query: body => ({ url: '/v1/admin/email-domains/bulk', method: 'POST', body }),
       invalidatesTags: ['EmailDomains', 'Activity'],
     }),
+    emailDomainAccounts: build.query<EmailDomainAccountList, EmailDomainAccountStatus>({
+      query: status => ({ url: '/v1/admin/email-domains/accounts', params: { status } }),
+      providesTags: ['EmailDomains'],
+    }),
+    spareEmailDomainAccount: build.mutation<{ id: string; status: 'spared' }, string>({
+      query: id => ({ url: `/v1/admin/email-domains/accounts/${id}/spare`, method: 'POST' }),
+      invalidatesTags: ['EmailDomains', 'Activity'],
+    }),
     refreshEmailDomains: build.mutation<{ listed: number; added: number }, void>({
       query: () => ({ url: '/v1/admin/email-domains/refresh', method: 'POST' }),
       invalidatesTags: ['EmailDomains', 'Activity'],
@@ -69,4 +102,6 @@ export const {
   useRemoveEmailDomainMutation,
   useBulkEmailDomainsMutation,
   useRefreshEmailDomainsMutation,
+  useEmailDomainAccountsQuery,
+  useSpareEmailDomainAccountMutation,
 } = emailDomainsApi;

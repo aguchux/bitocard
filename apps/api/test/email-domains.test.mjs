@@ -31,45 +31,47 @@ const resellerSignup = (email, extra = {}) =>
 const customerSignup = email => client(server.base, { autoIdempotency: true }).post('/v1/store/account/signup', { name: 'Chi Okafor', email, password, country: 'NG' });
 
 describe('email domains', () => {
-  test('the library is seeded from the public list, every domain allowed, the best known marked popular', async () => {
+  test('the library is seeded from the public list: the best known blocked by default, every other domain allowed', async () => {
     const seeded = await support.get('/v1/admin/email-domains?popular=true&limit=200');
     assert.equal(seeded.status, 200, JSON.stringify(seeded.json));
     assert.ok(seeded.json.counts.total > 10000, 'the public list is in');
-    assert.ok(seeded.json.data.some(row => row.domain === 'yopmail.com' && row.popular && !row.blocked && row.source === 'list'));
-    assert.ok(seeded.json.data.every(row => row.popular));
+    assert.ok(seeded.json.data.some(row => row.domain === 'yopmail.com' && row.popular && row.blocked && row.source === 'list'));
+    assert.ok(seeded.json.data.every(row => row.popular && row.blocked));
+    assert.equal(seeded.json.counts.blocked, seeded.json.counts.popular);
 
     const search = await support.get('/v1/admin/email-domains?q=user@dropmail.me');
     assert.deepEqual(search.json.data.map(row => row.domain), ['dropmail.me']);
 
-    // Allowed by default: a throwaway address can still sign up until an admin blocks its domain.
-    assert.equal((await resellerSignup(`first-${Date.now()}@yopmail.com`)).status, 201);
+    assert.equal((await resellerSignup(`first-${Date.now()}@yopmail.com`)).json.error.code, 'email_domain_blocked', 'popular ones are blocked');
+    // Every other listed domain is allowed until an admin blocks it.
+    assert.equal((await resellerSignup(`first-${Date.now()}@0-mail.com`)).status, 201);
   });
 
   test('blocking a domain stops reseller and customer sign-ups on it and its subdomains, and allowing it again lets them in', async () => {
-    assert.equal((await support.patch('/v1/admin/email-domains/getnada.com', { blocked: true })).status, 403, 'support only reads');
-    const blocked = await operations.patch('/v1/admin/email-domains/getnada.com', { blocked: true, note: 'Throwaway inboxes' });
+    assert.equal((await support.patch('/v1/admin/email-domains/zetmail.com', { blocked: true })).status, 403, 'support only reads');
+    const blocked = await operations.patch('/v1/admin/email-domains/zetmail.com', { blocked: true, note: 'Throwaway inboxes' });
     assert.equal(blocked.status, 200, JSON.stringify(blocked.json));
     assert.deepEqual([blocked.json.blocked, blocked.json.note], [true, 'Throwaway inboxes']);
 
-    const reseller = await resellerSignup(`ada-${Date.now()}@GetNada.com`);
+    const reseller = await resellerSignup(`ada-${Date.now()}@ZetMail.com`);
     assert.equal(reseller.status, 400);
     assert.deepEqual([reseller.json.error.code, reseller.json.error.param], ['email_domain_blocked', 'email']);
-    assert.equal((await resellerSignup(`ada-${Date.now()}@inbox.getnada.com`)).json.error.code, 'email_domain_blocked', 'subdomains too');
-    assert.equal((await customerSignup(`chi-${Date.now()}@getnada.com`)).json.error.code, 'email_domain_blocked');
-    const code = await client(server.base, { autoIdempotency: true }).post('/v1/auth/signup/email', { email: `x-${Date.now()}@getnada.com` });
+    assert.equal((await resellerSignup(`ada-${Date.now()}@inbox.zetmail.com`)).json.error.code, 'email_domain_blocked', 'subdomains too');
+    assert.equal((await customerSignup(`chi-${Date.now()}@zetmail.com`)).json.error.code, 'email_domain_blocked');
+    const code = await client(server.base, { autoIdempotency: true }).post('/v1/auth/signup/email', { email: `x-${Date.now()}@zetmail.com` });
     assert.equal(code.json.error.code, 'email_domain_blocked', 'no sign-up code is sent');
     // A domain that only ends the same way is not caught.
-    assert.equal((await customerSignup(`chi-${Date.now()}@notgetnada.com`)).status, 201);
+    assert.equal((await customerSignup(`chi-${Date.now()}@notzetmail.com`)).status, 201);
 
     // Adding the address to an existing account is refused too.
     const owner = await resellerClient(server);
-    assert.equal((await owner.browser.post('/v1/auth/emails', { email: `other-${Date.now()}@getnada.com` })).json.error.code, 'email_domain_blocked');
+    assert.equal((await owner.browser.post('/v1/auth/emails', { email: `other-${Date.now()}@zetmail.com` })).json.error.code, 'email_domain_blocked');
 
-    const audit = await prisma.auditLog.findFirst({ where: { action: 'email_domain.blocked', targetId: 'getnada.com' } });
+    const audit = await prisma.auditLog.findFirst({ where: { action: 'email_domain.blocked', targetId: 'zetmail.com' } });
     assert.ok(audit);
 
-    assert.equal((await operations.patch('/v1/admin/email-domains/getnada.com', { blocked: false })).json.blocked, false);
-    assert.equal((await customerSignup(`chi2-${Date.now()}@getnada.com`)).status, 201);
+    assert.equal((await operations.patch('/v1/admin/email-domains/zetmail.com', { blocked: false })).json.blocked, false);
+    assert.equal((await customerSignup(`chi2-${Date.now()}@zetmail.com`)).status, 201);
   });
 
   test('admins add their own domains (blocked by default), remove only those, and block in bulk', async () => {
@@ -83,22 +85,20 @@ describe('email domains', () => {
     assert.equal((await customerSignup(`z2-${Date.now()}@fake-inbox.example`)).status, 201);
 
     assert.equal((await operations.post('/v1/admin/email-domains/bulk', { blocked: true })).json.error.code, 'parameter_missing', 'never everything by accident');
-    const bulk = await operations.post('/v1/admin/email-domains/bulk', { blocked: true, popular: true });
-    assert.equal(bulk.status, 201, JSON.stringify(bulk.json));
     const popular = await prisma.emailDomain.count({ where: { popular: true } });
-    assert.equal(bulk.json.changed, popular);
-    assert.equal((await resellerSignup(`b-${Date.now()}@mailinator.com`)).json.error.code, 'email_domain_blocked');
-    const counts = (await support.get('/v1/admin/email-domains?status=blocked')).json;
-    assert.equal(counts.counts.blocked, popular);
-
     const named = await operations.post('/v1/admin/email-domains/bulk', { blocked: false, domains: ['mailinator.com', 'YOPMAIL.com'] });
+    assert.equal(named.status, 201, JSON.stringify(named.json));
     assert.equal(named.json.changed, 2);
-    assert.equal((await operations.post('/v1/admin/email-domains/bulk', { blocked: false, all: true })).json.changed, popular - 2);
+    assert.equal((await resellerSignup(`b-${Date.now()}@mailinator.com`)).status, 201, 'allowed again');
+    const bulk = await operations.post('/v1/admin/email-domains/bulk', { blocked: true, popular: true });
+    assert.equal(bulk.json.changed, 2);
+    assert.equal((await support.get('/v1/admin/email-domains?status=blocked')).json.counts.blocked, popular);
+    assert.equal((await operations.post('/v1/admin/email-domains/bulk', { blocked: false, all: true })).json.changed, popular);
     assert.equal(await prisma.emailDomain.count({ where: { blocked: true } }), 0);
+    assert.equal((await operations.post('/v1/admin/email-domains/bulk', { blocked: true, popular: true })).json.changed, popular, 'back as they were');
   });
 
   test('refreshing from the list adds only new domains, allowed, and never changes the rest', async () => {
-    await operations.patch('/v1/admin/email-domains/mailinator.com', { blocked: true });
     const refreshed = await operations.post('/v1/admin/email-domains/refresh');
     assert.equal(refreshed.status, 201, JSON.stringify(refreshed.json));
     assert.deepEqual([refreshed.json.listed, refreshed.json.added], [3, 2]);
@@ -107,5 +107,75 @@ describe('email domains', () => {
     assert.equal((await prisma.emailDomain.findUniqueOrThrow({ where: { domain: 'mailinator.com' } })).blocked, true);
     assert.equal((await operations.post('/v1/admin/email-domains/refresh')).json.added, 0, 'safe to run again');
     assert.equal((await support.post('/v1/admin/email-domains/refresh')).status, 403);
+  });
+});
+
+describe('accounts already on a blocked domain', () => {
+  test('are warned at once, closed 24 hours later, kept while something stands in the way, and can be spared', async () => {
+    const { EmailDomainAccountsService } = await import('../dist/email-domains/accounts.js');
+    const { EmailService } = await import('../dist/notifications/email.service.js');
+    const accounts = server.app.get(EmailDomainAccountsService);
+    const outbox = server.app.get(EmailService).outbox;
+    const domain = `closing-${Date.now()}.example`;
+    assert.equal((await operations.post('/v1/admin/email-domains', { domain, blocked: false })).status, 201);
+
+    const stamp = Date.now();
+    const shopper = await customerSignup(`shopper-${stamp}@${domain}`);
+    const spared = await customerSignup(`spared-${stamp}@mail.${domain}`);
+    const owner = await resellerSignup(`owner-${stamp}@${domain}`);
+    const teamOwner = await resellerSignup(`team-${stamp}@${domain}`);
+    const keeper = await resellerSignup(`keeper-${stamp}@${domain}`);
+    for (const made of [shopper, spared, owner, teamOwner, keeper]) assert.equal(made.status, 201, JSON.stringify(made.json));
+    const ownerReseller = owner.json.memberships[0].reseller.id;
+    // Someone else still uses this reseller account: it is kept.
+    const staff = await prisma.user.create({ data: { realm: 'reseller', email: `staff-${stamp}@example.com`, name: 'Staff Member' } });
+    await prisma.resellerMember.create({ data: { resellerId: teamOwner.json.memberships[0].reseller.id, userId: staff.id, role: 'admin' } });
+
+    const now = new Date();
+    // Accounts earlier tests made on popular domains while they were allowed are found too: spared here, so the counts
+    // below are this test's own.
+    await accounts.run(now);
+    await prisma.emailDomainClosure.updateMany({ data: { sparedAt: now } });
+    assert.equal((await accounts.run(now)).found, 0, 'nothing on allowed domains');
+    assert.equal((await operations.patch(`/v1/admin/email-domains/${domain}`, { blocked: true })).json.blocked, true);
+
+    const first = await accounts.run(now);
+    assert.equal(first.found, 5);
+    assert.ok(outbox.some(mail => mail.to === `shopper-${stamp}@${domain}` && /closed in 24 hours/.test(mail.subject)));
+    assert.ok(outbox.some(mail => mail.to === `owner-${stamp}@${domain}` && /Seller HQ account will be closed/.test(mail.subject)));
+    assert.equal((await accounts.run(now)).found, 0, 'warned once');
+
+    // A reseller who made a permanent address primary is no longer on the list.
+    await prisma.user.update({ where: { id: keeper.json.user.id }, data: { email: `keeper-${stamp}@example.com` } });
+
+    const list = await support.get('/v1/admin/email-domains/accounts');
+    assert.equal(list.status, 200, JSON.stringify(list.json));
+    assert.equal(list.json.counts.waiting, 5);
+    const sparedRow = list.json.data.find(row => row.email === `spared-${stamp}@mail.${domain}`);
+    assert.equal((await support.post(`/v1/admin/email-domains/accounts/${sparedRow.id}/spare`)).status, 403);
+    assert.equal((await operations.post(`/v1/admin/email-domains/accounts/${sparedRow.id}/spare`)).json.status, 'spared');
+
+    // Not before the 24 hours.
+    const early = await accounts.run(new Date(now.getTime() + 60 * 60 * 1000));
+    assert.deepEqual([early.closed, early.cleared], [0, 1]);
+    assert.equal((await prisma.customer.findUniqueOrThrow({ where: { id: shopper.json.customer.id } })).deletedAt, null);
+
+    const due = await accounts.run(new Date(now.getTime() + 25 * 60 * 60 * 1000));
+    assert.deepEqual([due.closed, due.kept], [2, 1]);
+    const gone = await prisma.customer.findUniqueOrThrow({ where: { id: shopper.json.customer.id } });
+    assert.ok(gone.deletedAt);
+    assert.equal(gone.email.endsWith('@deleted.bitocard.invalid'), true);
+    const closedUser = await prisma.user.findUniqueOrThrow({ where: { id: owner.json.user.id } });
+    assert.deepEqual([closedUser.status, closedUser.email.endsWith('@deleted.bitocard.invalid')], ['disabled', true]);
+    assert.equal((await prisma.reseller.findUniqueOrThrow({ where: { id: ownerReseller } })).status, 'suspended');
+    assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: teamOwner.json.user.id } })).status, 'active');
+    assert.equal((await prisma.customer.findUniqueOrThrow({ where: { id: spared.json.customer.id } })).deletedAt, null);
+    assert.ok(await prisma.auditLog.findFirst({ where: { action: 'email_domain.account_closed', targetId: shopper.json.customer.id } }));
+
+    const after = (await support.get('/v1/admin/email-domains/accounts?status=kept')).json;
+    assert.deepEqual(after.data.map(row => [row.email, row.kept_reasons.map(reason => reason.code)]), [[`team-${stamp}@${domain}`, ['reseller_has_team']]]);
+    assert.equal(after.counts.closed, 2);
+    // A signed-in session of a closed account no longer works.
+    assert.equal((await accounts.run(new Date(now.getTime() + 26 * 60 * 60 * 1000))).closed, 0, 'closed once');
   });
 });

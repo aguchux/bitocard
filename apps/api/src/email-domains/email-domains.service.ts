@@ -4,6 +4,9 @@ import { ApiError } from '../common/errors/api-error.js';
 import { APP_CONFIG, type AppConfig } from '../config/config.js';
 import { PrismaService } from '../database/prisma.service.js';
 import type { EmailDomain, Prisma } from '../generated/prisma/client.js';
+import { popularDisposableDomains } from './popular.js';
+
+const popular = new Set<string>(popularDisposableDomains);
 
 const domainPattern = /^(?=.{3,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}$/;
 
@@ -68,8 +71,8 @@ const present = (row: EmailDomain) => ({
 
 /**
  * The library of throwaway email domains (mailinator.com, yopmail.com, dropmail.me…): seeded from a public list and
- * refreshed from it weekly, every domain allowed until an admin blocks it. A blocked domain, or any subdomain of it,
- * cannot sign up for a reseller or customer account, or be added to an account.
+ * refreshed from it weekly. The best-known providers are blocked by default, every other domain allowed until an admin
+ * blocks it. A blocked domain, or any subdomain of it, cannot sign up for a reseller or customer account, or be added to an account.
  */
 @Injectable()
 export class EmailDomainsService {
@@ -196,7 +199,8 @@ export class EmailDomainsService {
   }
 
   /**
-   * Reads the public list again and adds the domains it names that the library does not have yet, allowed. Never
+   * Reads the public list again and adds the domains it names that the library does not have yet, allowed (the
+   * popular ones blocked). Never
    * removes or unblocks anything, so a domain dropped from the list stays as the admins left it.
    */
   async refresh(actorId: string | null = null) {
@@ -213,7 +217,10 @@ export class EmailDomainsService {
     const domains = parseDomainList(text);
     let added = 0;
     for (let i = 0; i < domains.length; i += 1000) {
-      const result = await this.prisma.emailDomain.createMany({ data: domains.slice(i, i + 1000).map(domain => ({ domain })), skipDuplicates: true });
+      // The best-known throwaway providers arrive blocked, as they were seeded; the rest allowed.
+      const now = new Date();
+      const data = domains.slice(i, i + 1000).map(domain => (popular.has(domain) ? { domain, popular: true, blocked: true, blockedAt: now, note: 'Blocked by default: a well-known throwaway provider.' } : { domain }));
+      const result = await this.prisma.emailDomain.createMany({ data, skipDuplicates: true });
       added += result.count;
     }
     if (actorId || added) {

@@ -73,7 +73,20 @@ export class AccountDeletionService {
     if (blockers.length) throw conflict(blockers[0]!.code, blockers[0]!.message);
 
     const now = new Date();
-    const deleted = await this.prisma.$transaction(async tx => {
+    const deleted = await this.erase(customer.id, now);
+    if (!deleted) throw new ApiError(HttpStatus.NOT_FOUND, 'not_found_error', 'resource_missing', 'This account was already deleted.');
+    // Only that it happened: never the details that were removed.
+    await this.audit.record({ actorId: null, action: 'customer.account_deleted', targetType: 'customer', targetId: customer.id });
+    return { object: 'account_deletion' as const, deleted: true, deleted_at: now.toISOString() };
+  }
+
+  /**
+   * Removes the account's personal details for good, signs it out everywhere and forgets its devices, keeping its
+   * orders, payments and ledger. Claimed once: false when it was already deleted. Callers check `check()` first.
+   */
+  async erase(customerId: string, now = new Date()) {
+    const customer = { id: customerId };
+    return this.prisma.$transaction(async tx => {
       // Claimed once: a second request finds it gone.
       const claimed = await tx.customer.updateMany({
         where: { id: customer.id, deletedAt: null },
@@ -99,10 +112,6 @@ export class AccountDeletionService {
       await tx.notificationPreference.deleteMany({ where: { customerId: customer.id } });
       return true;
     });
-    if (!deleted) throw new ApiError(HttpStatus.NOT_FOUND, 'not_found_error', 'resource_missing', 'This account was already deleted.');
-    // Only that it happened: never the details that were removed.
-    await this.audit.record({ actorId: null, action: 'customer.account_deleted', targetType: 'customer', targetId: customer.id });
-    return { object: 'account_deletion' as const, deleted: true, deleted_at: now.toISOString() };
   }
 }
 

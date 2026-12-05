@@ -5486,3 +5486,29 @@ model EmailDomain {
   @@index([popular])
   @@map("email_domains")
 }
+
+/// An account found on a blocked email domain (`EmailDomainAccountsService`): a store customer or a Seller HQ person
+/// (`kind` `customer` or `user`). Warned at once, then closed 24 hours later (`close_after`) unless its address changed
+/// or the domain was allowed again (`cleared_at`), an admin spared it (`spared_at`), or money or open orders keep it
+/// (`kept_reason`, checked again every run). One row per account, reopened if it is found again.
+model EmailDomainClosure {
+  id            String    @id @default(uuid()) @db.Uuid
+  kind          String
+  subjectId     String    @map("subject_id") @db.Uuid
+  domain        String
+  foundAt       DateTime  @default(now()) @map("found_at")
+  closeAfter    DateTime  @map("close_after")
+  warnedAt      DateTime? @map("warned_at")
+  closedAt      DateTime? @map("closed_at")
+  clearedAt     DateTime? @map("cleared_at")
+  clearedReason String?   @map("cleared_reason")
+  keptReason    String?   @map("kept_reason")
+  sparedAt      DateTime? @map("spared_at")
+  sparedById    String?   @map("spared_by_id") @db.Uuid
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  @@unique([kind, subjectId])
+  @@index([closeAfter])
+  @@map("email_domain_closures")
+}

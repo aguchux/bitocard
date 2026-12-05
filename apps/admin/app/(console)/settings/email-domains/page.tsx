@@ -2,14 +2,18 @@
 
 import { useState } from "react";
 import { Ban, MailX, Plus, RefreshCw, ShieldCheck, Star } from "lucide-react";
-import { ActionDialog, Badge, Button, Card, DataTable, Dialog, errorMessage, Field, formatDateTime, Input, Notice, PageHeader, StatCard, Tabs, Toggle, useDebouncedValue, type Column } from "@bitocard/admin-ui";
+import { ActionDialog, Badge, Button, Card, CardHeader, DataTable, Dialog, errorMessage, Field, formatDateTime, Input, Notice, PageHeader, StatCard, Tabs, Toggle, useDebouncedValue, type Column } from "@bitocard/admin-ui";
 import { AdminShell, can, useAdmin } from "@bitocard/admin-ui/shell";
 import {
+  type EmailDomainAccount,
+  type EmailDomainAccountStatus,
   type EmailDomainFilter,
   type EmailDomainRow,
   useAddEmailDomainMutation,
   useBulkEmailDomainsMutation,
+  useEmailDomainAccountsQuery,
   useEmailDomainsQuery,
+  useSpareEmailDomainAccountMutation,
   useRefreshEmailDomainsMutation,
   useRemoveEmailDomainMutation,
   useUpdateEmailDomainMutation,
@@ -38,7 +42,7 @@ function AddDomainDialog({ open, onClose }: { open: boolean; onClose: () => void
     onClose();
   };
   return (
-    <Dialog open={open} onClose={close} title="Block a domain" description="Addresses on it, and on any of its subdomains, can no longer sign up or be added to an account.">
+    <Dialog open={open} onClose={close} title="Block a domain" description="Addresses on it, and on any of its subdomains, can no longer sign up or be added to an account. Accounts already using it are emailed and deleted 24 hours later.">
       <form
         className="space-y-4"
         onSubmit={async event => {
@@ -69,10 +73,110 @@ function AddDomainDialog({ open, onClose }: { open: boolean; onClose: () => void
   );
 }
 
+const accountStatusLabels: Record<EmailDomainAccountStatus, string> = { waiting: "Waiting", kept: "Kept", closed: "Deleted", spared: "Spared", cleared: "Cleared" };
+
+/**
+ * Accounts already open on a domain that was blocked afterwards: each is emailed at once and deleted 24 hours later,
+ * unless money or open orders keep it (checked again every hour) or an admin spares it.
+ */
+function BlockedAccounts({ editable }: { editable: boolean }) {
+  const [status, setStatus] = useState<EmailDomainAccountStatus>("waiting");
+  const accounts = useEmailDomainAccountsQuery(status);
+  const [spare] = useSpareEmailDomainAccountMutation();
+  const [problem, setProblem] = useState<string | null>(null);
+  const counts = accounts.data?.counts;
+  const columns: Array<Column<EmailDomainAccount>> = [
+    {
+      key: "who",
+      header: "Account",
+      cell: row => (
+        <div className="min-w-0">
+          <p className="truncate font-semibold text-ink">{row.name ?? "Unknown"}</p>
+          <p className="truncate text-xs text-slate-500">
+            {[row.email, row.kind === "customer" ? (row.store ? `Customer of ${row.store}` : "Customer") : row.resellers.length ? `Seller HQ: ${row.resellers.map(item => item.name).join(", ")}` : "Seller HQ"].filter(Boolean).join(" · ")}
+          </p>
+        </div>
+      ),
+    },
+    { key: "domain", header: "Domain", hideOnMobile: true, cell: row => row.domain },
+    {
+      key: "when",
+      header: status === "closed" ? "Deleted" : "Deletes",
+      hideOnMobile: true,
+      cell: row => <span className="text-sm text-slate-600">{formatDateTime(row.closed_at ?? row.close_after)}</span>,
+    },
+    {
+      key: "status",
+      header: "Status",
+      align: "right",
+      cell: row => (
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {row.kept_reasons.map(reason => (
+            <Badge key={reason.code} tone="amber">
+              {reason.label}
+            </Badge>
+          ))}
+          <Badge tone={row.status === "closed" ? "red" : row.status === "waiting" ? "amber" : "grey"}>{accountStatusLabels[row.status]}</Badge>
+          {editable && (row.status === "waiting" || row.status === "kept") ? (
+            <Button
+              variant="secondary"
+              onClick={async () => {
+                setProblem(null);
+                const result = await spare(row.id);
+                if ("error" in result && result.error) setProblem(errorMessage(result.error));
+              }}
+            >
+              Spare
+            </Button>
+          ) : null}
+        </div>
+      ),
+    },
+  ];
+  return (
+    <Card>
+      <CardHeader
+        title="Accounts on blocked domains"
+        description="Accounts made before their domain was blocked are emailed at once and deleted 24 hours later: personal details removed and signed out everywhere, orders and the ledger kept. A reseller who makes a permanent address primary keeps theirs. Money, open orders, trades or payouts keep an account until they are settled."
+      />
+      <div className="px-4 pb-3 sm:px-6">
+        <Tabs
+          label="Accounts"
+          variant="pills"
+          value={status}
+          onChange={setStatus}
+          items={[
+            { value: "waiting", label: `Waiting${counts ? ` (${counts.waiting})` : ""}` },
+            { value: "kept", label: `Kept${counts ? ` (${counts.kept})` : ""}` },
+            { value: "closed", label: `Deleted${counts ? ` (${counts.closed})` : ""}` },
+            { value: "spared", label: "Spared" },
+          ]}
+        />
+      </div>
+      {problem ? (
+        <div className="px-4 pb-3 sm:px-6">
+          <Notice tone="red">{problem}</Notice>
+        </div>
+      ) : null}
+      <DataTable
+        searchable={false}
+        columns={columns}
+        rows={accounts.data?.data}
+        rowKey={row => row.id}
+        loading={accounts.isLoading}
+        error={accounts.error ? errorMessage(accounts.error) : null}
+        onRetry={accounts.refetch}
+        empty="No accounts here."
+      />
+    </Card>
+  );
+}
+
 /**
  * Settings > Email domains: the library of throwaway and generated email domains (mailinator.com, yopmail.com,
- * dropmail.me…), from the public list of disposable domains (refreshed weekly) and added by hand. Every domain is
- * allowed until operations block it; a blocked one cannot sign up for a reseller or customer account.
+ * dropmail.me…), from the public list of disposable domains (refreshed weekly) and added by hand. The best known are
+ * blocked by default, every other domain allowed until operations block it; a blocked one cannot sign up for a reseller
+ * or customer account, and accounts already on it are deleted 24 hours after a warning.
  */
 export default function EmailDomainsPage() {
   const admin = useAdmin();
@@ -159,7 +263,7 @@ export default function EmailDomainsPage() {
     <AdminShell section="settings" current="/settings/email-domains" crumbs={[{ label: "Settings", href: "/settings" }, { label: "Email domains" }]}>
       <PageHeader
         title="Email domains"
-        description="Throwaway and generated email providers. Every domain is allowed until you block it; addresses on a blocked domain (or its subdomains) cannot sign up for a reseller or customer account, or be added to one."
+        description="Throwaway and generated email providers. The best known are blocked by default; every other domain is allowed until you block it. Addresses on a blocked domain (or its subdomains) cannot sign up or be added to an account, and accounts already using one are emailed and deleted 24 hours later."
         actions={
           editable ? (
             <div className="flex flex-wrap gap-2">
@@ -251,6 +355,8 @@ export default function EmailDomainsPage() {
         ) : null}
       </Card>
 
+      <BlockedAccounts editable={editable} />
+
       <AddDomainDialog open={adding} onClose={() => setAdding(false)} />
       <ActionDialog
         open={bulkAction !== null}
@@ -258,7 +364,7 @@ export default function EmailDomainsPage() {
         requireReason={false}
         tone={bulkAction ? "danger" : "primary"}
         title={bulkAction ? "Block these domains?" : "Allow these domains?"}
-        description={`This ${bulkAction ? "blocks" : "allows"} ${shownLabel}${q ? ` matching “${q}”` : ""}: ${data?.matched.toLocaleString() ?? 0} in all.${bulkAction ? " Addresses on them can no longer sign up." : ""}`}
+        description={`This ${bulkAction ? "blocks" : "allows"} ${shownLabel}${q ? ` matching “${q}”` : ""}: ${data?.matched.toLocaleString() ?? 0} in all.${bulkAction ? " Addresses on them can no longer sign up, and accounts already using them are emailed and deleted 24 hours later." : ""}`}
         confirmLabel={bulkAction ? "Block them" : "Allow them"}
         onConfirm={async () => {
           const result = await bulk({ blocked: Boolean(bulkAction), ...(view === "all" && !q ? { all: true } : filter) }).unwrap();

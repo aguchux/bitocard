@@ -19,6 +19,7 @@ import { HelenModule } from '../helen/helen.module.js';
 import { ClassifiedsModule } from '../classifieds/classifieds.module.js';
 import { ShopAssistantModule } from '../classifieds/assistant/assistant.module.js';
 import { ResaleModule } from '../resale/resale.module.js';
+import { EmailDomainAccountsModule } from '../email-domains/accounts.js';
 
-@Module({ imports: [CheckoutModule, FxModule, PaymentsModule, PayoutsModule, BillingModule, OrdersModule, IdentityModule, ResellerIntegrationsModule, DomainsModule, StoresModule, SupportModule, HelenModule, ClassifiedsModule, ShopAssistantModule, ResaleModule, GiftCardSalesModule, AirtimeModule, BankDepositsModule, GiftsModule], controllers: [CronController] })
+@Module({ imports: [CheckoutModule, FxModule, PaymentsModule, PayoutsModule, BillingModule, OrdersModule, IdentityModule, ResellerIntegrationsModule, DomainsModule, StoresModule, SupportModule, HelenModule, ClassifiedsModule, ShopAssistantModule, ResaleModule, GiftCardSalesModule, AirtimeModule, BankDepositsModule, GiftsModule, EmailDomainAccountsModule], controllers: [CronController] })
 export class CronModule {}

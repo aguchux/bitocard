@@ -27,6 +27,6 @@ import { StoreSellers } from './store-sellers.js';
   imports: [AuthModule, CatalogueModule, FeesModule, FxModule, IdentityModule, OrdersModule, PaymentsModule, ResellerIntegrationsModule, SettingsModule, StoresModule],
   controllers: [CustomerNotificationsController, CustomerAccountController, AccountDeletionController, CheckoutController, CustomerWalletController, StoreCustomersController, AdminStoreCustomersController],
   providers: [CustomersService, AccountDeletionService, HandoffService, CustomerGuard, TransactionPinService, TransactionPinGuard, CheckoutService, CustomerWalletsService, HouseService, StoreSellers, StoreCustomersService],
-  exports: [CheckoutService, HouseService, CustomersService, StoreSellers, CustomerWalletsService, TransactionPinService, TransactionPinGuard],
+  exports: [CheckoutService, HouseService, CustomersService, AccountDeletionService, StoreSellers, CustomerWalletsService, TransactionPinService, TransactionPinGuard],
 })
 export class CheckoutModule {}

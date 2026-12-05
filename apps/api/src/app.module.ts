@@ -69,6 +69,7 @@ import { ResellerLimitsModule } from './resellers/limits.js';
 import { ThemeModule } from './theme/theme.module.js';
 import { AppConfigModule } from './app-config/app-config.controller.js';
 import { EmailDomainsModule } from './email-domains/email-domains.controller.js';
+import { EmailDomainAccountsModule } from './email-domains/accounts.js';
 
 export type AppOptions = {
   /** Database driver adapter to use instead of DATABASE_URL (tests use an in-process Postgres). */
@@ -90,6 +91,7 @@ export class AppModule {
         NotificationsModule,
         AuditModule,
         EmailDomainsModule,
+        EmailDomainAccountsModule,
         CountriesModule,
         SettingsModule,
         ResellerLimitsModule,

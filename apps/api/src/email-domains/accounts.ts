@@ -1,0 +1,352 @@
+import { Controller, Get, HttpStatus, Inject, Injectable, Logger, Module, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
+import { ApiExcludeController } from '@nestjs/swagger';
+import { IsIn, IsOptional } from 'class-validator';
+import { AuditService } from '../audit/audit.service.js';
+import { AdminRoles, type Caller, CurrentCaller, RealmOnly, SessionOnly } from '../auth/caller.js';
+import { CheckoutModule } from '../checkout/checkout.module.js';
+import { ApiError } from '../common/errors/api-error.js';
+import { APP_CONFIG, type AppConfig } from '../config/config.js';
+import { adminId } from '../countries/countries.controller.js';
+import { AccountDeletionService } from '../customers/account-deletion.js';
+import { PrismaService } from '../database/prisma.service.js';
+import type { EmailDomainClosure, Prisma } from '../generated/prisma/client.js';
+import { EmailService, type EmailMessage } from '../notifications/email.service.js';
+import { ProductOnly } from '../products/product.js';
+import { EmailDomainsService } from './email-domains.service.js';
+
+/** How long an account found on a blocked domain has before it is closed. */
+export const closeAfterMs = 24 * 60 * 60 * 1000;
+const batch = 500;
+
+export type ClosureKind = 'customer' | 'user';
+export type ClosureStatus = 'waiting' | 'kept' | 'closed' | 'spared' | 'cleared';
+
+const escape = (value: string) => value.replace(/[&<>"']/g, char => `&#${char.charCodeAt(0)};`);
+const when = (date: Date) => `${date.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+
+function message(to: string, subject: string, paragraphs: string[]): EmailMessage {
+  const html = [
+    '<div style="font-family:Arial,sans-serif;max-width:480px;margin:auto;color:#070f4c">',
+    `<h1 style="font-size:20px">${escape(subject)}</h1>`,
+    ...paragraphs.map(paragraph => `<p style="font-size:15px;line-height:1.5">${escape(paragraph)}</p>`),
+    '</div>',
+  ].join('');
+  return { to, subject, html, text: [subject, '', ...paragraphs].join('\n') };
+}
+
+export function customerWarningEmail(to: string, input: { store: string; domain: string; closeAt: Date }) {
+  return message(to, `Your ${input.store} account will be closed in 24 hours`, [
+    `Addresses from ${input.domain} are temporary inboxes, which ${input.store} no longer accepts. Your account (${to}) will be closed on ${when(input.closeAt)}, and its personal details removed.`,
+    'Orders you have already made stay on record. If your wallet still holds money, or an order or trade is still open, the account stays open until that is settled.',
+    `To keep shopping, sign up again with a permanent address, such as your personal or work email. Questions? Contact ${input.store}'s support.`,
+  ]);
+}
+
+export function resellerWarningEmail(to: string, input: { domain: string; closeAt: Date; settingsUrl: string }) {
+  return message(to, 'Your Seller HQ account will be closed in 24 hours', [
+    `Addresses from ${input.domain} are temporary inboxes, which BitoCard no longer accepts. Your Seller HQ sign-in (${to}) will be closed on ${when(input.closeAt)}.`,
+    `To keep it, add a permanent email address in Seller HQ (${input.settingsUrl}), confirm it, and make it your primary address before then.`,
+    'If your account still holds money or has open orders or payouts, it is not closed until they are settled.',
+  ]);
+}
+
+const statusOf = (row: EmailDomainClosure): ClosureStatus =>
+  row.closedAt ? 'closed' : row.sparedAt ? 'spared' : row.clearedAt ? 'cleared' : row.keptReason ? 'kept' : 'waiting';
+
+const keptLabels: Record<string, string> = {
+  account_has_money: 'Wallet holds money',
+  account_has_open_orders: 'Orders still open',
+  account_has_gift_card_sales: 'Gift card sale being checked',
+  account_has_airtime_trades: 'Airtime trades open',
+  account_has_bank_deposits: 'Bank deposit open',
+  account_has_payouts: 'Payout on its way',
+  reseller_has_money: 'Reseller wallet holds money',
+  reseller_has_open_orders: 'Reseller orders still processing',
+  reseller_has_payouts: 'Reseller payout on its way',
+  reseller_has_team: 'Other team members still use the account',
+};
+
+/**
+ * Accounts already open on an email domain an admin has since blocked: store customers and Seller HQ people. Each one
+ * found is emailed at once and closed 24 hours later, unless by then its address is no longer on a blocked domain (a
+ * reseller made a permanent address primary, or the domain was allowed again) or an admin spared it. An account still
+ * holding money, or with open orders, trades or payouts, is kept until they are settled (checked again every run), so
+ * nothing owed is lost. Closing removes the personal details and signs it out everywhere, keeping orders, payments and
+ * the ledger (as a customer deleting their own account does); a reseller owner's business is suspended.
+ */
+@Injectable()
+export class EmailDomainAccountsService {
+  private readonly logger = new Logger('EmailDomainAccounts');
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly domains: EmailDomainsService,
+    private readonly deletion: AccountDeletionService,
+    private readonly email: EmailService,
+    private readonly audit: AuditService,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
+  ) {}
+
+  /** The hourly job: new accounts on blocked domains warned, due ones closed or kept. Safe to run twice or late. */
+  async run(now = new Date()) {
+    const found = await this.find(now);
+    const settled = await this.settle(now);
+    return { found, ...settled };
+  }
+
+  /**
+   * Accounts on a blocked domain (the domain itself or one or two levels below it) without an open, closed or spared
+   * row. New sign-ups on blocked domains are refused, so these are accounts made before their domain was blocked.
+   */
+  private async find(now: Date) {
+    const customers = await this.prisma.$queryRaw<Array<{ id: string; domain: string }>>`
+      SELECT DISTINCT ON (c.id) c.id, d.domain
+      FROM customers c
+      CROSS JOIN LATERAL (SELECT lower(split_part(c.email, '@', 2)) AS ed) e
+      JOIN email_domains d ON d.blocked AND d.domain IN (e.ed, regexp_replace(e.ed, '^[^.]+\\.', ''), regexp_replace(e.ed, '^([^.]+\\.){2}', ''))
+      LEFT JOIN email_domain_closures x ON x.kind = 'customer' AND x.subject_id = c.id
+      WHERE c.deleted_at IS NULL AND c.status = 'active' AND (x.id IS NULL OR (x.cleared_at IS NOT NULL AND x.spared_at IS NULL))
+      ORDER BY c.id
+      LIMIT ${batch}`;
+    const users = await this.prisma.$queryRaw<Array<{ id: string; domain: string }>>`
+      SELECT DISTINCT ON (u.id) u.id, d.domain
+      FROM users u
+      CROSS JOIN LATERAL (SELECT lower(split_part(u.email, '@', 2)) AS ed) e
+      JOIN email_domains d ON d.blocked AND d.domain IN (e.ed, regexp_replace(e.ed, '^[^.]+\\.', ''), regexp_replace(e.ed, '^([^.]+\\.){2}', ''))
+      LEFT JOIN email_domain_closures x ON x.kind = 'user' AND x.subject_id = u.id
+      WHERE u.realm = 'reseller' AND u.status = 'active' AND (x.id IS NULL OR (x.cleared_at IS NOT NULL AND x.spared_at IS NULL))
+      ORDER BY u.id
+      LIMIT ${batch}`;
+    const closeAfter = new Date(now.getTime() + closeAfterMs);
+    let count = 0;
+    for (const [kind, rows] of [['customer', customers], ['user', users]] as const) {
+      for (const row of rows) {
+        const reopened = { domain: row.domain, foundAt: now, closeAfter, warnedAt: null, closedAt: null, clearedAt: null, clearedReason: null, keptReason: null };
+        const closure = await this.prisma.emailDomainClosure.upsert({
+          where: { kind_subjectId: { kind, subjectId: row.id } },
+          create: { kind, subjectId: row.id, domain: row.domain, foundAt: now, closeAfter },
+          update: reopened,
+        });
+        await this.warn(closure).catch(error => this.logger.warn({ err: error, closureId: closure.id }, 'Could not send the closure warning'));
+        count += 1;
+      }
+    }
+    return count;
+  }
+
+  private async warn(closure: EmailDomainClosure) {
+    if (closure.kind === 'customer') {
+      const customer = await this.prisma.customer.findUnique({ where: { id: closure.subjectId }, include: { store: { select: { name: true, resellerId: true } } } });
+      if (!customer) return;
+      await this.email.send(customerWarningEmail(customer.email, { store: customer.store.name, domain: closure.domain, closeAt: closure.closeAfter }));
+    } else {
+      const user = await this.prisma.user.findUnique({ where: { id: closure.subjectId } });
+      if (!user) return;
+      await this.email.send(resellerWarningEmail(user.email, { domain: closure.domain, closeAt: closure.closeAfter, settingsUrl: `${this.config.DASHBOARD_URL}/settings` }));
+    }
+    await this.prisma.emailDomainClosure.update({ where: { id: closure.id }, data: { warnedAt: new Date() } });
+  }
+
+  /** Every open row: cleared when the address is no longer blocked, closed when due and nothing keeps it, else kept. */
+  private async settle(now: Date) {
+    const open = await this.prisma.emailDomainClosure.findMany({ where: { closedAt: null, clearedAt: null, sparedAt: null }, orderBy: { closeAfter: 'asc' }, take: batch });
+    let closed = 0;
+    let kept = 0;
+    let cleared = 0;
+    for (const row of open) {
+      const subject = await this.subject(row);
+      const reason = !subject ? 'gone' : !(await this.domains.blockedDomain(subject.email)) ? 'address_allowed' : null;
+      if (reason) {
+        await this.prisma.emailDomainClosure.updateMany({ where: { id: row.id, closedAt: null }, data: { clearedAt: now, clearedReason: reason, keptReason: null } });
+        cleared += 1;
+        continue;
+      }
+      if (row.closeAfter > now) continue;
+      const blockers = row.kind === 'customer' ? await this.customerBlockers(row.subjectId) : await this.userBlockers(row.subjectId);
+      if (blockers.length) {
+        const keptReason = blockers.join(',');
+        if (keptReason !== row.keptReason) await this.prisma.emailDomainClosure.update({ where: { id: row.id }, data: { keptReason } });
+        kept += 1;
+        continue;
+      }
+      const done = row.kind === 'customer' ? await this.deletion.erase(row.subjectId, now) : await this.eraseUser(row.subjectId, now);
+      await this.prisma.emailDomainClosure.update({ where: { id: row.id }, data: { closedAt: now, keptReason: null } });
+      if (done) {
+        // Only that it happened and why: never the details that were removed.
+        await this.audit.record({ actorId: null, action: 'email_domain.account_closed', targetType: row.kind, targetId: row.subjectId, after: { domain: row.domain } });
+        closed += 1;
+      }
+    }
+    return { closed, kept, cleared };
+  }
+
+  /** The account as it is now, or null when it was deleted or disabled meanwhile. */
+  private async subject(row: EmailDomainClosure) {
+    if (row.kind === 'customer') {
+      const customer = await this.prisma.customer.findUnique({ where: { id: row.subjectId } });
+      return customer && !customer.deletedAt && customer.status === 'active' ? customer : null;
+    }
+    const user = await this.prisma.user.findUnique({ where: { id: row.subjectId } });
+    return user && user.status === 'active' ? user : null;
+  }
+
+  private async customerBlockers(customerId: string) {
+    const customer = await this.prisma.customer.findUnique({ where: { id: customerId } });
+    if (!customer) return [];
+    return (await this.deletion.check(customer)).blockers.map(blocker => blocker.code);
+  }
+
+  /** A person who owns a reseller account closes only once it holds no money, nothing is processing and nobody else uses it. */
+  private async userBlockers(userId: string) {
+    const owned = await this.prisma.resellerMember.findMany({ where: { userId, role: 'owner' }, select: { resellerId: true } });
+    const blockers = new Set<string>();
+    for (const { resellerId } of owned) {
+      const [money, orders, payouts, team] = await Promise.all([
+        this.prisma.ledgerAccount.count({ where: { resellerId, customerId: null, mode: 'live', balanceMinor: { not: 0n } } }),
+        this.prisma.order.count({ where: { resellerId, status: 'processing' } }),
+        this.prisma.payout.count({ where: { resellerId, status: { in: ['pending', 'processing'] } } }),
+        this.prisma.resellerMember.count({ where: { resellerId, userId: { not: userId }, user: { status: 'active' } } }),
+      ]);
+      if (money) blockers.add('reseller_has_money');
+      if (orders) blockers.add('reseller_has_open_orders');
+      if (payouts) blockers.add('reseller_has_payouts');
+      if (team) blockers.add('reseller_has_team');
+    }
+    return [...blockers];
+  }
+
+  /**
+   * Closes a Seller HQ person: their personal details and sign-ins removed, signed out everywhere, devices forgotten,
+   * other teams left; a reseller account they own is suspended (its records stay). Claimed once.
+   */
+  private async eraseUser(userId: string, now: Date) {
+    return this.prisma.$transaction(async tx => {
+      const claimed = await tx.user.updateMany({
+        where: { id: userId, status: 'active' },
+        data: {
+          email: `deleted.${userId}@deleted.bitocard.invalid`,
+          name: 'Deleted account',
+          passwordHash: null,
+          phone: null,
+          phoneVerifiedAt: null,
+          status: 'disabled',
+          mfaMethod: null,
+          mfaEnabledAt: null,
+          mfaRecoveryCodeHashes: [],
+          mfaSetupMethod: null,
+          mfaSetupSecretEncrypted: null,
+          mfaSetupAt: null,
+        },
+      });
+      if (claimed.count === 0) return false;
+      await tx.userEmail.deleteMany({ where: { userId } });
+      await tx.userPhone.deleteMany({ where: { userId } });
+      await tx.oAuthAccount.deleteMany({ where: { userId } });
+      await tx.verificationCode.deleteMany({ where: { userId } });
+      await tx.session.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: now } });
+      await tx.device.deleteMany({ where: { userId } });
+      await tx.notificationPreference.deleteMany({ where: { userId } });
+      const owned = await tx.resellerMember.findMany({ where: { userId, role: 'owner' }, select: { resellerId: true } });
+      await tx.resellerMember.deleteMany({ where: { userId, role: { not: 'owner' } } });
+      if (owned.length) await tx.reseller.updateMany({ where: { id: { in: owned.map(item => item.resellerId) }, house: false }, data: { status: 'suspended' } });
+      return true;
+    });
+  }
+
+  // ---- Admins ----
+
+  async list(filter: { status?: ClosureStatus }) {
+    const where: Prisma.EmailDomainClosureWhereInput =
+      filter.status === 'closed'
+        ? { closedAt: { not: null } }
+        : filter.status === 'spared'
+          ? { sparedAt: { not: null }, closedAt: null }
+          : filter.status === 'cleared'
+            ? { clearedAt: { not: null }, sparedAt: null, closedAt: null }
+            : filter.status === 'kept'
+              ? { closedAt: null, clearedAt: null, sparedAt: null, keptReason: { not: null } }
+              : { closedAt: null, clearedAt: null, sparedAt: null, keptReason: null };
+    const open = { closedAt: null, clearedAt: null, sparedAt: null };
+    const [rows, waiting, kept, closed] = await Promise.all([
+      this.prisma.emailDomainClosure.findMany({ where, orderBy: { closeAfter: 'asc' }, take: 200 }),
+      this.prisma.emailDomainClosure.count({ where: { ...open, keptReason: null } }),
+      this.prisma.emailDomainClosure.count({ where: { ...open, keptReason: { not: null } } }),
+      this.prisma.emailDomainClosure.count({ where: { closedAt: { not: null } } }),
+    ]);
+    const customerIds = rows.filter(row => row.kind === 'customer').map(row => row.subjectId);
+    const userIds = rows.filter(row => row.kind === 'user').map(row => row.subjectId);
+    const [customers, users] = await Promise.all([
+      this.prisma.customer.findMany({ where: { id: { in: customerIds } }, select: { id: true, name: true, email: true, store: { select: { name: true } } } }),
+      this.prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true, email: true, memberships: { select: { role: true, reseller: { select: { id: true, name: true } } } } } }),
+    ]);
+    return {
+      object: 'list' as const,
+      counts: { waiting, kept, closed },
+      data: rows.map(row => {
+        const customer = customers.find(item => item.id === row.subjectId);
+        const user = users.find(item => item.id === row.subjectId);
+        const reasons = row.keptReason?.split(',').filter(Boolean) ?? [];
+        return {
+          object: 'email_domain_account' as const,
+          id: row.id,
+          kind: row.kind as ClosureKind,
+          subject_id: row.subjectId,
+          name: customer?.name ?? user?.name ?? null,
+          email: customer?.email ?? user?.email ?? null,
+          store: customer?.store.name ?? null,
+          resellers: user?.memberships.map(item => ({ id: item.reseller.id, name: item.reseller.name, role: item.role })) ?? [],
+          domain: row.domain,
+          status: statusOf(row),
+          found_at: row.foundAt.toISOString(),
+          close_after: row.closeAfter.toISOString(),
+          warned_at: row.warnedAt?.toISOString() ?? null,
+          closed_at: row.closedAt?.toISOString() ?? null,
+          cleared_reason: row.clearedReason,
+          kept_reasons: reasons.map(code => ({ code, label: keptLabels[code] ?? code })),
+        };
+      }),
+    };
+  }
+
+  /** An admin keeps an account open whatever its domain: it is never found or closed for it again. */
+  async spare(actorId: string | null, id: string) {
+    const row = await this.prisma.emailDomainClosure.findUnique({ where: { id } });
+    if (!row) throw new ApiError(HttpStatus.NOT_FOUND, 'not_found_error', 'resource_missing', 'No such account.');
+    if (row.closedAt) throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'account_closed', 'This account was already closed.');
+    if (!row.sparedAt) {
+      await this.prisma.emailDomainClosure.update({ where: { id }, data: { sparedAt: new Date(), sparedById: actorId } });
+      await this.audit.record({ actorId, action: 'email_domain.account_spared', targetType: row.kind, targetId: row.subjectId, after: { domain: row.domain } });
+    }
+    return { object: 'email_domain_account' as const, id, status: 'spared' as const };
+  }
+}
+
+class ListDto {
+  @IsOptional() @IsIn(['waiting', 'kept', 'closed', 'spared', 'cleared'])
+  status?: ClosureStatus;
+}
+
+/** Admin Settings > Email domains, accounts on blocked domains: waiting to close, kept, closed; operations spare one. */
+@ApiExcludeController()
+@ProductOnly('bitocard')
+@SessionOnly()
+@RealmOnly('admin')
+@AdminRoles('operations', 'support', 'finance')
+@Controller('admin/email-domains/accounts')
+export class AdminEmailDomainAccountsController {
+  constructor(private readonly accounts: EmailDomainAccountsService) {}
+
+  @Get()
+  list(@Query() query: ListDto) {
+    return this.accounts.list(query);
+  }
+
+  @Post(':id/spare')
+  @AdminRoles('operations')
+  spare(@CurrentCaller() caller: Caller, @Param('id', ParseUUIDPipe) id: string) {
+    return this.accounts.spare(adminId(caller), id);
+  }
+}
+
+@Module({ imports: [CheckoutModule], controllers: [AdminEmailDomainAccountsController], providers: [EmailDomainAccountsService], exports: [EmailDomainAccountsService] })
+export class EmailDomainAccountsModule {}

@@ -19,6 +19,7 @@ export const jobOwners: Readonly<Record<string, Product>> = {
   gifts: 'bitocard',
   helen: 'bitocard',
   'email-domains': 'bitocard',
+  'email-domain-accounts': 'bitocard',
   classifieds: 'udozo',
 };
 
