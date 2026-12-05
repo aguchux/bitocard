@@ -223,7 +223,7 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "BitoCard uses your photos when you sell a gift card: photos of the card for checking.",
+          "photosPermission": "BitoCard uses a photo you choose when you sell a gift card (photos of the card for checking) or add a picture to a gift you send.",
           "cameraPermission": "BitoCard uses the camera when you photograph a gift card you are selling.",
           "microphonePermission": false
         }
