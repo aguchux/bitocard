@@ -142,6 +142,11 @@ export const switchDefinitions = {
     description:
       "SHQ shows the reseller's owner and admins a short guide to creating their first store until they have one: at most three times each, at least 10 minutes apart, closing it or not. On unless switched off.",
   },
+  phone_verification_required: {
+    scopes: ['global', 'country', 'reseller'],
+    description:
+      "Every store customer and every Seller HQ team member must confirm at least one mobile number (a code texted through the market's SMS providers) before using their account: until then only adding the number, their profile, email confirmation and signing out work. A reseller's switch covers their team and their stores' customers; bitocard.com's customers follow their country. Never asked where the market has no SMS provider. Off: confirming a number stays optional.",
+  },
   storefront_install_prompt: {
     scopes: ['global', 'country'],
     description:

@@ -11,6 +11,7 @@ import type { Customer } from '../generated/prisma/client.js';
 import { ProductOnly } from '../products/product.js';
 import { CurrentCustomer, type CustomerCaller, CustomerGuard } from './customer-session.js';
 import { CustomersService } from './customers.service.js';
+import { AllowPhonePending } from '../auth/phone-requirement.js';
 
 const conflict = (code: string, message: string) => new ApiError(HttpStatus.CONFLICT, 'conflict_error', code, message);
 
@@ -128,6 +129,7 @@ class DeleteAccountDto {
 @Public()
 @UseGuards(CustomerGuard)
 @ProductOnly('bitocard')
+@AllowPhonePending()
 @Controller('store/account')
 export class AccountDeletionController {
   constructor(private readonly deletion: AccountDeletionService) {}

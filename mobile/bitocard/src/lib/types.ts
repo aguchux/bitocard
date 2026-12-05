@@ -8,6 +8,8 @@ export type Customer = {
   email_verified: boolean;
   phone: string | null;
   phone_verified: boolean;
+  /** BitoCard requires a confirmed mobile number and this account has none: only adding one works until it does. */
+  phone_verification_required?: boolean;
   transaction_pin_set: boolean;
   /** Fixed at sign-up: the wallet, checkouts and prices are in its currency. Null for older accounts until chosen. */
   country: string | null;

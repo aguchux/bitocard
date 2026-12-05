@@ -12,6 +12,8 @@ import { customerCodeEmail } from '../notifications/templates.js';
 import { houseSubdomain } from './store-key.js';
 import { houseStoreId } from '../checkout/house-ids.js';
 import { EmailDomainsService } from '../email-domains/email-domains.service.js';
+import { rankedSmsProviders } from '../notifications/sms-providers.js';
+import { customerNeedsPhone } from '../auth/phone-requirement.js';
 
 const minute = 60 * 1000;
 /** Customers stay signed in for 30 days on the store's own cookie. */
@@ -36,7 +38,7 @@ export const maxPhones = 5;
 const phoneInUse = () => new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'phone_in_use', 'Another account already uses this number.', 'phone');
 const phoneLimit = () => new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'phone_limit', `You can have up to ${maxPhones} mobile numbers. Remove one first.`, 'phone');
 
-export function presentCustomer(customer: Customer & { market?: Pick<Country, 'currency' | 'smsProvider'> | null }) {
+export function presentCustomer(customer: Customer & { market?: Pick<Country, 'currency' | 'smsProvider' | 'smsProviders'> | null }) {
   return {
     object: 'customer' as const,
     id: customer.id,
@@ -45,7 +47,7 @@ export function presentCustomer(customer: Customer & { market?: Pick<Country, 'c
     email_verified: customer.emailVerifiedAt !== null,
     phone: customer.phone,
     phone_verified: customer.phoneVerifiedAt !== null,
-    phone_verification_available: Boolean(customer.market?.smsProvider),
+    phone_verification_available: Boolean(customer.market && rankedSmsProviders(customer.market).length),
     transaction_pin_set: Boolean(customer.transactionPinHash),
     /** Chosen at sign-up and then fixed: the wallet, checkouts and prices are in its currency. Null until chosen (older accounts). */
     country: customer.country,
@@ -156,6 +158,15 @@ export class CustomersService {
   async present(customer: Customer & { market?: Country | null }) {
     const market = customer.market ?? (customer.country ? await this.prisma.country.findUnique({ where: { code: customer.country } }) : null);
     return presentCustomer({ ...customer, market });
+  }
+
+  /**
+   * The signed-in customer's own view: as `present`, plus whether they must still confirm a mobile number before
+   * anything but their account works (`phone_verification_required` switched on, none confirmed, codes texted there).
+   */
+  async describe(customer: CustomerWithStore) {
+    const market = customer.market ?? (customer.country ? await this.prisma.country.findUnique({ where: { code: customer.country } }) : null);
+    return { ...presentCustomer({ ...customer, market }), phone_verification_required: await customerNeedsPhone(this.prisma, { ...customer, market }) };
   }
 
   /**

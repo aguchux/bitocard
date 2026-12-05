@@ -1711,6 +1711,7 @@
                     "reseller_two_step": false,
                     "shq_install_prompt": false,
                     "shq_store_guide": true,
+                    "phone_verification_required": false,
                     "storefront_install_prompt": false,
                     "gift_card_selling": false,
                     "reseller_gift_card_buyback": false,
@@ -8231,7 +8232,8 @@
                     "pending": false,
                     "setup_required": false,
                     "method": "authenticator"
-                  }
+                  },
+                  "phone_required_for": []
                 }
               }
             }
@@ -8334,7 +8336,8 @@
                     "pending": false,
                     "setup_required": false,
                     "method": "authenticator"
-                  }
+                  },
+                  "phone_required_for": []
                 }
               }
             }
@@ -8472,7 +8475,8 @@
                     "pending": false,
                     "setup_required": false,
                     "method": "authenticator"
-                  }
+                  },
+                  "phone_required_for": []
                 }
               }
             }
@@ -8635,7 +8639,8 @@
                     "pending": false,
                     "setup_required": false,
                     "method": "authenticator"
-                  }
+                  },
+                  "phone_required_for": []
                 }
               }
             }
@@ -8896,7 +8901,8 @@
                     "pending": false,
                     "setup_required": false,
                     "method": "authenticator"
-                  }
+                  },
+                  "phone_required_for": []
                 }
               }
             }
@@ -9115,7 +9121,8 @@
                     "pending": false,
                     "setup_required": false,
                     "method": "authenticator"
-                  }
+                  },
+                  "phone_required_for": []
                 }
               }
             }
@@ -10164,7 +10171,8 @@
                     "pending": false,
                     "setup_required": false,
                     "method": "authenticator"
-                  }
+                  },
+                  "phone_required_for": []
                 }
               }
             }
@@ -40505,6 +40513,7 @@
               "reseller_two_step",
               "shq_install_prompt",
               "shq_store_guide",
+              "phone_verification_required",
               "storefront_install_prompt"
             ],
             "additionalProperties": false,
@@ -40608,6 +40617,10 @@
               "shq_store_guide": {
                 "type": "boolean",
                 "description": "SHQ shows the reseller's owner and admins a short guide to creating their first store until they have one: at most three times each, at least 10 minutes apart, closing it or not. On unless switched off."
+              },
+              "phone_verification_required": {
+                "type": "boolean",
+                "description": "Every store customer and every Seller HQ team member must confirm at least one mobile number (a code texted through the market's SMS providers) before using their account: until then only adding the number, their profile, email confirmation and signing out work. A reseller's switch covers their team and their stores' customers; bitocard.com's customers follow their country. Never asked where the market has no SMS provider. Off: confirming a number stays optional."
               },
               "storefront_install_prompt": {
                 "type": "boolean",
@@ -48657,7 +48670,8 @@
           "object",
           "user",
           "memberships",
-          "two_step"
+          "two_step",
+          "phone_required_for"
         ],
         "additionalProperties": false,
         "properties": {
@@ -48708,6 +48722,14 @@
                 "description": "Their two-step method, or null when it is off."
               }
             }
+          },
+          "phone_required_for": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "description": "A reseller account ID."
+            },
+            "description": "The reseller accounts this person can use only once they confirm a mobile number (`phone_verification_required` is on there and they have none): until then every other endpoint answers `phone_verification_required` (403) for them. Empty when nothing waits."
           }
         }
       },

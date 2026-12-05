@@ -7,6 +7,7 @@ import { ApiError } from '../common/errors/api-error.js';
 import type { Realm, ResellerRole } from '../generated/prisma/client.js';
 import { type Caller, type CallerRequest, isAdminRealm, PUBLIC_ROUTE, ROUTE_ADMIN_ROLES, ROUTE_CRON, ROUTE_REALM, ROUTE_ROLES, ROUTE_SCOPES, ROUTE_SESSION_ONLY, ROUTE_STEP_UP, ROUTE_TWO_STEP_PENDING, requireStepUp } from './caller.js';
 import { twoStepPending } from './mfa-policy.js';
+import { personNeedsPhone, phoneVerificationRequired, ROUTE_PHONE_PENDING } from './phone-requirement.js';
 import { docsTokenPattern, docsTokenScopes, docsWriteRoles, readDocsToken } from './docs-tokens.js';
 import { reservedSubdomains } from '../stores/reserved.js';
 import { SessionsService } from './sessions.service.js';
@@ -80,6 +81,12 @@ export class AuthGuard implements CanActivate {
     // sign-in, and nothing else, so SHQ shows only that the account is suspended. Their other accounts are unaffected.
     if (caller?.kind === 'session' && caller.resellerSuspended && !isPublic && !meta<boolean>(ROUTE_TWO_STEP_PENDING)) {
       throw new ApiError(HttpStatus.FORBIDDEN, 'permission_error', 'account_suspended', 'This reseller account is suspended. Contact BitoCard support.');
+    }
+
+    // A team member without a confirmed mobile number, where it is required (`phone_verification_required`): only
+    // confirming one (and their session, profile, emails and signing out) works until they have.
+    if (caller?.kind === 'session' && realm === 'reseller' && !isPublic && !meta<boolean>(ROUTE_TWO_STEP_PENDING) && !meta<boolean>(ROUTE_PHONE_PENDING) && caller.userId && (await personNeedsPhone(this.prisma, caller.userId, caller.resellerId))) {
+      throw phoneVerificationRequired();
     }
 
     if (isPublic) return true;

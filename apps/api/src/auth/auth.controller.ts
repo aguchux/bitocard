@@ -9,6 +9,8 @@ import { DocsTokensService } from './docs-tokens.service.js';
 import { SessionsService } from './sessions.service.js';
 import { SignupVerificationService } from './signup-verification.service.js';
 import { HumanCheckService } from '../human/human.js';
+import { SetMetadata } from '@nestjs/common';
+import { AllowPhonePending, ROUTE_PHONE_PENDING } from './phone-requirement.js';
 
 /**
  * Reseller sign-in for the dashboard. These endpoints set or read the session cookie, so they skip idempotency keys:
@@ -16,6 +18,7 @@ import { HumanCheckService } from '../human/human.js';
  */
 @ApiTags('Authentication')
 @SkipIdempotency()
+@AllowPhonePending()
 @Controller('auth')
 export class AuthController {
   constructor(
@@ -116,6 +119,8 @@ export class AuthController {
       'For the docs at docs.bitocard.com: a token for the reseller account in use (`BitoCard-Reseller`) and one mode, valid 15 minutes and only while this dashboard session lasts. It works like an API key with every scope (only the reading ones when `read_only`, or for staff who cannot create API keys). Live mode needs a verified business. Never store it.',
   })
   @SessionOnly()
+  // A docs token acts like an API key, so it waits for the confirmed number like the rest of the dashboard.
+  @SetMetadata(ROUTE_PHONE_PENDING, false)
   @Post('docs-token')
   @HttpCode(HttpStatus.OK)
   docsToken(@CurrentCaller() caller: Caller, @Body() body: DocsTokenDto) {

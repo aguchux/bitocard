@@ -63,7 +63,7 @@ const membershipExample = {
   reseller: { object: 'reseller', id: resellerId, name: 'Ada Digital', country: 'NG', status: 'active' },
 };
 
-const sessionExample = { object: 'session', user: userExample, memberships: [membershipExample], two_step: { pending: false, setup_required: false, method: 'authenticator' } };
+const sessionExample = { object: 'session', user: userExample, memberships: [membershipExample], two_step: { pending: false, setup_required: false, method: 'authenticator' }, phone_required_for: [] };
 const twoStepMethod = (description: string) => ({ type: ['string', 'null'], enum: ['authenticator', 'email', 'sms', null], description });
 const recoveryCodesExample = ['k3v9-x2qa', '8hdm-4tpz', 'q7rn-c5wb', 'z2xk-9fme', 'p4ty-h8ja', 'm6cs-2vqd', 'b9wn-7lrx', 'e3gh-5kpu', 'r8fj-6nys', 't2qb-4dvc'];
 const twoStepExample = {
@@ -264,6 +264,7 @@ const schemas = {
         },
         "This session's two-step sign-in.",
       ),
+      phone_required_for: array(str('A reseller account ID.'), "The reseller accounts this person can use only once they confirm a mobile number (`phone_verification_required` is on there and they have none): until then every other endpoint answers `phone_verification_required` (403) for them. Empty when nothing waits."),
     },
     'The signed-in person and the reseller accounts they belong to. The session itself is the `bc_session` cookie, which is set or kept by the response.',
   ),

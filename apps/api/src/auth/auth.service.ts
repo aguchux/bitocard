@@ -18,6 +18,7 @@ import type { CreateResellerAccountDto, SignUpDto } from './auth.dto.js';
 import { InboxService } from '../notifications/inbox.service.js';
 import { TwoStepService } from './two-step.service.js';
 import { EmailDomainsService } from '../email-domains/email-domains.service.js';
+import { personNeedsPhone } from './phone-requirement.js';
 
 export const lockout = { maxFailures: 5, durationMs: 15 * 60 * 1000 };
 
@@ -208,7 +209,14 @@ export class AuthService {
       include: { memberships: { include: { reseller: true }, orderBy: { createdAt: 'asc' } } },
     });
     const { pending, setup_required, method } = await this.twoStep.state(userId, sessionId);
-    return { object: 'session' as const, user: presentUser(user), memberships: user.memberships.map(presentMembership), two_step: { pending, setup_required, method } };
+    const waiting = await Promise.all(user.memberships.map(async membership => ((await personNeedsPhone(this.prisma, userId, membership.resellerId)) ? membership.resellerId : null)));
+    return {
+      object: 'session' as const,
+      user: presentUser(user),
+      memberships: user.memberships.map(presentMembership),
+      two_step: { pending, setup_required, method },
+      phone_required_for: waiting.filter((id): id is string => id !== null),
+    };
   }
 
   async resellerCountry(resellerId: string) {

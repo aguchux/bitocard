@@ -35,6 +35,8 @@ class UpdateCountryDto {
   dva_gateway_priority?: Array<'paystack' | 'flutterwave'>;
   @IsOptional() @IsIn(['bitocard', 'didit']) identity_provider?: 'bitocard' | 'didit';
   @ValidateIf((_object, value) => value !== null) @IsOptional() @IsIn(['termii', 'africas_talking']) sms_provider?: 'termii' | 'africas_talking' | null;
+  /** The SMS providers for phone codes, first choice first; [] switches phone codes off here. */
+  @IsOptional() @IsArray() @ArrayMaxSize(2) @ArrayUnique() @IsIn(['termii', 'africas_talking'], { each: true }) sms_providers?: Array<'termii' | 'africas_talking'>;
   @IsOptional() @IsInt() @Min(0) @Max(100) markup_cap_percent?: number;
   @IsOptional() @IsInt() @Min(0) @Max(90) payout_hold_days?: number;
   /** Spin and win: spins per customer per day in this market. */

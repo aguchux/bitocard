@@ -1,4 +1,5 @@
 import { africanCountries } from '../kyc/catalogue.js';
+import { rankedSmsProviders, smsRanking, type SmsProviderCode } from '../notifications/sms-providers.js';
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import { ApiError } from '../common/errors/api-error.js';
@@ -46,7 +47,9 @@ export function presentCountryAdmin(country: CountryWithCategories) {
     spin_total_minor: country.spinTotalMinor,
     public_spins_enabled: country.publicSpinsEnabled,
     public_spin_limit: country.publicSpinLimit,
-    sms_provider: country.smsProvider as 'termii' | 'africas_talking' | null,
+    sms_provider: country.smsProvider as SmsProviderCode | null,
+    /** Phone codes go through the first of these that is set up, then the next when one refuses. Empty: no phone codes here. */
+    sms_providers: rankedSmsProviders(country),
     /** The two-step sign-in methods resellers based here may choose. */
     reseller_two_step_methods: country.resellerMfaMethods,
     /** The market’s reseller WhatsApp group invite link: admin only, never public. */
@@ -63,7 +66,8 @@ export type CountryUpdate = Partial<{
   reserved_accounts: boolean;
   dva_gateway_priority: Array<'paystack' | 'flutterwave'>;
   identity_provider: 'bitocard' | 'didit';
-  sms_provider: 'termii' | 'africas_talking' | null;
+  sms_provider: SmsProviderCode | null;
+  sms_providers: SmsProviderCode[];
   markup_cap_percent: number;
   payout_hold_days: number;
   min_withdrawal_minor: number;
@@ -151,7 +155,7 @@ export class CountriesService {
         reservedAccounts: input.reserved_accounts,
         dvaGatewayPriority: input.dva_gateway_priority,
         identityProvider: input.identity_provider,
-        smsProvider: input.sms_provider,
+        ...smsRanking(input),
         markupCapPercent: input.markup_cap_percent,
         payoutHoldDays: input.payout_hold_days,
         spinDailyLimit: input.spin_daily_limit,

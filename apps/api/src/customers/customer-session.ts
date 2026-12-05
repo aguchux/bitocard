@@ -1,5 +1,8 @@
 import { type CanActivate, createParamDecorator, type ExecutionContext, HttpStatus, Injectable } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
+import { PrismaService } from '../database/prisma.service.js';
+import { customerNeedsPhone, phoneVerificationRequired, ROUTE_PHONE_PENDING } from '../auth/phone-requirement.js';
 import { ApiError } from '../common/errors/api-error.js';
 import { customerSessionHeader, CustomersService, type CustomerWithStore } from './customers.service.js';
 import { houseSubdomain, storeKey } from './store-key.js';
@@ -20,12 +23,19 @@ export const customerSignInRequired = () => new ApiError(HttpStatus.UNAUTHORIZED
  */
 @Injectable()
 export class CustomerGuard implements CanActivate {
-  constructor(private readonly customers: CustomersService) {}
+  constructor(
+    private readonly customers: CustomersService,
+    private readonly reflector: Reflector,
+    private readonly prisma: PrismaService,
+  ) {}
 
   async canActivate(context: ExecutionContext) {
     const req = context.switchToHttp().getRequest<CustomerRequest>();
     const session = await customerFor(this.customers, req);
     if (!session) throw customerSignInRequired();
+    // Where a confirmed mobile number is required and this customer has none, only their account's own routes answer.
+    const allowed = this.reflector.getAllAndOverride<boolean | undefined>(ROUTE_PHONE_PENDING, [context.getHandler(), context.getClass()]);
+    if (!allowed && (await customerNeedsPhone(this.prisma, session.customer))) throw phoneVerificationRequired();
     req.customer = session;
     return true;
   }

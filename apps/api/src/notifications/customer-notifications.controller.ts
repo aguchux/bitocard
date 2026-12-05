@@ -9,6 +9,7 @@ import { CurrentCustomer, type CustomerCaller, CustomerGuard } from '../customer
 import { ProductOnly } from '../products/product.js';
 import { InboxService } from './inbox.service.js';
 import { type PhoneChannel, phoneChannels, type PushCaller, PushService } from './push.service.js';
+import { AllowPhonePending } from '../auth/phone-requirement.js';
 
 class NotificationsDto {
   @IsOptional()
@@ -77,6 +78,7 @@ const pushCaller = (caller: CustomerCaller): PushCaller => ({ owner: { customerI
 @Public()
 @UseGuards(CustomerGuard)
 @ProductOnly('bitocard')
+@AllowPhonePending()
 @Controller('store/account')
 export class CustomerNotificationsController {
   constructor(

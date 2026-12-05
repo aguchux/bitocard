@@ -633,6 +633,8 @@ model Country {
   identityProvider   String            @default("didit") @map("identity_provider")
   /// Null disables profile phone verification in this market.
   smsProvider        String?           @map("sms_provider")
+  /// The SMS providers for phone codes, first choice first; `sms_provider` is always the first of them.
+  smsProviders       String[]          @default([]) @map("sms_providers")
   /// Spin and win: spins each customer may take per day (UTC) in this market, 1 to 10.
   spinDailyLimit     Int               @default(2) @map("spin_daily_limit")
   /// Spin and win: the wheel's 10 slots, each a win in this market's currency (minor units), set by admins. Empty:

@@ -3,7 +3,10 @@ import { IntegrationsService } from '../integrations/integrations.service.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { ApiError } from '../common/errors/api-error.js';
 import { inProductWords } from '../products/product.js';
+import { rankedSmsProviders, type SmsProviderCode } from './sms-providers.js';
 import { acceptedRecipient, africasTalkingBase, maskNumber, type AfricasTalkingReply } from './africas-talking-sms.js';
+
+const unavailable = () => new ApiError(HttpStatus.SERVICE_UNAVAILABLE, 'api_error', 'sms_provider_unavailable', 'Phone verification is temporarily unavailable.');
 
 export type SmsMessage = { to: string; text: string };
 
@@ -23,28 +26,51 @@ export class SmsService {
 
   constructor(private readonly integrations: IntegrationsService, private readonly prisma: PrismaService) {}
 
-  /** A country is disabled until an admin assigns a provider and configures its credentials. */
+  /**
+   * Sends through the market's SMS providers in their admin-set order (Termii, Africa's Talking…): the first that is set
+   * up, then the next when one refuses or cannot be reached. A market with none has no phone codes. Outside production a
+   * market whose providers have no credentials captures the message in `outbox`.
+   */
   async sendForCountry(countryCode: string | null, original: SmsMessage) {
     const message = { ...original, text: inProductWords(original.text, this.integrations.config.APP_PRODUCT) };
-    const country = countryCode ? await this.prisma.country.findUnique({ where: { code: countryCode } }) : null;
     if (!countryCode) return this.send(message);
-    if (!country?.smsProvider) throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'phone_verification_unavailable', 'Phone verification is not available in your country yet.');
+    const country = await this.prisma.country.findUnique({ where: { code: countryCode } });
+    const ranked = country ? rankedSmsProviders(country) : [];
+    if (!ranked.length) throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'phone_verification_unavailable', 'Phone verification is not available in your country yet.');
+    const ready = ranked.filter(provider => this.configured(provider));
+    if (!ready.length) {
+      if (process.env.NODE_ENV !== 'production') {
+        this.outbox.push(message);
+        return 'outbox';
+      }
+      throw unavailable();
+    }
+    let failure: unknown = null;
+    for (const provider of ready) {
+      try {
+        return provider === 'termii' ? await this.send(message) : await this.viaAfricasTalking(message, countryCode);
+      } catch (error) {
+        failure = error;
+        this.logger.warn({ provider, to: maskNumber(message.to), country: countryCode, reason: error instanceof Error ? error.message : String(error) }, 'SMS provider refused the code; trying the next');
+      }
+    }
+    throw failure;
+  }
+
+  /** Whether a provider has its credentials (Settings > Integrations). */
+  private configured(provider: SmsProviderCode) {
     const config = this.config();
-    if (country.smsProvider === 'termii') {
-      if (!config.TERMII_API_KEY && process.env.NODE_ENV === 'production') throw new ApiError(HttpStatus.SERVICE_UNAVAILABLE, 'api_error', 'sms_provider_unavailable', 'Phone verification is temporarily unavailable.');
-      return this.send(message);
-    }
-    if (country.smsProvider !== 'africas_talking') throw new ApiError(HttpStatus.SERVICE_UNAVAILABLE, 'api_error', 'sms_provider_unavailable', 'Phone verification is temporarily unavailable.');
-    if (!config.AFRICASTALKING_USERNAME || !config.AFRICASTALKING_API_KEY) {
-      if (process.env.NODE_ENV !== 'production') { this.outbox.push(message); return 'outbox'; }
-      throw new ApiError(HttpStatus.SERVICE_UNAVAILABLE, 'api_error', 'sms_provider_unavailable', 'Phone verification is temporarily unavailable.');
-    }
-    const body = new URLSearchParams({ username: config.AFRICASTALKING_USERNAME, to: message.to, message: message.text });
+    return provider === 'termii' ? Boolean(config.TERMII_API_KEY) : Boolean(config.AFRICASTALKING_USERNAME && config.AFRICASTALKING_API_KEY);
+  }
+
+  private async viaAfricasTalking(message: SmsMessage, countryCode: string) {
+    const config = this.config();
+    const body = new URLSearchParams({ username: config.AFRICASTALKING_USERNAME!, to: message.to, message: message.text });
     if (config.AFRICASTALKING_SENDER_ID) body.set('from', config.AFRICASTALKING_SENDER_ID);
     // The sandbox account (username `sandbox`) has its own address; an address set in Settings wins (tests use a fake).
-    const url = `${africasTalkingBase(config.AFRICASTALKING_USERNAME, config.AFRICASTALKING_API_URL)}/version1/messaging`;
+    const url = `${africasTalkingBase(config.AFRICASTALKING_USERNAME!, config.AFRICASTALKING_API_URL)}/version1/messaging`;
     // Africa's Talking answers in XML unless JSON is asked for.
-    const response = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json', apiKey: config.AFRICASTALKING_API_KEY }, body, signal: AbortSignal.timeout(10_000) });
+    const response = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json', apiKey: config.AFRICASTALKING_API_KEY! }, body, signal: AbortSignal.timeout(10_000) });
     const reply = await response.text();
     if (!response.ok) throw new Error(`Africa's Talking HTTP ${response.status}: ${reply.slice(0, 200)}`);
     let result: AfricasTalkingReply;

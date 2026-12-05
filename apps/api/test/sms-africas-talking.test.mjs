@@ -49,7 +49,7 @@ test('delivery reports are read from a form or JSON, and failures marked', () =>
 
 test('a code sent through Africa’s Talking is taken when queued, with the sender ID', async () => {
   const { SmsService } = await import('../dist/notifications/sms.service.js');
-  await prisma.country.update({ where: { code: 'NG' }, data: { smsProvider: 'africas_talking' } });
+  await prisma.country.update({ where: { code: 'NG' }, data: { smsProvider: 'africas_talking', smsProviders: ['africas_talking'] } });
   assert.equal(await server.app.get(SmsService).sendForCountry('NG', { to: '+2348031234567', text: 'Your BitoCard code is 123456.' }), 'africas_talking');
   const sent = at.calls.findLast(call => call.url === '/version1/messaging');
   assert.equal(sent.headers.apikey, 'sms-key');

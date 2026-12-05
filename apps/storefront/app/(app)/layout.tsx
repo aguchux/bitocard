@@ -56,6 +56,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const next = encodeURIComponent(safeNext((await headers()).get(pathHeader), "/account"));
   if (!customer) redirect(`/signin?next=${next}`);
   if (!customer.email_verified) redirect(`/account/verify?next=${next}`);
+  // Where BitoCard (or the store) requires a confirmed mobile number, nothing in the account opens until there is one.
+  if (customer.phone_verification_required) redirect(`/account/verify-phone?next=${next}`);
 
   // The store's choice (else BitoCard's default); the side rail if the API cannot be reached.
   const [app, navigation, publicSpinClaim, wallet] = await Promise.all([

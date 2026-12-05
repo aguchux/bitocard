@@ -22,6 +22,7 @@ import { StoreSellers } from './store-sellers.js';
 import { sendReceipt } from './receipt-file.js';
 import { ProductOnly } from '../products/product.js';
 import { channelOf } from '../promotions/channel.js';
+import { AllowPhonePending } from '../auth/phone-requirement.js';
 
 const lowerTrim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim().toLowerCase() : value);
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -252,6 +253,7 @@ class HandoffExchangeDto {
 @ApiExcludeController()
 @Public()
 @Controller('store/account')
+@AllowPhonePending()
 export class CustomerAccountController {
   constructor(
     private readonly customers: CustomersService,
@@ -314,7 +316,7 @@ export class CustomerAccountController {
   @UseGuards(CustomerGuard)
   @Get()
   me(@CurrentCustomer() caller: CustomerCaller) {
-    return this.customers.present(caller.customer);
+    return this.customers.describe(caller.customer);
   }
 
   @UseGuards(CustomerGuard)

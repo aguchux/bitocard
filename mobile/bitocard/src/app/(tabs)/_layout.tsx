@@ -13,7 +13,8 @@ const icon = (Icon: typeof House) =>
 
 /**
  * The app's five tabs, as the approved designs: Home, Mobile (airtime and data), Gift cards, Wallet and Orders. Signed
- * out, the welcome screen; an account whose email is not confirmed yet, its code first (the wallet needs it).
+ * out, the welcome screen; an account whose email is not confirmed yet, its code first (the wallet needs it); then, where
+ * BitoCard requires it, a confirmed mobile number.
  */
 export default function AppTabs() {
   const theme = useTheme();
@@ -36,6 +37,8 @@ export default function AppTabs() {
   }
   if (customer === null) return <Redirect href="/welcome" />;
   if (!customer.email_verified) return <Redirect href="/verify" />;
+  // Where BitoCard requires a confirmed mobile number, the account opens once one is confirmed.
+  if (customer.phone_verification_required) return <Redirect href={{ pathname: '/phones', params: { required: '1' } }} />;
 
   return (
     <Tabs

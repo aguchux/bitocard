@@ -2,13 +2,15 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { useDispatch } from "react-redux";
-import { Building2, LogOut, MailCheck, ShieldOff } from "lucide-react";
+import { Building2, LogOut, MailCheck, ShieldOff, Smartphone } from "lucide-react";
 import { bitocardApi, setRequestContext } from "@bitocard/api-client";
 import {
   type Membership,
   type Mode,
   type ResellerRole,
   type User,
+  useConfirmAdditionalPhoneMutation,
+  useAddAdditionalPhoneMutation,
   useCreateResellerAccountMutation,
   usePublicCountriesQuery,
   useResendEmailCodeMutation,
@@ -141,6 +143,93 @@ function VerifyEmail({ user }: { user: User }) {
             Sign out
           </Button>
         </div>
+      </Card>
+    </Centered>
+  );
+}
+
+/**
+ * Where BitoCard requires it (`phone_verification_required`), a team member confirms a mobile number from the
+ * account's country before using SHQ: the API answers nothing else for them until they have.
+ */
+function ConfirmPhone({ country }: { country: string | null }) {
+  const [phone, setPhone] = useState("");
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  const [code, setCode] = useState("");
+  const [add, addState] = useAddAdditionalPhoneMutation();
+  const [confirm, confirmState] = useConfirmAdditionalPhoneMutation();
+  const [signOut, signingOut] = useSignOut();
+  const send = async (event?: FormEvent) => {
+    event?.preventDefault();
+    const sent = await add({ phone }).unwrap().catch(() => null);
+    if (sent) setSentTo(sent.phone);
+  };
+  const submit = async (value: string) => {
+    if (confirmState.isLoading) return;
+    const done = await confirm({ code: value }).unwrap().catch(() => null);
+    if (!done) setCode("");
+  };
+  return (
+    <Centered>
+      <Card className="w-full max-w-md space-y-5 p-6 sm:p-8">
+        <span className="grid size-12 place-items-center rounded-xl bg-brand-50 text-brand-600">
+          <Smartphone className="size-6" aria-hidden />
+        </span>
+        <div>
+          <h1 className="text-2xl font-extrabold tracking-tight text-ink">Confirm your mobile number</h1>
+          <p className="mt-1 text-sm text-muted">
+            {sentTo ? (
+              <>
+                Enter the 6-digit code we texted to <span className="font-semibold text-ink">{sentTo}</span>.
+              </>
+            ) : (
+              "BitoCard needs a mobile number for everyone on a reseller team. We text you a code to confirm it."
+            )}
+          </p>
+        </div>
+        {addState.error ? <Notice tone="red">{errorMessage(addState.error)}</Notice> : null}
+        {confirmState.error ? <Notice tone="red">{errorMessage(confirmState.error)}</Notice> : null}
+        {sentTo ? (
+          <form
+            onSubmit={(event: FormEvent) => {
+              event.preventDefault();
+              void submit(code);
+            }}
+            className="space-y-4"
+          >
+            <CodeInput label="Code from the text" value={code} onChange={setCode} onComplete={submit} autoFocus disabled={confirmState.isLoading} invalid={Boolean(confirmState.error)} />
+            <Button type="submit" className="w-full" loading={confirmState.isLoading} disabled={code.length !== 6}>
+              Confirm number
+            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" variant="ghost" size="sm" loading={addState.isLoading} onClick={() => void send()}>
+                Text a new code
+              </Button>
+              <Button type="button" variant="ghost" size="sm" onClick={() => setSentTo(null)}>
+                Use a different number
+              </Button>
+            </div>
+          </form>
+        ) : (
+          <form onSubmit={send} className="space-y-4">
+            {country ? (
+              <PhoneInput
+                country={country}
+                label="Mobile number"
+                onChange={value => setPhone(value ?? "")}
+                required
+                inputClassName="min-h-11 border border-line bg-white px-3 text-sm text-ink focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20 aria-[invalid=true]:border-red-400"
+                errorClassName="text-red-700"
+              />
+            ) : null}
+            <Button type="submit" className="w-full" loading={addState.isLoading} disabled={!phone}>
+              Text me a code
+            </Button>
+          </form>
+        )}
+        <Button variant="ghost" size="sm" icon={<LogOut className="size-4" aria-hidden />} loading={signingOut} onClick={signOut}>
+          Sign out
+        </Button>
       </Card>
     </Centered>
   );
@@ -354,5 +443,6 @@ export function ResellerGate({ children }: { children: ReactNode }) {
   if (value.membership.reseller.status === "suspended") {
     return <SuspendedAccount membership={value.membership} others={memberships.filter(item => item.reseller.status !== "suspended")} onSwitch={switchAccount} />;
   }
+  if (data.phone_required_for?.includes(value.membership.reseller.id)) return <ConfirmPhone country={value.membership.reseller.country} />;
   return <ResellerContext.Provider value={value}>{children}</ResellerContext.Provider>;
 }

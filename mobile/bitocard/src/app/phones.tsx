@@ -1,9 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Alert, View } from 'react-native';
 
 import { SkeletonList } from '@/components/skeleton';
 import { Button, Card, Field, Notice, Page, T } from '@/components/ui';
+import { useAccount } from '@/lib/account';
 import { api, ApiError } from '@/lib/api';
 import { localNumber } from '@/lib/airtime';
 import type { CustomerPhones } from '@/lib/types';
@@ -16,6 +18,9 @@ const message = (error: unknown) => (error instanceof ApiError ? error.message :
  */
 export default function PhonesScreen() {
   const queries = useQueryClient();
+  // Sent here by the tabs while a confirmed number is required: once one is, the account opens.
+  const required = useLocalSearchParams<{ required?: string }>().required === '1';
+  const { refresh } = useAccount();
   const phones = useQuery({ queryKey: ['phones'], queryFn: () => api<CustomerPhones>('/v1/store/account/phones') });
   const [number, setNumber] = useState('');
   const [code, setCode] = useState('');
@@ -28,11 +33,15 @@ export default function PhonesScreen() {
   });
   const verify = useMutation({
     mutationFn: () => api<CustomerPhones>('/v1/store/account/phones/verify', { body: { code: code.trim() } }),
-    onSuccess: list => {
+    onSuccess: async list => {
       saved(list);
       setSentTo(null);
       setNumber('');
       setCode('');
+      if (required) {
+        await refresh();
+        router.replace('/');
+      }
     },
   });
   const change = useMutation({
@@ -51,6 +60,7 @@ export default function PhonesScreen() {
 
   return (
     <Page>
+      {required ? <Notice>Confirm a mobile number to use your account. We text you a code.</Notice> : null}
       <T muted>Airtime is sold only from, and sent only to, your confirmed numbers.</T>
       {phones.isPending ? <SkeletonList rows={2} label="Loading your numbers" /> : null}
       {phones.isError ? <Notice tone="bad">{message(phones.error)}</Notice> : null}

@@ -25,7 +25,8 @@ export type Membership = { object: 'membership'; role: ResellerRole; reseller: R
 export type TwoStepMethod = 'authenticator' | 'email' | 'sms';
 /** Whether this session still has to finish two-step sign-in (`setup_required`: set a method up first). */
 export type SessionTwoStep = { pending: boolean; setup_required: boolean; method: TwoStepMethod | null };
-export type Session = { object: 'session'; user: User; memberships: Membership[]; two_step: SessionTwoStep };
+/** `phone_required_for`: the reseller accounts this person can use only once they confirm a mobile number. */
+export type Session = { object: 'session'; user: User; memberships: Membership[]; two_step: SessionTwoStep; phone_required_for?: string[] };
 /** The person's two-step sign-in settings (`/v1/auth/two-step`). */
 export type TwoStepSettings = {
   object: 'two_step';
