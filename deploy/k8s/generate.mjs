@@ -22,7 +22,7 @@ export const namespace = 'bitocard';
 export const frontends = [
   { name: 'storefront', dir: 'apps/storefront', pkg: '@bitocard/storefront', product: 'bitocard', hosts: ['bitocard.com', 'www.bitocard.com'], wildcard: '*.bitocard.com', site: 'https://bitocard.com', storeSecret: true },
   { name: 'shq', dir: 'apps/shq', pkg: '@bitocard/shq', product: 'bitocard', hosts: ['shq.bitocard.com'], site: 'https://shq.bitocard.com' },
-  { name: 'admin', dir: 'apps/admin', pkg: '@bitocard/admin', product: 'bitocard', hosts: ['admin.bitocard.com'], site: 'https://admin.bitocard.com' },
+  { name: 'admin', dir: 'apps/admin', pkg: '@bitocard/admin', product: 'bitocard', hosts: ['admin.bitocard.com', 'helen.bitocard.com'], site: 'https://admin.bitocard.com' },
   { name: 'verify', dir: 'apps/verify', pkg: '@bitocard/verify', product: 'bitocard', hosts: ['verify.bitocard.com'], site: 'https://verify.bitocard.com' },
 ];
 

@@ -159,7 +159,8 @@ export class EmailDomainAccountsService {
     let cleared = 0;
     for (const row of open) {
       const subject = await this.subject(row);
-      const reason = !subject ? 'gone' : !(await this.domains.blockedDomain(subject.email)) ? 'address_allowed' : null;
+      // An admin's deletion (Helen > Suspicious accounts) stands whatever the address; only an admin cancels it.
+      const reason = !subject ? 'gone' : row.source !== 'admin' && !(await this.domains.blockedDomain(subject.email)) ? 'address_allowed' : null;
       if (reason) {
         await this.prisma.emailDomainClosure.updateMany({ where: { id: row.id, closedAt: null }, data: { clearedAt: now, clearedReason: reason, keptReason: null } });
         cleared += 1;
@@ -177,7 +178,7 @@ export class EmailDomainAccountsService {
       await this.prisma.emailDomainClosure.update({ where: { id: row.id }, data: { closedAt: now, keptReason: null } });
       if (done) {
         // Only that it happened and why: never the details that were removed.
-        await this.audit.record({ actorId: null, action: 'email_domain.account_closed', targetType: row.kind, targetId: row.subjectId, after: { domain: row.domain } });
+        await this.audit.record({ actorId: null, action: row.source === 'admin' ? 'helen.account_deleted' : 'email_domain.account_closed', targetType: row.kind, targetId: row.subjectId, after: row.source === 'admin' ? { requested_by: row.requestedById } : { domain: row.domain } });
         closed += 1;
       }
     }
@@ -188,7 +189,8 @@ export class EmailDomainAccountsService {
   private async subject(row: EmailDomainClosure) {
     if (row.kind === 'customer') {
       const customer = await this.prisma.customer.findUnique({ where: { id: row.subjectId } });
-      return customer && !customer.deletedAt && customer.status === 'active' ? customer : null;
+      // An admin's deletion suspends the customer first, so a disabled one is still there to delete.
+      return customer && !customer.deletedAt && (customer.status === 'active' || row.source === 'admin') ? customer : null;
     }
     const user = await this.prisma.user.findUnique({ where: { id: row.subjectId } });
     return user && user.status === 'active' ? user : null;
@@ -260,23 +262,31 @@ export class EmailDomainAccountsService {
   // ---- Admins ----
 
   async list(filter: { status?: ClosureStatus }) {
-    const where: Prisma.EmailDomainClosureWhereInput =
-      filter.status === 'closed'
-        ? { closedAt: { not: null } }
-        : filter.status === 'spared'
-          ? { sparedAt: { not: null }, closedAt: null }
-          : filter.status === 'cleared'
-            ? { clearedAt: { not: null }, sparedAt: null, closedAt: null }
-            : filter.status === 'kept'
-              ? { closedAt: null, clearedAt: null, sparedAt: null, keptReason: { not: null } }
-              : { closedAt: null, clearedAt: null, sparedAt: null, keptReason: null };
-    const open = { closedAt: null, clearedAt: null, sparedAt: null };
+    const where: Prisma.EmailDomainClosureWhereInput = { source: 'email_domain', ...this.statusWhere(filter.status) };
+    const open = { source: 'email_domain', closedAt: null, clearedAt: null, sparedAt: null };
     const [rows, waiting, kept, closed] = await Promise.all([
       this.prisma.emailDomainClosure.findMany({ where, orderBy: { closeAfter: 'asc' }, take: 200 }),
       this.prisma.emailDomainClosure.count({ where: { ...open, keptReason: null } }),
       this.prisma.emailDomainClosure.count({ where: { ...open, keptReason: { not: null } } }),
-      this.prisma.emailDomainClosure.count({ where: { closedAt: { not: null } } }),
+      this.prisma.emailDomainClosure.count({ where: { source: 'email_domain', closedAt: { not: null } } }),
     ]);
+    return this.presentList(rows, { waiting, kept, closed });
+  }
+
+  private statusWhere(status?: ClosureStatus): Prisma.EmailDomainClosureWhereInput {
+    return status === 'closed'
+        ? { closedAt: { not: null } }
+        : status === 'spared'
+          ? { sparedAt: { not: null }, closedAt: null }
+          : status === 'cleared'
+            ? { clearedAt: { not: null }, sparedAt: null, closedAt: null }
+            : status === 'kept'
+              ? { closedAt: null, clearedAt: null, sparedAt: null, keptReason: { not: null } }
+              : { closedAt: null, clearedAt: null, sparedAt: null, keptReason: null };
+  }
+
+  private async presentList(rows: EmailDomainClosure[], counts: { waiting: number; kept: number; closed: number }) {
+    const { waiting, kept, closed } = counts;
     const customerIds = rows.filter(row => row.kind === 'customer').map(row => row.subjectId);
     const userIds = rows.filter(row => row.kind === 'user').map(row => row.subjectId);
     const [customers, users] = await Promise.all([

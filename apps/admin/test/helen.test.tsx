@@ -20,11 +20,11 @@ vi.mock("next/navigation", () => ({
   }),
   useParams: () => ({}),
   useSearchParams: () => search,
-  usePathname: () => "/support/helen",
+  usePathname: () => "/helen",
 }));
 
-const { default: HelenPage } = await import("@/app/(console)/support/helen/page");
-const { default: HelenIndexPage } = await import("@/app/(console)/support/helen-index/page");
+const { default: HelenPage } = await import("@/app/(console)/helen/page");
+const { default: HelenIndexPage } = await import("@/app/(console)/helen/sources/page");
 
 const slow = { timeout: 10000 };
 let asked: Array<Record<string, unknown>>;
@@ -96,7 +96,7 @@ describe("Support > Helen", () => {
     fireEvent.change(screen.getByLabelText("Your question"), { target: { value: "How do bank deposits get credited?" } });
     fireEvent.click(screen.getByRole("button", { name: "Ask" }));
     await waitFor(() => expect(asked).toEqual([{ message: "How do bank deposits get credited?" }]), slow);
-    await waitFor(() => expect(replaced).toContain("/support/helen?thread=th1"), slow);
+    await waitFor(() => expect(replaced).toContain("/helen?thread=th1"), slow);
   });
 
   test("an open conversation shows Helen’s answer, its sources and its links", async () => {

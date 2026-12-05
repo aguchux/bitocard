@@ -12,6 +12,40 @@ export type HelenSearchHit = { source: string; source_id: string; part: number; 
 export type HelenIndexSource = { kind: string; label: string; roles: string[]; records: number; pieces: number; embedded: number; indexed_to: string | null; last_run_at: string | null; swept_at: string | null; last_error: string | null };
 export type HelenIndex = { object: 'helen_index'; embedding_model: string | null; running: boolean; sources: HelenIndexSource[] };
 
+/** Helen's watch: suspicious accounts and her settings (Helen > Suspicious accounts, Helen > Settings). */
+export type HelenSignal = { code: string; label: string; count: number; points: number };
+export type HelenSuspectStatus = 'watching' | 'open' | 'dismissed' | 'actioned';
+export type HelenSuspectAction = 'suspend' | 'block' | 'delete';
+export type HelenSuspect = {
+  object: 'helen_suspect';
+  id: string;
+  kind: 'customer' | 'reseller';
+  subject_id: string;
+  score: number;
+  signals: HelenSignal[];
+  ai: { score: number | null; verdict: string | null; reason: string | null; reviewed_at: string } | null;
+  status: HelenSuspectStatus;
+  action: 'suspended' | 'blocked' | 'deletion' | null;
+  note: string | null;
+  first_seen_at: string;
+  last_seen_at: string;
+  decided_at: string | null;
+  account: {
+    name: string;
+    email: string | null;
+    status: string;
+    country: string | null;
+    joined_at: string;
+    store: { name: string; house: boolean } | null;
+    reseller: { id: string; name: string } | null;
+    link: string;
+    deletes_at: string | null;
+    deletion_kept: string | null;
+  } | null;
+};
+export type HelenSuspectList = { object: 'list'; counts: Record<HelenSuspectStatus, number>; data: HelenSuspect[] };
+export type HelenWatchSettings = { object: 'helen_watch_settings'; watch_enabled: boolean; min_score: number; ai_review: boolean; ai_min_score: number; ai_available: boolean; updated_at: string };
+
 /** Admin Support > Helen: each admin's conversations with BitoCard's internal assistant, and her index. */
 export const helenApi = bitocardApi.injectEndpoints({
   endpoints: build => ({
@@ -34,8 +68,35 @@ export const helenApi = bitocardApi.injectEndpoints({
       invalidatesTags: [{ type: 'Helen', id: 'INDEX' }],
     }),
     rebuildHelenIndex: build.mutation<HelenIndex, { kind?: string }>({ query: body => ({ url: '/v1/admin/helen/index/rebuild', method: 'POST', body }), invalidatesTags: [{ type: 'Helen', id: 'INDEX' }] }),
+    helenSuspects: build.query<HelenSuspectList, { status?: HelenSuspectStatus; kind?: 'customer' | 'reseller' }>({
+      query: params => ({ url: '/v1/admin/helen/suspects', params }),
+      providesTags: [{ type: 'Helen', id: 'SUSPECTS' }],
+    }),
+    actOnSuspect: build.mutation<HelenSuspect, { id: string; action: HelenSuspectAction; reason: string }>({
+      query: ({ id, ...body }) => ({ url: `/v1/admin/helen/suspects/${id}/action`, method: 'POST', body }),
+      invalidatesTags: [{ type: 'Helen', id: 'SUSPECTS' }],
+    }),
+    dismissSuspect: build.mutation<HelenSuspect, { id: string; note?: string }>({
+      query: ({ id, ...body }) => ({ url: `/v1/admin/helen/suspects/${id}/dismiss`, method: 'POST', body }),
+      invalidatesTags: [{ type: 'Helen', id: 'SUSPECTS' }],
+    }),
+    restoreSuspect: build.mutation<HelenSuspect, { id: string; reason: string }>({
+      query: ({ id, ...body }) => ({ url: `/v1/admin/helen/suspects/${id}/restore`, method: 'POST', body }),
+      invalidatesTags: [{ type: 'Helen', id: 'SUSPECTS' }],
+    }),
+    runHelenWatch: build.mutation<{ object: 'helen_watch_run'; report: Record<string, unknown> }, void>({
+      query: () => ({ url: '/v1/admin/helen/watch/run', method: 'POST', body: {} }),
+      invalidatesTags: [{ type: 'Helen', id: 'SUSPECTS' }],
+    }),
+    helenWatchSettings: build.query<HelenWatchSettings, void>({ query: () => '/v1/admin/helen/watch/settings', providesTags: [{ type: 'Helen', id: 'WATCH' }] }),
+    updateHelenWatchSettings: build.mutation<HelenWatchSettings, Partial<Pick<HelenWatchSettings, 'watch_enabled' | 'min_score' | 'ai_review' | 'ai_min_score'>>>({
+      query: body => ({ url: '/v1/admin/helen/watch/settings', method: 'PUT', body }),
+      invalidatesTags: [{ type: 'Helen', id: 'WATCH' }, { type: 'Helen', id: 'SUSPECTS' }],
+    }),
   }),
 });
+
+export const { useHelenSuspectsQuery, useActOnSuspectMutation, useDismissSuspectMutation, useRestoreSuspectMutation, useRunHelenWatchMutation, useHelenWatchSettingsQuery, useUpdateHelenWatchSettingsMutation } = helenApi;
 
 export const { useHelenSettingsQuery, useHelenThreadsQuery, useHelenThreadQuery, useAskHelenMutation, useDeleteHelenThreadMutation, useLazyHelenSearchQuery, useHelenIndexQuery, useRunHelenIndexMutation, useRebuildHelenIndexMutation } = helenApi;
 

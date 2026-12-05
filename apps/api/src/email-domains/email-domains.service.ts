@@ -4,6 +4,7 @@ import { ApiError } from '../common/errors/api-error.js';
 import { APP_CONFIG, type AppConfig } from '../config/config.js';
 import { PrismaService } from '../database/prisma.service.js';
 import type { EmailDomain, Prisma } from '../generated/prisma/client.js';
+import { blockedEmailHash } from './blocked-email.js';
 import { popularDisposableDomains } from './popular.js';
 
 const popular = new Set<string>(popularDisposableDomains);
@@ -95,6 +96,10 @@ export class EmailDomainsService {
   /** Refuses an address on a blocked domain (`email_domain_blocked`). */
   async assertAllowed(email: string, param = 'email') {
     if (await this.blockedDomain(email)) throw emailDomainBlocked(param);
+    // An address an admin blocked (Helen > Suspicious accounts) can never sign up, sign in or be added again.
+    if (await this.prisma.blockedEmail.findUnique({ where: { emailHash: blockedEmailHash(this.config, email) } })) {
+      throw new ApiError(HttpStatus.BAD_REQUEST, 'invalid_request_error', 'email_blocked', 'This email address cannot be used. Contact support if you think this is a mistake.', param);
+    }
   }
 
   private where(filter: Omit<EmailDomainFilter, 'limit' | 'offset'>): Prisma.EmailDomainWhereInput {

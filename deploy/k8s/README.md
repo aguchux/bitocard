@@ -135,6 +135,7 @@ its id). A record can only point at the tunnel when it is proxied.
 | `api.bitocard.com` | proxied, to the droplet | bitocard-api |
 | `shq.bitocard.com` | CNAME to Vercel, DNS only | shq |
 | `admin.bitocard.com` | CNAME to Vercel, DNS only | admin |
+| `helen.bitocard.com` | not set yet: add it to the `bitocard-admin` Vercel project (CNAME to Vercel, DNS only) until the cut-over | admin, which sends it on to `admin.bitocard.com/helen` (the admin session cookie is host-only) |
 | `verify.bitocard.com` | CNAME to Vercel, DNS only | verify |
 | `<store>.bitocard.com` | one DNS-only CNAME to Vercel per store (`StoreHostsService`) | storefront: one proxied `*.bitocard.com` CNAME to the tunnel replaces them |
 | `udozo.com` | A to Vercel, DNS only | udozo |

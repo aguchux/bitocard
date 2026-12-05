@@ -67,10 +67,11 @@ function Message({ message }: { message: HelenMessage }) {
 }
 
 /** One conversation (or a new one), with the composer. */
-function Conversation({ threadId, onThread }: { threadId: string | null; onThread: (id: string) => void }) {
+function Conversation({ threadId, onThread, initial = "" }: { threadId: string | null; onThread: (id: string) => void; initial?: string }) {
   const thread = useHelenThreadQuery(threadId ?? "", { skip: !threadId });
   const [ask, askState] = useAskHelenMutation();
-  const [body, setBody] = useState("");
+  // `?ask=` (from Suspicious accounts' Ask Helen) fills the question in, for the admin to send.
+  const [body, setBody] = useState(initial);
   const [pending, setPending] = useState<string | null>(null);
   const end = useRef<HTMLDivElement>(null);
   const messages = threadId ? (thread.data?.messages ?? []) : [];
@@ -165,8 +166,8 @@ function Conversation({ threadId, onThread }: { threadId: string | null; onThrea
 }
 
 /**
- * Support > Helen: BitoCard's internal assistant for its admins and team. Each admin's own conversations on the left,
- * the open one on the right. What Helen reads is its own page, Support > Helen’s index.
+ * Helen > Ask Helen: BitoCard's internal assistant for its admins and team. Each admin's own conversations on the left,
+ * the open one on the right. What Helen reads is its own page, Helen > Her index.
  */
 export default function HelenPage() {
   return (
@@ -183,10 +184,10 @@ function HelenConsole() {
   const settings = useHelenSettingsQuery();
   const threads = useHelenThreadsQuery();
   const [remove] = useDeleteHelenThreadMutation();
-  const open = (id: string | null) => router.replace(id ? `/support/helen?thread=${id}` : "/support/helen");
+  const open = (id: string | null) => router.replace(id ? `/helen?thread=${id}` : "/helen");
   const list = threads.data?.data ?? [];
   return (
-    <AdminShell section="support" current="/support/helen" crumbs={[{ label: "Support", href: "/support" }, { label: "Helen" }]}>
+    <AdminShell section="helen" current="/helen" crumbs={[{ label: "Helen", href: "/helen" }, { label: "Ask Helen" }]}>
       <PageHeader
         title="Helen"
         description="BitoCard’s internal assistant for the team: ask how anything works, or about any order, reseller, customer, payment, ticket or chat. Only you see your conversations."
@@ -229,7 +230,7 @@ function HelenConsole() {
             ))}
           </ul>
         </Card>
-        <Conversation key={threadId ?? "new"} threadId={threadId} onThread={id => id !== threadId && open(id)} />
+        <Conversation key={threadId ?? `new:${params.get("ask") ?? ""}`} threadId={threadId} initial={threadId ? "" : (params.get("ask") ?? "")} onThread={id => id !== threadId && open(id)} />
       </div>
     </AdminShell>
   );

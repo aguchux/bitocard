@@ -56,6 +56,15 @@ spec:
               service:
                 name: admin
                 port: { name: http }
+    - host: "helen.bitocard.com"
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: admin
+                port: { name: http }
     - host: "verify.bitocard.com"
       http:
         paths:

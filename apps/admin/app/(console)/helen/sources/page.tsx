@@ -51,10 +51,10 @@ function IndexCard() {
   );
 }
 
-/** Support > Helen’s index: what Helen reads (each source's records, pieces and embeddings), apart from her conversations. */
+/** Helen > Her index: what Helen reads (each source's records, pieces and embeddings), apart from her conversations. */
 export default function HelenIndexPage() {
   return (
-    <AdminShell section="support" current="/support/helen-index" crumbs={[{ label: "Support", href: "/support" }, { label: "Helen’s index" }]}>
+    <AdminShell section="helen" current="/helen/sources" crumbs={[{ label: "Helen", href: "/helen" }, { label: "Her index" }]}>
       <PageHeader title="Helen’s index" description="What Helen reads to answer: BitoCard’s records and guides, brought up to date every 10 minutes. Each admin sees only what their roles allow." />
       <IndexCard />
     </AdminShell>

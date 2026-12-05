@@ -5508,6 +5508,11 @@ model EmailDomainClosure {
   keptReason    String?   @map("kept_reason")
   sparedAt      DateTime? @map("spared_at")
   sparedById    String?   @map("spared_by_id") @db.Uuid
+  /// `email_domain` (found on a blocked domain: cleared once the address is allowed) or `admin` (marked for deletion by an admin on Helen > Suspicious accounts: closed whatever the address, unless an admin cancels it).
+  source        String    @default("email_domain")
+  /// Why an admin marked it (`admin` rows only; never shown to the person).
+  reason        String?
+  requestedById String?   @map("requested_by_id") @db.Uuid
   createdAt     DateTime  @default(now()) @map("created_at")
   updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at")
 
@@ -5629,4 +5634,65 @@ model HumanCheckEvent {
   @@index([kind, createdAt])
   @@index([ip, createdAt])
   @@map("human_check_events")
+}
+
+/// Helen's watch (one row, id 1): whether she looks for suspicious accounts and from what score they are listed (Helen > Settings).
+model HelenSettings {
+  id           Int      @id @default(1)
+  watchEnabled Boolean  @default(true) @map("watch_enabled")
+  minScore     Int      @default(5) @map("min_score")
+  /// Helen reads each candidate account herself (on her model) and scores it 0 to 100 with her reasons.
+  aiReview     Boolean  @default(true) @map("ai_review")
+  /// Listed when her score reaches this, whatever the rules' score.
+  aiMinScore   Int      @default(70) @map("ai_min_score")
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at")
+  updatedById  String?  @map("updated_by_id") @db.Uuid
+
+  @@map("helen_settings")
+}
+
+/// An account Helen's watch found suspicious (`HelenWatchService`): a store customer or a reseller, its score and the signals behind it, and what admins did.
+model HelenSuspect {
+  id             String    @id @default(uuid()) @db.Uuid
+  /// `customer` or `reseller`.
+  kind           String
+  subjectId      String    @map("subject_id") @db.Uuid
+  score          Int
+  /// [{ code, label, count, points }]
+  signals        Json
+  /// `watching` (a candidate below both scores, not listed), `open` (to act on), `dismissed` (an admin saw nothing wrong; listed again only when a score rises) or `actioned`.
+  status         String    @default("open")
+  /// Helen's own score (0 to 100), verdict (`clear`, `watch`, `suspicious`, `fraud`) and reasons, from reading the account.
+  aiScore        Int?      @map("ai_score")
+  aiVerdict      String?   @map("ai_verdict")
+  aiReason       String?   @map("ai_reason")
+  aiReviewedAt   DateTime? @map("ai_reviewed_at")
+  /// The signals she read, so she reads it again only when they change (or after a week).
+  aiSignalsHash  String?   @map("ai_signals_hash")
+  dismissedAiScore Int?    @map("dismissed_ai_score")
+  /// `suspended`, `blocked` or `deletion` (closing in 24 hours), once actioned.
+  action         String?
+  /// What the action blocked, so it can be undone: { emails: [hash], phones: [E.164], closure_id }.
+  actionDetail   Json?     @map("action_detail")
+  note           String?
+  dismissedScore Int?      @map("dismissed_score")
+  decidedAt      DateTime? @map("decided_at")
+  decidedById    String?   @map("decided_by_id") @db.Uuid
+  firstSeenAt    DateTime  @default(now()) @map("first_seen_at")
+  lastSeenAt     DateTime  @default(now()) @map("last_seen_at")
+  updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  @@unique([kind, subjectId])
+  @@index([status, score])
+  @@map("helen_suspects")
+}
+
+/// Email addresses blocked by admins (only an HMAC of the address): they can never sign up, sign in or be added to an account again.
+model BlockedEmail {
+  emailHash   String   @id @map("email_hash")
+  reason      String
+  blockedById String?  @map("blocked_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@map("blocked_emails")
 }

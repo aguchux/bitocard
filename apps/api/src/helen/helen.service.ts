@@ -5,11 +5,13 @@ import { ProviderError } from '../payments/provider-error.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { IntegrationsService } from '../integrations/integrations.service.js';
 import { AiService } from '../support/ai/ai.service.js';
-import { aiProviderLabels, aiProviders, type AiProviderName, type AiTool, type AiToolCall, type AiTurn } from '../support/ai/providers.js';
+import { aiProviderLabels, type AiProviderName, type AiTool, type AiToolCall, type AiTurn } from '../support/ai/providers.js';
 import { ChatsService } from '../support/chats.service.js';
 import { redact } from '../support/redact.js';
 import { TicketsService, ticketReference } from '../support/tickets.service.js';
 import { HelenIndexService, type SearchHit } from './index.service.js';
+import { helenModel } from './model.js';
+import { HelenWatchService } from './watch.js';
 import { helenId, helenSystemPrompt, mentionsHelen } from './prompt.js';
 import { guideSource, recordSources, sourceFor, type HelenDoc, type HelenSource } from './sources.js';
 
@@ -82,6 +84,7 @@ export class HelenService {
     private readonly index: HelenIndexService,
     private readonly tickets: TicketsService,
     private readonly chats: ChatsService,
+    private readonly watch: HelenWatchService,
   ) {
     tickets.onHelenMention((ticketId, asker, question) => this.later(this.answerTicket(ticketId, asker, question)));
     chats.onHelenMention((chatId, asker, question) => this.later(this.answerChat(chatId, asker, question)));
@@ -93,11 +96,7 @@ export class HelenService {
 
   /** Helen's model (`HELEN_MODEL`, provider:model on BitoCard's key), or null when she is off. */
   model(): { provider: AiProviderName; model: string } | null {
-    const setting = String(this.integrations.config.HELEN_MODEL ?? '').trim();
-    const [provider, ...rest] = setting.split(':');
-    const model = rest.join(':').trim();
-    if (!(aiProviders as readonly string[]).includes(provider) || !model || !this.ai.hasBitocardKey(provider as AiProviderName)) return null;
-    return { provider: provider as AiProviderName, model };
+    return helenModel(this.integrations, this.ai);
   }
 
   /** Whether Helen can answer, and if not why: for the admin app. */
@@ -233,6 +232,9 @@ export class HelenService {
       tool('count', 'How many records of a kind, by status, created in a period (UTC dates, the end not included).', { kind: { type: 'string', enum: listable }, from: { type: 'string', description: 'YYYY-MM-DD' }, to: { type: 'string', description: 'YYYY-MM-DD' } }, ['kind']),
       tool('list', 'The newest records of a kind, optionally with one status and in a period: a line each with its link.', { kind: { type: 'string', enum: listable }, status: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' }, limit: { type: 'integer', minimum: 1, maximum: 20 } }, ['kind']),
     ];
+    if (admin.roles.some(role => role === 'operations' || role === 'support' || role === 'super_admin')) {
+      list.push(tool('suspects', 'The accounts your watch found suspicious and waiting for admins (Helen > Suspicious accounts): who, their score and why. Use it when asked about fraud, abuse, bots or suspicious accounts.', {}, []));
+    }
     if (place.kind !== 'console') list.push(tool('draft_reply', `Write a suggested reply to the ${place.kind === 'chat' ? 'person in the chat' : 'requester'} for staff to review and send. Only when the admin asks for a reply or draft.`, { body: { type: 'string', description: 'The reply, ready to send: polite, short, nothing internal.' } }, ['body']));
     return list;
   }
@@ -295,6 +297,7 @@ export class HelenService {
       if (!docs.length) return 'None.';
       return docs.map(doc => `[${this.cite(sources, { source: source.kind, source_id: doc.sourceId, title: doc.title, link: doc.link })}] ${doc.title}${doc.link ? ` (${doc.link})` : ''}`).join('\n');
     }
+    if (call.name === 'suspects') return this.watch.summary();
     if (call.name === 'draft_reply' && place.kind !== 'console') {
       const body = redact(String(args.body ?? '').trim());
       if (!body) return 'The draft was empty.';

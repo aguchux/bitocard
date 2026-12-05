@@ -1,7 +1,7 @@
-import { Sparkles, MailX, ShieldAlert, Database, AlertTriangle, Banknote, FlaskConical, Landmark, Gift, Inbox, LifeBuoy, MessagesSquare, Cpu, Bot, ShieldEllipsis, Bell, CreditCard, MessageSquareWarning, BellRing, PlugZap, Plug, Percent, BadgePercent, Boxes, Building2, ChartNoAxesColumn, Clock, Globe2, History, House, KeyRound, Image, Images, BookImage, LayoutGrid, Shapes, ListChecks, Package, ReceiptText, Settings, ShieldCheck, ScanFace, Smartphone, ToggleRight, TrendingUp, Trophy, Truck, Users, Wallet, type LucideIcon } from 'lucide-react';
+import { Sparkles, MailX, ShieldAlert, Database, AlertTriangle, Banknote, FlaskConical, Landmark, Gift, Inbox, LifeBuoy, MessagesSquare, Cpu, Bot, ShieldEllipsis, Bell, CreditCard, MessageSquareWarning, BellRing, PlugZap, Plug, Percent, BadgePercent, Boxes, Building2, ChartNoAxesColumn, Clock, Globe2, History, House, KeyRound, Image, Images, BookImage, LayoutGrid, Shapes, ListChecks, Package, ReceiptText, Settings, ShieldCheck, ScanFace, Smartphone, ToggleRight, TrendingUp, Trophy, Truck, Users, UserX, Wallet, type LucideIcon } from 'lucide-react';
 import type { AdminRole } from '@bitocard/api-client/admin';
 
-export type SectionKey = 'home' | 'orders' | 'catalog' | 'resellers' | 'verifications' | 'activity' | 'storefront' | 'reports' | 'support' | 'settings';
+export type SectionKey = 'home' | 'orders' | 'catalog' | 'resellers' | 'verifications' | 'activity' | 'storefront' | 'reports' | 'support' | 'helen' | 'settings';
 
 export type NavItem<K extends string = SectionKey> = { key: K; label: string; href: string; icon: LucideIcon };
 
@@ -16,6 +16,7 @@ export const sections: NavItem[] = [
   { key: 'storefront', label: 'Storefront', href: '/storefront', icon: LayoutGrid },
   { key: 'reports', label: 'Reports', href: '/reports', icon: TrendingUp },
   { key: 'support', label: 'Support', href: '/support', icon: LifeBuoy },
+  { key: 'helen', label: 'Helen', href: '/helen', icon: Sparkles },
   { key: 'settings', label: 'Settings', href: '/settings', icon: Settings },
 ];
 
@@ -31,12 +32,19 @@ export const menus: Record<SectionKey, { title: string; items: SubNavItem[] }> =
   support: {
     title: 'Support',
     items: [
-      { label: 'Ask Helen', href: '/support/helen', icon: Sparkles, roles: everyone },
-      { label: 'Helen’s index', href: '/support/helen-index', icon: Database, roles: everyone },
       { label: 'Tickets', href: '/support', icon: Inbox, roles: everyone },
       { label: 'Chats', href: '/support/chats', icon: MessagesSquare, roles: operationsSupport },
       { label: 'Assistants', href: '/support/assistants', icon: Bot, roles: operationsSupport },
       { label: 'AI usage', href: '/support/ai', icon: Cpu, roles: operationsSupport },
+    ],
+  },
+  helen: {
+    title: 'Helen',
+    items: [
+      { label: 'Ask Helen', href: '/helen', icon: Sparkles, roles: everyone },
+      { label: 'Suspicious accounts', href: '/helen/suspects', icon: UserX, roles: everyone },
+      { label: 'Her index', href: '/helen/sources', icon: Database, roles: everyone },
+      { label: 'Settings', href: '/helen/settings', icon: Settings, roles: everyone },
     ],
   },
   home: {

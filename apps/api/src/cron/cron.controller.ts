@@ -40,6 +40,7 @@ import { BotsService } from '../support/bots.service.js';
 import { ChatsService } from '../support/chats.service.js';
 import { RepliesService } from '../support/replies.service.js';
 import { HelenIndexService } from '../helen/index.service.js';
+import { HelenWatchService } from '../helen/watch.js';
 import { EmailDomainsService } from '../email-domains/email-domains.service.js';
 import { EmailDomainAccountsService } from '../email-domains/accounts.js';
 import { HumanCheckService } from '../human/human.js';
@@ -83,6 +84,7 @@ export class CronController {
     bots: BotsService,
     replies: RepliesService,
     helen: HelenIndexService,
+    helenWatch: HelenWatchService,
     emailDomains: EmailDomainsService,
     emailDomainAccounts: EmailDomainAccountsService,
     humanCheck: HumanCheckService,
@@ -144,6 +146,7 @@ export class CronController {
       'support-replies': () => replies.job(),
       /** Every 10 minutes: Helen's index brought up to date (records changed since, guides when they change, embeddings, deletions). */
       helen: () => helen.run(),
+      'helen-watch': () => helenWatch.run(),
       /** Weekly: new domains from the public list of throwaway email providers, added allowed (admins block them). */
       'email-domains': () => emailDomains.refresh(),
       /** Hourly: accounts already on a blocked email domain warned, then closed 24 hours later (kept while money or open orders remain). */
