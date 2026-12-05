@@ -86,6 +86,77 @@ export type WebhookEvent = {
   data: { object: Record<string, unknown> & { id?: string; object?: string } };
 };
 
+/** Sandbox API calls in a period: on the Developers overview and the home dashboard (only sandbox calls are recorded). */
+export type SandboxRequestStats = {
+  total: number;
+  succeeded: number;
+  failed: number;
+  success_rate: number | null;
+  avg_ms: number | null;
+  p95_ms: number | null;
+  last_at: string | null;
+  last_status: number | null;
+  top_errors: Array<{ code: string; count: number }>;
+  top_routes: Array<{ route: string; total: number; failed: number }>;
+  series: Array<{ day: string; total: number; failed: number }>;
+};
+
+/** One recorded sandbox call (SHQ Developers > API logs). */
+export type ApiRequestSummary = {
+  object: 'api_request';
+  id: string;
+  request_id: string;
+  created_at: string;
+  method: string;
+  path: string;
+  route: string | null;
+  status: number;
+  outcome: 'succeeded' | 'failed';
+  duration_ms: number;
+  via: 'api_key' | 'docs_token';
+  api_key_id: string | null;
+  store_id: string | null;
+  replayed: boolean;
+  error: { type: string | null; code: string; message: string | null; param: string | null } | null;
+  object_type: string | null;
+  object_id: string | null;
+};
+
+export type ApiRequestList = { object: 'list'; logging: 'sandbox_only'; retention_days: number; data: ApiRequestSummary[]; has_more: boolean };
+
+/** A call in full: bodies (secrets redacted), why it ended so, its retries, other calls about its object and what followed. */
+export type ApiRequestDetail = ApiRequestSummary & {
+  api_key: { id: string; name: string | null; prefix: string | null } | null;
+  user_agent: string | null;
+  idempotency_key: string | null;
+  request_body: unknown;
+  response_body: unknown;
+  explanation: { summary: string; cause: string; fix: string; retry: 'safe' | 'same_key' | 'no' | 'after_fix' };
+  retries: ApiRequestSummary[];
+  related: ApiRequestSummary[];
+  trace: {
+    object_id: string;
+    order: {
+      id: string;
+      product: string;
+      status: string;
+      simulate: string | null;
+      failure_reason: string | null;
+      created_at: string;
+      completed_at: string | null;
+      steps: Array<{ action: string; outcome: string; at: string }>;
+    } | null;
+    events: Array<{
+      id: string;
+      type: string;
+      created_at: string;
+      deliveries: Array<{ endpoint_id: string; url: string; status: string; attempts: number; last_response_status: number | null; last_error: string | null; last_attempt_at: string | null }>;
+    }>;
+  } | null;
+};
+
+export type ApiRequestFilters = { outcome?: 'succeeded' | 'failed'; method?: string; q?: string; api_key_id?: string; object_id?: string; limit?: number };
+
 /** SHQ's Developers > Overview, for the dashboard's mode (`BitoCard-Mode`) over the last 7 or 30 days. */
 export type DeveloperOverview = {
   object: 'developer_overview';
@@ -100,6 +171,7 @@ export type DeveloperOverview = {
   deliveries: { total: number; succeeded: number; failed: number; pending: number; success_rate: number | null };
   events: { total: number; top_types: Array<{ type: string; count: number }> };
   orders: { total: number; completed: number; processing: number; failed: number; refunded: number; through_api: number };
+  sandbox_requests: SandboxRequestStats;
   series: Array<{ day: string; events: number; orders: number; deliveries_succeeded: number; deliveries_failed: number }>;
 };
 
@@ -111,8 +183,15 @@ export const resellerDevelopersApi = bitocardApi.injectEndpoints({
   endpoints: build => ({
     developerOverview: build.query<DeveloperOverview, { days: 7 | 30 }>({
       query: ({ days }) => ({ url: '/v1/developers/overview', params: { days } }),
-      providesTags: ['ApiKey', { type: 'WebhookEndpoint', id: 'LIST' }, 'Event'],
+      providesTags: ['ApiKey', { type: 'WebhookEndpoint', id: 'LIST' }, 'Event', 'ApiRequest'],
     }),
+    /** Sandbox calls, newest first; each next page starts after the last call of the previous one. */
+    apiRequests: build.infiniteQuery<ApiRequestList, ApiRequestFilters, string>({
+      infiniteQueryOptions: { initialPageParam: '', getNextPageParam: last => (last.has_more ? last.data.at(-1)?.id : undefined) },
+      query: ({ queryArg, pageParam }) => ({ url: '/v1/developers/requests', params: params({ ...queryArg, starting_after: pageParam || undefined }) }),
+      providesTags: ['ApiRequest'],
+    }),
+    apiRequest: build.query<ApiRequestDetail, string>({ query: id => `/v1/developers/requests/${id}`, providesTags: (_result, _error, id) => [{ type: 'ApiRequest', id }] }),
     apiKeys: build.query<List<ApiKey>, void>({ query: () => '/v1/api-keys', providesTags: ['ApiKey'] }),
     createApiKey: build.mutation<CreatedApiKey, { name: string; mode: Mode; scopes?: Array<ApiKeyScope | UdozoApiKeyScope>; store_id?: string }>({
       query: body => ({ url: '/v1/api-keys', method: 'POST', body }),
@@ -188,6 +267,8 @@ export const resellerDevelopersApi = bitocardApi.injectEndpoints({
 
 export const {
   useDeveloperOverviewQuery,
+  useApiRequestsInfiniteQuery,
+  useApiRequestQuery,
   useApiKeysQuery,
   useCreateApiKeyMutation,
   useRollApiKeyMutation,

@@ -7,6 +7,7 @@ import { Button, Card, CardHeader, DataTable, errorMessage, formatMoney, formatR
 import { AppLink } from "@bitocard/admin-ui/shell";
 import { ShqShell } from "@/components/shq-shell";
 import { can, useReseller } from "@/components/reseller";
+import { HomeInsights } from "@/components/home-insights";
 
 type Step = { id: string; done: boolean; title: string; detail: string; href: string; action: string };
 
@@ -86,7 +87,7 @@ function Money({ minor, currency, loading }: { minor: number | undefined; curren
   return minor === undefined || !currency ? "—" : formatMoney(minor, currency);
 }
 
-/** The overview: what to do next, balances, and the latest orders. */
+/** The overview: what to do next, balances, the business at a glance, and the latest orders. */
 export default function HomePage() {
   const { user, membership, mode } = useReseller();
   const seesWallet = can(membership, "admin", "finance", "developer");
@@ -151,6 +152,8 @@ export default function HomePage() {
         </div>
       ) : null}
       {wallet.error ? <p className="text-sm text-red-700">{errorMessage(wallet.error)}</p> : null}
+
+      <HomeInsights seesMoney={seesWallet} seesDevelopers={can(membership, "admin", "developer")} />
 
       <Card>
         <CardHeader

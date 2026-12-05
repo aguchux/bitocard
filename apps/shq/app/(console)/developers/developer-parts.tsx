@@ -134,3 +134,14 @@ export function ModeExplainer({ mode, subject }: { mode: Mode; subject: string }
     </p>
   );
 }
+
+/** The colour of a status code: green for success, amber for the caller's mistakes, red for BitoCard's. */
+export function StatusCode({ status }: { status: number }) {
+  const tone = status >= 500 ? "bg-red-100 text-red-800" : status >= 400 ? "bg-amber-100 text-amber-900" : "bg-emerald-100 text-emerald-800";
+  return <span className={`inline-flex min-w-11 justify-center rounded-md px-2 py-0.5 font-mono text-xs font-bold ${tone}`}>{status}</span>;
+}
+
+export function MethodTag({ method }: { method: string }) {
+  const tone = method === "GET" ? "text-blue-700" : method === "DELETE" ? "text-red-700" : "text-violet-700";
+  return <span className={`font-mono text-xs font-bold ${tone}`}>{method}</span>;
+}

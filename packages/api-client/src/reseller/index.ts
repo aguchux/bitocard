@@ -6,6 +6,7 @@ export * from './orders';
 export * from './wallet';
 export * from './payouts';
 export * from './developers';
+export * from './insights';
 export * from './store';
 export * from './domains';
 export * from './team';

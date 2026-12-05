@@ -29,6 +29,7 @@ import { SuppliersService } from '../suppliers/suppliers.service.js';
 import { OrdersService } from '../orders/orders.service.js';
 import { SupplierWebhooksService } from '../orders/supplier-webhooks.js';
 import { WebhookDeliveryService } from '../webhooks/delivery.service.js';
+import { RequestLogsService } from '../developers/request-logs.js';
 import { IdentityService } from '../identity/identity.service.js';
 import { KycService } from '../kyc/kyc.service.js';
 import { OwnSuppliersService } from '../reseller-integrations/own-suppliers.service.js';
@@ -102,6 +103,7 @@ export class CronController {
     airtime: AirtimeExchangeService,
     bankDeposits: BankDepositsService,
     gifts: GiftsService,
+    requestLogs: RequestLogsService,
   ) {
     this.jobs = {
       /** Hourly. */
@@ -174,7 +176,7 @@ export class CronController {
       /** Every 5 minutes: retry supplier notifications that are due, and drop old processed ones. */
       'supplier-webhooks': () => supplierWebhooks.processDue(),
       /** Daily: delete events older than 30 days and expired rotated secrets. */
-      'webhooks-cleanup': () => webhooks.purge(),
+      'webhooks-cleanup': async () => ({ ...(await webhooks.purge()), ...(await requestLogs.purge()) }),
       /** Every 5 minutes: retry push notifications that are due (pushes start right after each notification). */
       push: () => push.runDue(),
       /** Daily: delete in-app notifications older than 90 days (and their pushes). */

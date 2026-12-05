@@ -32,6 +32,19 @@ const overview = (over: object = {}) => ({
   deliveries: { total: 40, succeeded: 38, failed: 2, pending: 0, success_rate: 95 },
   events: { total: 52, top_types: [{ type: "order.completed", count: 30 }, { type: "top_up.succeeded", count: 12 }] },
   orders: { total: 31, completed: 29, processing: 0, failed: 2, refunded: 0, through_api: 27 },
+  sandbox_requests: {
+    total: 64,
+    succeeded: 58,
+    failed: 6,
+    success_rate: 90.6,
+    avg_ms: 120,
+    p95_ms: 410,
+    last_at: new Date().toISOString(),
+    last_status: 201,
+    top_errors: [{ code: "insufficient_funds", count: 4 }],
+    top_routes: [{ route: "POST /v1/orders", total: 30, failed: 4 }],
+    series: Array.from({ length: 7 }, (_, index) => ({ day: day(6 - index), total: index * 2, failed: index % 2 })),
+  },
   series: Array.from({ length: 7 }, (_, index) => ({ day: day(6 - index), events: index, orders: index, deliveries_succeeded: index, deliveries_failed: 0 })),
   ...over,
 });
@@ -72,6 +85,11 @@ describe("the developer overview", () => {
     expect(screen.getAllByText("95%").length).toBeGreaterThan(0);
     expect(screen.getByText("order.completed")).toBeTruthy();
     expect(screen.getByText("1 endpoint is failing")).toBeTruthy();
+    // The sandbox calls: figures, the commonest error linking to the logs, the busiest endpoint.
+    expect(screen.getByText("90.6%")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "insufficient_funds" }).getAttribute("href")).toBe("/developers/logs?q=insufficient_funds");
+    expect(screen.getByText("POST /v1/orders")).toBeTruthy();
+    expect(screen.getByRole("link", { name: /Open API logs/ }).getAttribute("href")).toBe("/developers/logs");
     expect(asked.at(-1)?.searchParams.get("days")).toBe("7");
 
     fireEvent.click(screen.getByRole("button", { name: /^Go live/ }));

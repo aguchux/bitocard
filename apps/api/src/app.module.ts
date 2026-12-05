@@ -15,6 +15,7 @@ import { SettingsModule } from './settings/settings.module.js';
 import { StoresModule } from './stores/stores.module.js';
 import { ApiKeysModule } from './api-keys/api-keys.module.js';
 import { DevelopersModule } from './developers/developers.js';
+import { ResellerInsightsModule } from './developers/insights.js';
 import { TeamModule } from './team/team.module.js';
 import { BillingModule } from './billing/billing.module.js';
 import { CronModule } from './cron/cron.module.js';
@@ -108,6 +109,7 @@ export class AppModule {
         AuthModule,
         ApiKeysModule,
         DevelopersModule,
+        ResellerInsightsModule,
         TeamModule,
         LedgerModule,
         ProvidersModule,

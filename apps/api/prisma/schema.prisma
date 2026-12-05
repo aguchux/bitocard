@@ -530,6 +530,7 @@ model Reseller {
   resaleOrders           ClassifiedOrder[]
   resaleStoreReports     ResaleStoreReport[]
   invoices               Invoice[]
+  apiRequestLogs         ApiRequestLog[]
 
   @@map("resellers")
 }
@@ -5427,14 +5428,14 @@ model HelenChunk {
 
 /// Where each of Helen's sources has got to: the last change indexed, and how the last run went.
 model HelenSource {
-  kind       String    @id
-  cursorAt   DateTime? @map("cursor_at")
-  cursorId   String?   @map("cursor_id")
+  kind      String    @id
+  cursorAt  DateTime? @map("cursor_at")
+  cursorId  String?   @map("cursor_id")
   /// When a full pass last checked every record still exists (deleted ones leave the index).
-  sweptAt    DateTime? @map("swept_at")
-  lastRunAt  DateTime? @map("last_run_at")
-  lastError  String?   @map("last_error")
-  updatedAt  DateTime  @updatedAt @map("updated_at")
+  sweptAt   DateTime? @map("swept_at")
+  lastRunAt DateTime? @map("last_run_at")
+  lastError String?   @map("last_error")
+  updatedAt DateTime  @updatedAt @map("updated_at")
 
   @@map("helen_sources")
 }
@@ -5655,34 +5656,34 @@ model HelenSettings {
 
 /// An account Helen's watch found suspicious (`HelenWatchService`): a store customer or a reseller, its score and the signals behind it, and what admins did.
 model HelenSuspect {
-  id             String    @id @default(uuid()) @db.Uuid
+  id               String    @id @default(uuid()) @db.Uuid
   /// `customer` or `reseller`.
-  kind           String
-  subjectId      String    @map("subject_id") @db.Uuid
-  score          Int
+  kind             String
+  subjectId        String    @map("subject_id") @db.Uuid
+  score            Int
   /// [{ code, label, count, points }]
-  signals        Json
+  signals          Json
   /// `watching` (a candidate below both scores), `open` (blocked by Helen, for an admin to review), `dismissed` (an admin unblocked it; blocked again only when a score rises) or `actioned` (marked for deletion).
-  status         String    @default("open")
+  status           String    @default("open")
   /// Helen's own score (0 to 100), verdict (`clear`, `watch`, `suspicious`, `fraud`) and reasons, from reading the account.
-  aiScore        Int?      @map("ai_score")
-  aiVerdict      String?   @map("ai_verdict")
-  aiReason       String?   @map("ai_reason")
-  aiReviewedAt   DateTime? @map("ai_reviewed_at")
+  aiScore          Int?      @map("ai_score")
+  aiVerdict        String?   @map("ai_verdict")
+  aiReason         String?   @map("ai_reason")
+  aiReviewedAt     DateTime? @map("ai_reviewed_at")
   /// The signals she read, so she reads it again only when they change (or after a week).
-  aiSignalsHash  String?   @map("ai_signals_hash")
-  dismissedAiScore Int?    @map("dismissed_ai_score")
+  aiSignalsHash    String?   @map("ai_signals_hash")
+  dismissedAiScore Int?      @map("dismissed_ai_score")
   /// `blocked` (by Helen) or `deletion` (an admin marked it; deleted 24 hours later).
-  action         String?
+  action           String?
   /// What the action blocked, so it can be undone: { emails: [hash], phones: [E.164], closure_id }.
-  actionDetail   Json?     @map("action_detail")
-  note           String?
-  dismissedScore Int?      @map("dismissed_score")
-  decidedAt      DateTime? @map("decided_at")
-  decidedById    String?   @map("decided_by_id") @db.Uuid
-  firstSeenAt    DateTime  @default(now()) @map("first_seen_at")
-  lastSeenAt     DateTime  @default(now()) @map("last_seen_at")
-  updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at")
+  actionDetail     Json?     @map("action_detail")
+  note             String?
+  dismissedScore   Int?      @map("dismissed_score")
+  decidedAt        DateTime? @map("decided_at")
+  decidedById      String?   @map("decided_by_id") @db.Uuid
+  firstSeenAt      DateTime  @default(now()) @map("first_seen_at")
+  lastSeenAt       DateTime  @default(now()) @map("last_seen_at")
+  updatedAt        DateTime  @default(now()) @updatedAt @map("updated_at")
 
   @@unique([kind, subjectId])
   @@index([status, score])
@@ -5697,4 +5698,39 @@ model BlockedEmail {
   createdAt   DateTime @default(now()) @map("created_at")
 
   @@map("blocked_emails")
+}
+
+/// A sandbox call made with an API key or a docs "Try it" token (SHQ Developers > API logs), secrets redacted; 30 days.
+model ApiRequestLog {
+  id             String     @id @default(uuid()) @db.Uuid
+  resellerId     String     @map("reseller_id") @db.Uuid
+  storeId        String?    @map("store_id") @db.Uuid
+  mode           LedgerMode
+  apiKeyId       String?    @map("api_key_id") @db.Uuid
+  /// api_key or docs_token.
+  via            String
+  requestId      String     @map("request_id")
+  method         String
+  path           String
+  route          String?
+  status         Int
+  durationMs     Int        @map("duration_ms")
+  idempotencyKey String?    @map("idempotency_key")
+  replayed       Boolean    @default(false)
+  errorType      String?    @map("error_type")
+  errorCode      String?    @map("error_code")
+  errorMessage   String?    @map("error_message")
+  errorParam     String?    @map("error_param")
+  objectType     String?    @map("object_type")
+  objectId       String?    @map("object_id")
+  requestBody    Json?      @map("request_body")
+  responseBody   Json?      @map("response_body")
+  userAgent      String?    @map("user_agent")
+  createdAt      DateTime   @default(now()) @map("created_at")
+  reseller       Reseller   @relation(fields: [resellerId], references: [id], onDelete: Cascade)
+
+  @@index([resellerId, mode, createdAt])
+  @@index([resellerId, objectId])
+  @@index([createdAt])
+  @@map("api_request_logs")
 }

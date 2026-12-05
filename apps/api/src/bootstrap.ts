@@ -14,6 +14,7 @@ import { securityHeaders } from './common/security-headers.js';
 import { addResponses } from './openapi/responses/index.js';
 import { addWebhooks, withoutOtherEvents } from './webhooks/openapi.js';
 import { PRODUCT_ONLY, productOf } from './products/product.js';
+import { RequestLogsService } from './developers/request-logs.js';
 
 /** Routes outside /v1: service info, health and robots.txt. Everything else is versioned. */
 const unversioned = ['/', 'health', 'robots.txt'];
@@ -40,6 +41,8 @@ export async function createApp(options: AppOptions = {}) {
   app.set('trust proxy', app.get<AppConfig>(APP_CONFIG).TRUST_PROXY);
   app.use(securityHeaders);
   app.use(cookieParser());
+  // Sandbox calls made with API keys are recorded for SHQ's Developers > API logs (after each response, never slowing it).
+  app.use(app.get(RequestLogsService).middleware());
   app.use((req: Request, res: Response, next: NextFunction) => (req.method === 'POST' && isMediaContent(req.originalUrl) ? mediaContent(req, res, next) : next()));
   const config = app.get<AppConfig>(APP_CONFIG);
   // Browsers on BitoCard apps may call the API with cookies; anything else uses API keys and needs no CORS.

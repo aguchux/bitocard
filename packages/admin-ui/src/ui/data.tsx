@@ -131,6 +131,7 @@ export function DataTable<T>({
   searchPlaceholder,
   searching,
   toolbar,
+  initialSearch,
 }: {
   columns: Array<Column<T>>;
   rows: T[] | undefined;
@@ -157,8 +158,10 @@ export function DataTable<T>({
   searching?: boolean;
   /** Controls drawn on the left of the search bar (filters). */
   toolbar?: ReactNode;
+  /** What the box starts with (a link that searches for something). */
+  initialSearch?: string;
 }) {
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(initialSearch ?? '');
   const settled = useDebounced(query, 300);
   const reported = useRef('');
   useEffect(() => {

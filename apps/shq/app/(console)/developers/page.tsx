@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { Activity, ArrowRight, BookOpen, CheckCircle2, FileClock, FlaskConical, KeyRound, Radio, ShoppingBag, Webhook } from "lucide-react";
+import { Activity, ArrowRight, BookOpen, CheckCircle2, FileClock, FlaskConical, KeyRound, Radio, ScrollText, ShoppingBag, Webhook } from "lucide-react";
 import { Card, CardHeader, ErrorState, errorMessage, formatRelative, humanise, LineChart, Notice, PageHeader, Skeleton, StatCard, Tabs, cn } from "@bitocard/admin-ui";
 import { AppLink } from "@bitocard/admin-ui/shell";
 import { type DeveloperOverview, type Mode, useDeveloperOverviewQuery } from "@bitocard/api-client/reseller";
@@ -150,6 +150,84 @@ function WebhookHealth({ data }: { data: DeveloperOverview }) {
   );
 }
 
+/** Sandbox calls in the period: how many failed, the commonest errors and endpoints, each day, and where to look. */
+function SandboxCalls({ data, labels }: { data: DeveloperOverview; labels: string[] }) {
+  const calls = data.sandbox_requests;
+  return (
+    <Card className="p-5 sm:p-6">
+      <CardHeader
+        title="Sandbox API calls"
+        description={calls.last_at ? `Every call made with a sandbox key, last one ${formatRelative(calls.last_at)}.` : "Every call made with a sandbox key appears here, with why it failed."}
+        actions={
+          <AppLink href="/developers/logs" className="inline-flex items-center gap-1 text-sm font-semibold text-brand-600 hover:underline">
+            Open API logs <ArrowRight className="size-4" aria-hidden />
+          </AppLink>
+        }
+      />
+      <dl className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {[
+          ["Calls", number(calls.total), "text-ink"],
+          ["Failed", number(calls.failed), calls.failed ? "text-red-600" : "text-ink"],
+          ["Succeeded", calls.success_rate === null ? "–" : `${calls.success_rate}%`, "text-emerald-700"],
+          ["Typical time", calls.avg_ms === null ? "–" : `${number(calls.avg_ms)} ms${calls.p95_ms !== null ? ` · p95 ${number(calls.p95_ms)}` : ""}`, "text-ink"],
+        ].map(([label, value, tone]) => (
+          <div key={label} className="rounded-xl bg-canvas p-3">
+            <dt className="text-xs text-muted">{label}</dt>
+            <dd className={cn("text-lg font-extrabold tabular-nums", tone)}>{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <div className="mt-5 grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <LineChart
+          label="Sandbox calls each day"
+          labels={labels}
+          series={[
+            { name: "Calls", color: "#2563eb", values: calls.series.map(item => item.total), format: number },
+            { name: "Failed", color: "#dc2626", values: calls.series.map(item => item.failed), format: number },
+          ]}
+        />
+        <div className="space-y-5 text-sm">
+          <div>
+            <h3 className="font-semibold text-ink">Commonest errors</h3>
+            {calls.top_errors.length ? (
+              <ul className="mt-2 space-y-1.5">
+                {calls.top_errors.map(item => (
+                  <li key={item.code} className="flex justify-between gap-3">
+                    <AppLink href={`/developers/logs?q=${encodeURIComponent(item.code)}`} className="truncate font-mono text-xs text-red-700 hover:underline">
+                      {item.code}
+                    </AppLink>
+                    <span className="font-semibold tabular-nums">{number(item.count)}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-2 text-muted">No errors in this period.</p>
+            )}
+          </div>
+          <div>
+            <h3 className="font-semibold text-ink">Busiest endpoints</h3>
+            {calls.top_routes.length ? (
+              <ul className="mt-2 space-y-1.5">
+                {calls.top_routes.map(item => (
+                  <li key={item.route} className="flex justify-between gap-3">
+                    <span className="truncate font-mono text-xs">{item.route}</span>
+                    <span className="shrink-0 tabular-nums">
+                      {number(item.total)}
+                      {item.failed ? <span className="text-red-600">{` · ${number(item.failed)} failed`}</span> : null}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-2 text-muted">No calls yet.</p>
+            )}
+          </div>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
 function QuickAction({ href, icon, title, text, external }: { href: string; icon: ReactNode; title: string; text: string; external?: boolean }) {
   const body = (
     <>
@@ -243,6 +321,8 @@ export default function DevelopersOverviewPage() {
             />
           </div>
 
+          {data ? <SandboxCalls data={data} labels={labels} /> : <Skeleton className="h-80 w-full rounded-2xl" />}
+
           <div className="grid gap-4 xl:grid-cols-3">
             <Card className="p-5 sm:p-6 xl:col-span-2">
               <CardHeader title="Activity" description="Orders and events each day (UTC)." />
@@ -285,9 +365,10 @@ export default function DevelopersOverviewPage() {
             {data ? <TopEvents data={data} /> : <Skeleton className="h-72 w-full rounded-2xl" />}
           </div>
 
-          <section aria-label="Get going" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <section aria-label="Get going" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
             <QuickAction href="/developers/keys" icon={<KeyRound className="size-5" />} title="API keys" text={`Create a ${environments[mode].prefix} key`} />
             <QuickAction href="/developers/webhooks" icon={<Webhook className="size-5" />} title="Webhooks" text="Get told the moment an order changes" />
+            <QuickAction href="/developers/logs" icon={<ScrollText className="size-5" />} title="API logs" text="Every sandbox call and why it failed" />
             <QuickAction href="/developers/events" icon={<Activity className="size-5" />} title="Events" text="Everything that happened, to catch up" />
             <QuickAction href={docsUrl} external icon={<BookOpen className="size-5" />} title="API docs" text={`Try it in the ${humanise(mode === "test" ? "sandbox" : "live")}`} />
           </section>

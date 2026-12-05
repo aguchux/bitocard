@@ -1,18 +1,42 @@
-import { Controller, Get, Injectable, Module, Query } from '@nestjs/common';
+import { Controller, Get, Injectable, Module, Param, ParseUUIDPipe, Query } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsIn, IsInt, IsOptional } from 'class-validator';
+import { IsIn, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from 'class-validator';
 import { type Caller, CurrentCaller, resellerOf, Roles, SessionOnly } from '../auth/caller.js';
 import { PrismaService } from '../database/prisma.service.js';
 import type { LedgerMode } from '../generated/prisma/client.js';
 import { Mode } from '../ledger/mode.js';
 import { ProductOnly } from '../products/product.js';
+import { RequestLogsService } from './request-logs.js';
 
 const dayMs = 86_400_000;
 
 class OverviewQuery {
   @IsOptional() @Type(() => Number) @IsInt() @IsIn([7, 30])
   days?: 7 | 30;
+}
+
+class RequestsQuery {
+  @IsOptional() @IsIn(['succeeded', 'failed'])
+  outcome?: 'succeeded' | 'failed';
+
+  @IsOptional() @IsIn(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'get', 'post', 'put', 'patch', 'delete'])
+  method?: string;
+
+  @IsOptional() @IsString() @MaxLength(200)
+  q?: string;
+
+  @IsOptional() @IsUUID()
+  api_key_id?: string;
+
+  @IsOptional() @IsUUID()
+  object_id?: string;
+
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100)
+  limit?: number;
+
+  @IsOptional() @IsUUID()
+  starting_after?: string;
 }
 
 type DayRow = { day: Date; count: bigint };
@@ -30,7 +54,10 @@ function liveReadiness(reseller: { status: string; verifiedAt: Date | null; test
  */
 @Injectable()
 export class DevelopersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly requests: RequestLogsService,
+  ) {}
 
   async overview(resellerId: string, mode: LedgerMode, days: 7 | 30) {
     const now = new Date();
@@ -70,6 +97,9 @@ export class DevelopersService {
         WHERE reseller_id = ${resellerId}::uuid AND mode = ${mode}::"LedgerMode" AND created_at >= ${since}
         GROUP BY 1`,
     ]);
+
+    // Sandbox calls are the only ones recorded, so they are shown whichever environment is open.
+    const sandboxRequests = await this.requests.stats(resellerId, since, days);
 
     const count = <T extends { _count: { _all: number } }>(rows: T[], match: (row: T) => boolean) => rows.filter(match).reduce((sum, row) => sum + row._count._all, 0);
     const succeeded = count(deliveries, row => row.status === 'succeeded');
@@ -116,6 +146,7 @@ export class DevelopersService {
         refunded: count(orders, row => row.status === 'refunded'),
         through_api: apiOrders,
       },
+      sandbox_requests: sandboxRequests,
       series,
     };
   }
@@ -128,13 +159,28 @@ export class DevelopersService {
 @Roles('admin', 'developer')
 @Controller('developers')
 export class DevelopersController {
-  constructor(private readonly developers: DevelopersService) {}
+  constructor(
+    private readonly developers: DevelopersService,
+    private readonly requests: RequestLogsService,
+  ) {}
 
   @Get('overview')
   overview(@CurrentCaller() caller: Caller, @Mode() mode: LedgerMode, @Query() query: OverviewQuery) {
     return this.developers.overview(resellerOf(caller), mode, query.days ?? 7);
   }
+
+  /** Every sandbox call made with the account's API keys or the docs' Try it, newest first. */
+  @Get('requests')
+  list(@CurrentCaller() caller: Caller, @Query() query: RequestsQuery) {
+    return this.requests.list(resellerOf(caller), 'test', query as Parameters<RequestLogsService['list']>[2]);
+  }
+
+  /** One call: what was sent and answered, why it ended so, its retries and what followed (the order, events, webhooks). */
+  @Get('requests/:id')
+  get(@CurrentCaller() caller: Caller, @Param('id', new ParseUUIDPipe()) id: string) {
+    return this.requests.get(resellerOf(caller), 'test', id);
+  }
 }
 
-@Module({ controllers: [DevelopersController], providers: [DevelopersService] })
+@Module({ controllers: [DevelopersController], providers: [DevelopersService, RequestLogsService], exports: [RequestLogsService] })
 export class DevelopersModule {}
