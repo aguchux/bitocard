@@ -127,6 +127,7 @@ export const menus: Record<SectionKey, { title: string; items: SubNavItem[] }> =
       { label: 'Email domains', href: '/settings/email-domains', icon: MailX, roles: everyone },
       { label: 'Fraud controls', href: '/settings/fraud', icon: ShieldAlert, roles: everyone },
       { label: 'Bot protection', href: '/settings/bot-protection', icon: Bot, roles: everyone },
+      { label: 'Spin and win', href: '/settings/spin-and-win', icon: Gift, roles: operators },
     ],
   },
 };
