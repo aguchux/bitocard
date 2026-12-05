@@ -3154,6 +3154,9 @@ model SpinAllowance {
   customer   Customer   @relation(fields: [customerId], references: [id], onDelete: Restrict)
   spins      Spin[]
 
+  /// The confirmed mobile number it was first spun with: one allowance per number (`FraudService.checkSpinner`).
+  phone String?
+
   @@unique([mode, emailKey])
   @@index([customerId])
   @@map("spin_allowances")
@@ -5511,4 +5514,62 @@ model EmailDomainClosure {
   @@unique([kind, subjectId])
   @@index([closeAfter])
   @@map("email_domain_closures")
+}
+
+/// Fraud controls (one row, id 1), set by BitoCard's operations on Settings > Fraud controls (`FraudService`).
+model FraudSettings {
+  id                   Int      @id @default(1)
+  /// A mobile number may be topped up (airtime, data, mobile money) by at most this many different accounts within the window.
+  recipientGuard       Boolean  @default(true) @map("recipient_guard")
+  recipientMaxAccounts Int      @default(2) @map("recipient_max_accounts")
+  recipientWindowDays  Int      @default(30) @map("recipient_window_days")
+  /// Spin and win only for accounts with a confirmed mobile number, one spin allowance per number.
+  spinRequiresPhone    Boolean  @default(true) @map("spin_requires_phone")
+  updatedAt            DateTime @default(now()) @updatedAt @map("updated_at")
+  updatedById          String?  @map("updated_by_id") @db.Uuid
+
+  @@map("fraud_settings")
+}
+
+/// Which accounts sent to which mobile number (E.164): one row per number and account, with when and how often.
+model RecipientUse {
+  id         String   @id @default(uuid()) @db.Uuid
+  phone      String
+  customerId String   @map("customer_id") @db.Uuid
+  storeId    String   @map("store_id") @db.Uuid
+  uses       Int      @default(1)
+  firstAt    DateTime @default(now()) @map("first_at")
+  lastAt     DateTime @default(now()) @map("last_at")
+
+  @@unique([phone, customerId])
+  @@index([phone, lastAt])
+  @@map("recipient_uses")
+}
+
+/// A top-up refused because the number was being sent to from too many accounts (or is blocked): one row per number and account.
+model RecipientFlag {
+  id         String   @id @default(uuid()) @db.Uuid
+  phone      String
+  customerId String   @map("customer_id") @db.Uuid
+  /// `too_many_accounts` or `blocked`.
+  reason     String
+  /// Other accounts that had sent to the number in the window, when last refused.
+  accounts   Int
+  attempts   Int      @default(1)
+  firstAt    DateTime @default(now()) @map("first_at")
+  lastAt     DateTime @default(now()) @map("last_at")
+
+  @@unique([phone, customerId])
+  @@index([lastAt])
+  @@map("recipient_flags")
+}
+
+/// A mobile number BitoCard will not send to, and whose owner cannot spin, until an admin unblocks it.
+model BlockedRecipient {
+  phone       String   @id
+  reason      String
+  blockedById String?  @map("blocked_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@map("blocked_recipients")
 }

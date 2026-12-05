@@ -141,6 +141,14 @@ describe('accounts already on a blocked domain', () => {
 
     const first = await accounts.run(now);
     assert.equal(first.found, 5);
+    // A real block: signed out everywhere, and signing in again is refused.
+    assert.equal(await prisma.customerSession.count({ where: { customerId: shopper.json.customer.id, revokedAt: null } }), 0);
+    assert.equal(await prisma.session.count({ where: { userId: owner.json.user.id, revokedAt: null } }), 0);
+    const customerSignIn = await client(server.base, { autoIdempotency: true }).post('/v1/store/account/signin', { email: `shopper-${stamp}@${domain}`, password });
+    assert.equal(customerSignIn.json.error?.code, 'email_domain_blocked', JSON.stringify(customerSignIn.json));
+    const resellerSignIn = await client(server.base, { autoIdempotency: true }).post('/v1/auth/signin', { identifier: `owner-${stamp}@${domain}`, password });
+    assert.equal(resellerSignIn.json.error?.code, 'email_domain_blocked', JSON.stringify(resellerSignIn.json));
+    assert.equal((await client(server.base, { autoIdempotency: true }).post('/v1/auth/signin', { identifier: `owner-${stamp}@${domain}`, password: 'wrong password here' })).json.error.code, 'invalid_credentials', 'never told without the password');
     assert.ok(outbox.some(mail => mail.to === `shopper-${stamp}@${domain}` && /closed in 24 hours/.test(mail.subject)));
     assert.ok(outbox.some(mail => mail.to === `owner-${stamp}@${domain}` && /Seller HQ account will be closed/.test(mail.subject)));
     assert.equal((await accounts.run(now)).found, 0, 'warned once');

@@ -144,6 +144,7 @@ export function createBaseQuery(baseUrl: () => string = apiBaseUrl): BaseQueryFn
 export const tagTypes = [
   'Session',
   'EmailDomains',
+  'Fraud',
   'Helen',
   'Airtime',
   'BankDeposit',

@@ -1,5 +1,6 @@
+import { FraudService } from '../fraud/fraud.js';
 import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable, Optional } from '@nestjs/common';
 import { ApiError } from '../common/errors/api-error.js';
 import type { CustomerWithStore } from '../customers/customers.service.js';
 import { PrismaService } from '../database/prisma.service.js';
@@ -38,7 +39,7 @@ const nextDay = (now = new Date()) => new Date(startOfDay(now).getTime() + 24 * 
 const publicClaimDays = 30;
 const tokenHash = (token: string) => createHash('sha256').update(token).digest('hex');
 /** The gates whose refusal the status page explains instead of failing. */
-const gateCodes = ['email_not_verified', 'store_unavailable', 'country_required'];
+const gateCodes = ['email_not_verified', 'store_unavailable', 'country_required', 'phone_required', 'spins_blocked'];
 const notOpen = () => conflict('spins_not_enabled', 'Spin and win is not available in your country yet.');
 
 /** Where a customer spins: their store's seller, its mode, the seller's country and currency, and its wheel (null when not set). */
@@ -69,6 +70,7 @@ export class SpinsService {
     private readonly stores: StoreSellers,
     private readonly customerWallets: CustomerWalletsService,
     private readonly audit: AuditService,
+    @Optional() private readonly fraud?: FraudService,
   ) {}
 
   /** A market's wheel, or null while admins have not set its slots and total (Spin and win is then closed there). */
@@ -351,7 +353,7 @@ export class SpinsService {
    * open (a reseller's published), the promotion switched on for the store's seller, the market's wheel set by admins,
    * and not started at another store.
    */
-  private async gate(customer: CustomerWithStore): Promise<SpinContext & { wheel: SpinWheel }> {
+  private async gate(customer: CustomerWithStore): Promise<SpinContext & { wheel: SpinWheel; phone: string | null }> {
     if (!customer.emailVerifiedAt) {
       throw new ApiError(HttpStatus.FORBIDDEN, 'permission_error', 'email_not_verified', 'Confirm your email first: enter the code we emailed you.');
     }
@@ -361,7 +363,9 @@ export class SpinsService {
     if (!context.wheel) throw notOpen();
     const other = await this.prisma.spinAllowance.findUnique({ where: { mode_emailKey: { mode: context.mode, emailKey: customer.email.toLowerCase() } }, select: { customerId: true } });
     if (other && other.customerId !== customer.id) throw conflict('claimed_elsewhere', 'You have already had your Spin and win at another store.');
-    return { ...context, wheel: context.wheel };
+    // One person, one wheel: a confirmed mobile number (when admins require it), one allowance per number, never a blocked one.
+    const phone = this.fraud ? await this.fraud.checkSpinner(customer, context.mode) : null;
+    return { ...context, wheel: context.wheel, phone };
   }
 
   /** The customer's progress, without the total or how many spins are left: what they have won and today's spins. */
@@ -498,6 +502,8 @@ export class SpinsService {
     const context = await this.gate(customer);
     const wheel = context.wheel;
     const allowance = await this.allowanceFor(customer, context.mode, wheel);
+    // The number it is spun with is kept, so moving the number to a new account never spins again.
+    if (context.phone && !allowance.phone) await this.prisma.spinAllowance.updateMany({ where: { id: allowance.id, phone: null }, data: { phone: context.phone } });
     const limit = await this.dailyLimit(context.country);
     const number = allowance.spinsUsed + 1;
     // Drawn from the allowance as read; the transaction refuses it if another spin was counted in between.

@@ -228,6 +228,8 @@ export class CustomersService {
       if (customer) await this.recordFailedSignIn(customer.id);
       throw signInFailed();
     }
+    // A blocked throwaway email domain is a real block: its accounts cannot sign in either.
+    await this.emailDomains.assertAllowed(customer.email);
     await this.prisma.customer.update({ where: { id: customer.id }, data: { failedSignIns: 0, lockedUntil: null, lastSignInAt: new Date() } });
     return { customer: await this.present(customer), session: await this.startSession(customer.id) };
   }

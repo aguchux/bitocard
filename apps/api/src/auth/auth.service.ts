@@ -192,6 +192,8 @@ export class AuthService {
       await recordFailedSignIn(this.prisma, user.id);
       throw invalidCredentials();
     }
+    // A blocked throwaway email domain is a real block: its accounts cannot sign in either (by email or mobile number).
+    await this.emailDomains.assertAllowed(user.email);
 
     await this.prisma.user.update({ where: { id: user.id }, data: { failedSignIns: 0, lockedUntil: null, lastSignInAt: new Date() } });
     // With two-step sign-in on (or required), the session waits for the second step (`two_step.pending`).

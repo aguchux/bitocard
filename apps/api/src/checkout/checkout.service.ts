@@ -1,6 +1,7 @@
+import { FraudService } from '../fraud/fraud.js';
 import { InvoicesService } from '../billing/invoices.service.js';
 import { randomUUID } from 'node:crypto';
-import { HttpStatus, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
+import { HttpStatus, Injectable, Logger, Optional, type OnModuleInit } from '@nestjs/common';
 import { offersInclude } from '../catalogue/catalogue.service.js';
 import { PricingService } from '../catalogue/pricing.service.js';
 import { emailedCategories, QuotesService } from '../catalogue/quotes.service.js';
@@ -109,6 +110,7 @@ export class CheckoutService implements OnModuleInit {
     private readonly fx: FxService,
     private readonly house: HouseService,
     private readonly pricing: PricingService,
+    @Optional() private readonly fraud?: FraudService,
   ) {}
 
   /** Gifts register here (their module imports this one). */
@@ -303,6 +305,12 @@ export class CheckoutService implements OnModuleInit {
       throw new ApiError(HttpStatus.FORBIDDEN, 'permission_error', 'customer_verification_required', 'Verify your identity before buying this. It takes a few minutes and is needed once.');
     }
 
+    // One number topped up from many accounts is a sign of abuse (farmed promotions cashed out to one phone): refused
+    // past the admins' limit, and blocked numbers never (Settings > Fraud controls).
+    const sendsTo = product.recipientType === 'phone' ? (quote.recipient as { phone?: string } | null)?.phone : undefined;
+    if (sendsTo && this.fraud) await this.fraud.checkRecipient({ phone: sendsTo, customerId: customer.id });
+    const counted = () => (sendsTo && this.fraud ? this.fraud.recordRecipient({ phone: sendsTo, customerId: customer.id, storeId: store.id }) : Promise.resolve());
+
     const payable = fromWallet ? await this.payableWallets(customer, quote.currency) : [quote.currency];
     const walletCurrency = fromWallet ? this.walletCurrencyFor(payable, quote.currency, input.wallet_currency) : quote.currency;
     if (input.preview) {
@@ -322,7 +330,11 @@ export class CheckoutService implements OnModuleInit {
       };
     }
     const id = randomUUID();
-    if (fromWallet) return this.payFromWallet({ id, store, customer, seller, mode, quote, productName: product.name, walletCurrency });
+    if (fromWallet) {
+      const paid = await this.payFromWallet({ id, store, customer, seller, mode, quote, productName: product.name, walletCurrency });
+      await counted();
+      return paid;
+    }
     const paymentId = randomUUID();
     let feeChargeId: string | null = null;
     if (option.own) feeChargeId = await this.holdGatewayFee(seller.id, mode, quote, paymentId, product.name, store.id);
@@ -342,6 +354,7 @@ export class CheckoutService implements OnModuleInit {
         feeChargeId,
       },
     });
+    await counted();
     const returnUrl = new URL(input.return_url);
     returnUrl.searchParams.set('checkout', id);
     try {

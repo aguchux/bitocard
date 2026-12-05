@@ -69,6 +69,8 @@ export type Glance = {
     };
     blocked_accounts: { waiting: number; kept: number; deleted: number };
     suspended: { resellers: number; customers: number; store_domains: number; connections: number; assistants: number };
+    /** Mobile numbers nothing is sent to (Settings > Fraud controls). */
+    blocked_numbers?: number;
   };
 };
 

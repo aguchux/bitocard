@@ -70,6 +70,7 @@ import { ThemeModule } from './theme/theme.module.js';
 import { AppConfigModule } from './app-config/app-config.controller.js';
 import { EmailDomainsModule } from './email-domains/email-domains.controller.js';
 import { EmailDomainAccountsModule } from './email-domains/accounts.js';
+import { FraudModule } from './fraud/fraud.js';
 
 export type AppOptions = {
   /** Database driver adapter to use instead of DATABASE_URL (tests use an in-process Postgres). */
@@ -92,6 +93,7 @@ export class AppModule {
         AuditModule,
         EmailDomainsModule,
         EmailDomainAccountsModule,
+        FraudModule,
         CountriesModule,
         SettingsModule,
         ResellerLimitsModule,

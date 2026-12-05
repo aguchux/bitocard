@@ -199,6 +199,7 @@ export class GoogleService {
 
     if (linked) {
       if (linked.user.status !== 'active') throw new GoogleSignInError('account_disabled');
+      if (await this.emailDomains.blockedDomain(linked.user.email)) throw new GoogleSignInError('email_domain_blocked');
       return linked.userId;
     }
 

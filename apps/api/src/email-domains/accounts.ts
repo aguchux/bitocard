@@ -38,14 +38,14 @@ export function customerWarningEmail(to: string, input: { store: string; domain:
   return message(to, `Your ${input.store} account will be closed in 24 hours`, [
     `Addresses from ${input.domain} are temporary inboxes, which ${input.store} no longer accepts. Your account (${to}) will be closed on ${when(input.closeAt)}, and its personal details removed.`,
     'Orders you have already made stay on record. If your wallet still holds money, or an order or trade is still open, the account stays open until that is settled.',
-    `To keep shopping, sign up again with a permanent address, such as your personal or work email. Questions? Contact ${input.store}'s support.`,
+    `You have been signed out and cannot sign in with this address. To keep shopping, sign up again with a permanent address, such as your personal or work email. Questions? Contact ${input.store}'s support.`,
   ]);
 }
 
 export function resellerWarningEmail(to: string, input: { domain: string; closeAt: Date; settingsUrl: string }) {
   return message(to, 'Your Seller HQ account will be closed in 24 hours', [
     `Addresses from ${input.domain} are temporary inboxes, which BitoCard no longer accepts. Your Seller HQ sign-in (${to}) will be closed on ${when(input.closeAt)}.`,
-    `To keep it, add a permanent email address in Seller HQ (${input.settingsUrl}), confirm it, and make it your primary address before then.`,
+    `You have been signed out and cannot sign in with this address. To keep the account, contact BitoCard support from a permanent address before then, so we can move it to that address for you.`,
     'If your account still holds money or has open orders or payouts, it is not closed until they are settled.',
   ]);
 }
@@ -68,8 +68,9 @@ const keptLabels: Record<string, string> = {
 
 /**
  * Accounts already open on an email domain an admin has since blocked: store customers and Seller HQ people. Each one
- * found is emailed at once and closed 24 hours later, unless by then its address is no longer on a blocked domain (a
- * reseller made a permanent address primary, or the domain was allowed again) or an admin spared it. An account still
+ * found is signed out everywhere and emailed at once (sign-in on a blocked domain is refused), and closed 24 hours later,
+ * unless by then its address is no longer on a blocked domain (support moved it to a permanent address, or the domain
+ * was allowed again) or an admin spared it. An account still
  * holding money, or with open orders, trades or payouts, is kept until they are settled (checked again every run), so
  * nothing owed is lost. Closing removes the personal details and signs it out everywhere, keeping orders, payments and
  * the ledger (as a customer deleting their own account does); a reseller owner's business is suspended.
@@ -127,6 +128,9 @@ export class EmailDomainAccountsService {
           create: { kind, subjectId: row.id, domain: row.domain, foundAt: now, closeAfter },
           update: reopened,
         });
+        // A block is a real block: signed out everywhere at once (and sign-in is refused), then deleted after the warning.
+        if (kind === 'customer') await this.prisma.customerSession.updateMany({ where: { customerId: row.id, revokedAt: null }, data: { revokedAt: now } });
+        else await this.prisma.session.updateMany({ where: { userId: row.id, revokedAt: null }, data: { revokedAt: now } });
         await this.warn(closure).catch(error => this.logger.warn({ err: error, closureId: closure.id }, 'Could not send the closure warning'));
         count += 1;
       }

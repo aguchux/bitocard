@@ -211,7 +211,7 @@ export class AdminGlanceService {
   /** Everything waiting on the team, most urgent first; the admin app shows those above zero. */
   private async attention(mode: LedgerMode): Promise<AttentionItem[]> {
     const p = this.prisma;
-    const [review, verifications, verify, disputes, chargebacks, tickets, chats, deposits, airtimeSales, airtimePurchases, connections, notices, accounts, kept, refunds] = await Promise.all([
+    const [review, verifications, verify, disputes, chargebacks, tickets, chats, deposits, airtimeSales, airtimePurchases, connections, notices, accounts, kept, refunds, refusedNumbers] = await Promise.all([
       p.order.count({ where: { mode, needsReview: true } }),
       p.identityVerification.count({ where: { mode, status: 'in_review' } }),
       p.kycCase.count({ where: { mode, status: 'submitted', OR: [{ reviewer: 'bitocard' }, { reviewer: null }] } }),
@@ -227,9 +227,11 @@ export class AdminGlanceService {
       p.emailDomainClosure.count({ where: { closedAt: null, clearedAt: null, sparedAt: null, keptReason: null } }),
       p.emailDomainClosure.count({ where: { closedAt: null, clearedAt: null, sparedAt: null, keptReason: { not: null } } }),
       p.checkout.count({ where: { mode, status: 'refund_pending' } }),
+      p.recipientFlag.groupBy({ by: ['phone'], where: { lastAt: { gte: new Date(Date.now() - 24 * 3600 * 1000) } } }).then(rows => rows.length),
     ]);
     const items: AttentionItem[] = [
       { key: 'orders_review', label: 'orders need review', count: review, href: '/orders/review', tone: 'red' },
+      { key: 'fraud_numbers', label: 'numbers refused today: one number, many accounts', count: refusedNumbers, href: '/settings/fraud', tone: 'red' },
       { key: 'chargebacks', label: 'chargebacks open', count: chargebacks, href: '/orders/chargebacks', tone: 'red' },
       { key: 'disputes', label: 'disputes for BitoCard to decide', count: disputes, href: '/orders/disputes', tone: 'red' },
       { key: 'refunds', label: 'refunds on their way', count: refunds, href: '/orders', tone: 'amber' },
@@ -360,7 +362,7 @@ export class AdminGlanceService {
   /** Every block and blacklist: throwaway email domains and the accounts on them, and what is suspended. */
   private async blocks() {
     const p = this.prisma;
-    const [domains, blocked, popular, popularBlocked, added, recent, waiting, kept, closed, resellers, customers, storeDomains, connections, bots] = await Promise.all([
+    const [domains, blocked, popular, popularBlocked, added, recent, waiting, kept, closed, resellers, customers, storeDomains, connections, bots, numbers] = await Promise.all([
       p.emailDomain.count(),
       p.emailDomain.count({ where: { blocked: true } }),
       p.emailDomain.count({ where: { popular: true } }),
@@ -375,6 +377,7 @@ export class AdminGlanceService {
       p.storeDomain.count({ where: { status: 'suspended' } }),
       p.resellerConnection.count({ where: { status: 'suspended' } }),
       p.supportBot.count({ where: { status: 'suspended' } }),
+      p.blockedRecipient.count(),
     ]);
     return {
       email_domains: {
@@ -388,6 +391,7 @@ export class AdminGlanceService {
       },
       blocked_accounts: { waiting: waiting, kept, deleted: closed },
       suspended: { resellers, customers, store_domains: storeDomains, connections, assistants: bots },
+      blocked_numbers: numbers,
     };
   }
 }
