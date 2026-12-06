@@ -41,7 +41,7 @@ export const buildAddresses = {
 };
 
 /**
- * How big everything is, sized for a low-traffic start on the one node the cluster has (2 vCPUs, about 2.9 GB of which
+ * How big everything is, sized for a low-traffic start on the cluster's first node (2 vCPUs, about 2.9 GB of which
  * DigitalOcean's own pods ask for about 0.6 GB): everything asks for about 1.6 GB, and each Node.js process's heap is
  * capped (`heapMb`) so it stays near what it asks for. Frontends restart in place on a deploy (`rollout: 'replace'`, a
  * few seconds each), so a rollout never needs room for a second copy; the APIs start their new pod first. Grow these

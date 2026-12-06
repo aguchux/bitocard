@@ -1,7 +1,7 @@
 # BitoCard on Kubernetes
 
 BitoCard's API (with its scheduler beside it) and frontends run on DigitalOcean Kubernetes (the `golojancluster`,
-NYC3: one node, 2 vCPUs and 4 GiB), in the namespace `bitocard`. **Udozo shares the cluster, the namespace and
+NYC3: one node, 4 vCPUs and 8 GiB, pool `pool-8gb`, `s-4vcpu-8gb`, since 6 December 2026; before it 2 vCPUs and 4 GiB), in the namespace `bitocard`. **Udozo shares the cluster, the namespace and
 `shared/`** (the tunnel, the pull secret, the network policy) but has its own repository since 3 December 2026
 (aguchux/udozo): its manifests, images and deploys are `deploy/k8s/udozo` and its workflows there, never here.
 The databases stay on Neon and Redis on Upstash, as today.
@@ -164,7 +164,7 @@ API's host only once its pod is ready. To move a host back, point its record whe
 
 ## Sized for a low-traffic start
 
-Everything fits on the one node (2 vCPUs, 4 GiB, about 2.9 GiB allocatable):
+Everything was sized for the first node (2 vCPUs, 4 GiB, about 2.9 GiB allocatable); since 6 December 2026 the node has 4 vCPUs and 8 GiB, so there is room to spare:
 
 | | Asks for (memory) | Limit |
 |---|---|---|
