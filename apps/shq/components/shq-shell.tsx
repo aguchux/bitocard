@@ -7,6 +7,7 @@ import { AccountMenu, ConsoleShell, type Crumb, NotificationBell } from "@bitoca
 import { menus, sections, type ShqSection } from "./nav";
 import { useReseller, useSignOut } from "./reseller";
 import { ModeToggle } from "./environment";
+import { GuidesMenu } from "./guides";
 
 function ShqAccountMenu() {
   const { user, membership, memberships, switchAccount } = useReseller();
@@ -77,6 +78,7 @@ export function ShqShell({ section, current, crumbs, actions, children }: { sect
       actions={
         <>
           {actions}
+          <GuidesMenu />
           <ModeSwitch />
         </>
       }

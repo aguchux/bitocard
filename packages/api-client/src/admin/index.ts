@@ -595,3 +595,4 @@ export * from './promotions';
 export * from './glance';
 export * from './fraud';
 export * from './human-check';
+export * from './guides';

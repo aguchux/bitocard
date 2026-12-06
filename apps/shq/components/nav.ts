@@ -37,12 +37,14 @@ import {
   Users,
   Globe,
   Gift,
+  GraduationCap,
+  Rocket,
   Smartphone,
   Wallet,
   Webhook,
 } from "lucide-react";
 
-export type ShqSection = "home" | "orders" | "catalogue" | "wallet" | "store" | "reports" | "support" | "integrations" | "developers" | "team" | "settings";
+export type ShqSection = "home" | "orders" | "catalogue" | "wallet" | "store" | "reports" | "support" | "integrations" | "developers" | "guides" | "team" | "settings";
 export type ShqNavItem = { key: ShqSection; label: string; href: string; icon: LucideIcon };
 export type ShqSubNavItem = { label: string; href: string; icon?: LucideIcon };
 
@@ -57,6 +59,7 @@ export const sections: ShqNavItem[] = [
   { key: "support", label: "Support", href: "/support", icon: LifeBuoy },
   { key: "integrations", label: "Integrations", href: "/integrations", icon: Plug },
   { key: "developers", label: "Developers", href: "/developers", icon: Code2 },
+  { key: "guides", label: "Guides", href: "/guides", icon: GraduationCap },
   { key: "team", label: "Team", href: "/team", icon: Users },
   { key: "settings", label: "Settings", href: "/settings", icon: Settings },
 ];
@@ -137,6 +140,14 @@ export const menus: Record<ShqSection, { title: string; items: ShqSubNavItem[] }
       { label: "Webhooks", href: "/developers/webhooks", icon: Webhook },
       { label: "API logs", href: "/developers/logs", icon: ScrollText },
       { label: "Events", href: "/developers/events", icon: FileClock },
+    ],
+  },
+  guides: {
+    title: "Guides",
+    items: [
+      { label: "All guides", href: "/guides", icon: GraduationCap },
+      { label: "Sell through the API", href: "/guides/api", icon: Code2 },
+      { label: "Build your store", href: "/guides/store", icon: Rocket },
     ],
   },
   team: { title: "Team", items: [{ label: "Members", href: "/team", icon: Users }] },

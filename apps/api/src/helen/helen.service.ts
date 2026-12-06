@@ -9,6 +9,8 @@ import { aiProviderLabels, type AiProviderName, type AiTool, type AiToolCall, ty
 import { ChatsService } from '../support/chats.service.js';
 import { redact } from '../support/redact.js';
 import { TicketsService, ticketReference } from '../support/tickets.service.js';
+import { codeLanguages, guideChecks, guideKeys, type GuideStep } from '../guides/content.js';
+import { GuidesService, type GuideEdit } from '../guides/guides.service.js';
 import { HelenIndexService, type SearchHit } from './index.service.js';
 import { helenModel } from './model.js';
 import { HelenWatchService } from './watch.js';
@@ -85,6 +87,7 @@ export class HelenService {
     private readonly tickets: TicketsService,
     private readonly chats: ChatsService,
     private readonly watch: HelenWatchService,
+    private readonly guides: GuidesService,
   ) {
     tickets.onHelenMention((ticketId, asker, question) => this.later(this.answerTicket(ticketId, asker, question)));
     chats.onHelenMention((chatId, asker, question) => this.later(this.answerChat(chatId, asker, question)));
@@ -235,6 +238,38 @@ export class HelenService {
     if (admin.roles.some(role => role === 'operations' || role === 'support' || role === 'super_admin')) {
       list.push(tool('suspects', 'The accounts your watch found suspicious and waiting for admins (Helen > Suspicious accounts): who, their score and why. Use it when asked about fraud, abuse, bots or suspicious accounts.', {}, []));
     }
+    list.push(tool('read_guide', 'Read one of SHQ’s implementation guides for resellers (the step-by-step wizards): `api` (selling from their own website or app) or `store` (building on BitoCard’s hosted store). Shows the draft when one is waiting, else the published version, with every step’s id.', { guide: { type: 'string', enum: [...guideKeys] } }, ['guide']));
+    if (admin.roles.some(role => role === 'operations' || role === 'super_admin')) {
+      const stepFields = {
+        id: { type: 'string', description: 'New steps only: lower-case letters, digits and hyphens.' },
+        title: { type: 'string' },
+        summary: { type: 'string', description: 'One sentence.' },
+        body: { type: 'string', description: 'Paragraphs separated by a blank line; lines starting "- " are a list; **bold** and `code`.' },
+        screen: { type: 'object', properties: { path: { type: 'string', description: 'An SHQ path such as /store/new' }, label: { type: 'string', description: 'Where it is, such as Store › New store' } }, required: ['path', 'label'] },
+        shows: { type: 'array', items: { type: 'string' }, description: 'Screen by screen: what the reseller sees and does, in order.' },
+        code: { type: 'array', items: { type: 'object', properties: { language: { type: 'string', enum: [...codeLanguages] }, label: { type: 'string' }, code: { type: 'string' } }, required: ['language', 'label', 'code'] } },
+        tips: { type: 'array', items: { type: 'string' } },
+        links: { type: 'array', items: { type: 'object', properties: { label: { type: 'string' }, href: { type: 'string' } }, required: ['label', 'href'] } },
+        checks: { type: 'array', items: { type: 'string', enum: Object.keys(guideChecks) } },
+      };
+      list.push(
+        tool(
+          'edit_guide',
+          'Change an implementation guide’s draft, only when the admin asks you to update a guide. One change per call: update a step’s fields, add a step, remove a step, or change the title or intro. It is saved as a draft for an admin to review and publish; resellers never see it until then. Read the guide first, keep its plain UK English, never name suppliers, and keep code samples accurate to the API.',
+          {
+            guide: { type: 'string', enum: [...guideKeys] },
+            action: { type: 'string', enum: ['update', 'add', 'remove', 'intro'] },
+            step_id: { type: 'string', description: 'update and remove: the step’s id.' },
+            after_step_id: { type: 'string', description: 'add: the step to add it after (leave out for the end).' },
+            step: { type: 'object', properties: stepFields, description: 'update: only the fields to change. add: the whole step (id, title, summary and body at least).' },
+            title: { type: 'string', description: 'intro: the guide’s new title.' },
+            intro: { type: 'string', description: 'intro: the guide’s new introduction.' },
+            note: { type: 'string', description: 'For the reviewing admin: what you changed and why.' },
+          },
+          ['guide', 'action', 'note'],
+        ),
+      );
+    }
     if (place.kind !== 'console') list.push(tool('draft_reply', `Write a suggested reply to the ${place.kind === 'chat' ? 'person in the chat' : 'requester'} for staff to review and send. Only when the admin asks for a reply or draft.`, { body: { type: 'string', description: 'The reply, ready to send: polite, short, nothing internal.' } }, ['body']));
     return list;
   }
@@ -298,6 +333,19 @@ export class HelenService {
       return docs.map(doc => `[${this.cite(sources, { source: source.kind, source_id: doc.sourceId, title: doc.title, link: doc.link })}] ${doc.title}${doc.link ? ` (${doc.link})` : ''}`).join('\n');
     }
     if (call.name === 'suspects') return this.watch.summary();
+    if (call.name === 'read_guide') return this.guides.helenRead(String(args.guide ?? ''));
+    if (call.name === 'edit_guide' && admin.roles.some(role => role === 'operations' || role === 'super_admin')) {
+      const step = (args.step && typeof args.step === 'object' ? args.step : {}) as Record<string, unknown>;
+      const action = String(args.action ?? '');
+      const edit: GuideEdit | null =
+        action === 'update' ? { action, step_id: String(args.step_id ?? ''), step }
+        : action === 'add' ? { action, after_step_id: typeof args.after_step_id === 'string' ? args.after_step_id : null, step: step as unknown as GuideStep }
+        : action === 'remove' ? { action, step_id: String(args.step_id ?? '') }
+        : action === 'intro' ? { action, title: typeof args.title === 'string' ? args.title : undefined, intro: typeof args.intro === 'string' ? args.intro : undefined }
+        : null;
+      if (!edit) return 'Unknown action: use update, add, remove or intro.';
+      return this.guides.helenEdit(String(args.guide ?? ''), edit, `${admin.name}: ${String(args.note ?? '')}`);
+    }
     if (call.name === 'draft_reply' && place.kind !== 'console') {
       const body = redact(String(args.body ?? '').trim());
       if (!body) return 'The draft was empty.';

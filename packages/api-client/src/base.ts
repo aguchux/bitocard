@@ -149,6 +149,7 @@ export const tagTypes = [
   'Fraud',
   'HumanCheck',
   'Helen',
+  'Guide',
   'Airtime',
   'BankDeposit',
   'Promotions',

@@ -5734,3 +5734,38 @@ model ApiRequestLog {
   @@index([createdAt])
   @@map("api_request_logs")
 }
+
+/// SHQ's implementation guides (`src/guides`): the step-by-step API and store wizards. `published` is what resellers see
+/// (null: BitoCard's default in `content.ts`); `draft` is being edited by admins or drafted by Helen, never seen by
+/// resellers until an admin publishes it.
+model ImplementationGuide {
+  /// `api` or `store`.
+  key            String    @id
+  published      Json?
+  version        Int       @default(0)
+  publishedAt    DateTime? @map("published_at")
+  publishedById  String?   @map("published_by_id") @db.Uuid
+  draft          Json?
+  /// Who last changed the draft: `admin` or `helen`.
+  draftBy        String?   @map("draft_by")
+  draftById      String?   @map("draft_by_id") @db.Uuid
+  draftNote      String?   @map("draft_note")
+  draftUpdatedAt DateTime? @map("draft_updated_at")
+
+  @@map("implementation_guides")
+}
+
+/// Every published version of an implementation guide, to restore one.
+model ImplementationGuideVersion {
+  key           String
+  version       Int
+  content       Json
+  publishedAt   DateTime @map("published_at")
+  publishedById String?  @map("published_by_id") @db.Uuid
+  note          String?
+  /// Who drafted it: `admin` or `helen`.
+  draftBy       String?  @map("draft_by")
+
+  @@id([key, version])
+  @@map("implementation_guide_versions")
+}

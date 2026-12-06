@@ -20,7 +20,7 @@ export function AdminProviders({ children }: { children: ReactNode }) {
 
 // -- Links -------------------------------------------------------------------------------------------------------
 
-export type AppLinkProps = { href: string; className?: string; children: ReactNode; 'aria-current'?: 'page'; onClick?: () => void; title?: string };
+export type AppLinkProps = { href: string; className?: string; children: ReactNode; 'aria-current'?: 'page'; onClick?: () => void; title?: string; role?: string };
 type LinkLike = ComponentType<AppLinkProps>;
 type RenderLink = (props: AppLinkProps) => ReactNode;
 
