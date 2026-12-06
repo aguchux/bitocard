@@ -27,3 +27,4 @@ export * from './udozo';
 export { watermarkTextMax, watermarkTextPattern, watermarkTextProblem } from '../watermark';
 export * from './human';
 export * from './guides';
+export * from './helen';

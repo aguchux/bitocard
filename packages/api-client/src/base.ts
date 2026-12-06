@@ -95,6 +95,32 @@ function askForStepUp() {
   return stepUpPending;
 }
 
+/**
+ * A request the API refused or could not answer, for an app that offers help when something goes wrong (SHQ calls up
+ * Helen). Listeners get the method, path and the API's error; a signed-out session (401) and Helen's own calls are not
+ * reported. Listening never changes the request's result.
+ */
+export type ApiFailure = { method: string; url: string; endpoint: string; error: ApiError };
+const failureListeners = new Set<(failure: ApiFailure) => void>();
+
+export function onApiFailure(listener: (failure: ApiFailure) => void) {
+  failureListeners.add(listener);
+  return () => {
+    failureListeners.delete(listener);
+  };
+}
+
+function reportFailure(failure: ApiFailure) {
+  if (failure.error.status === 401 || failure.url.includes('/helen')) return;
+  for (const listener of failureListeners) {
+    try {
+      listener(failure);
+    } catch {
+      // A listener's mistake never breaks the request.
+    }
+  }
+}
+
 const needsStepUp = (status: unknown, data: unknown) => status === 403 && (data as { error?: { code?: string } } | undefined)?.error?.code === 'step_up_required';
 
 /**
@@ -134,7 +160,9 @@ export function createBaseQuery(baseUrl: () => string = apiBaseUrl): BaseQueryFn
       // Runs only on a request, long after the API slice below exists.
       // eslint-disable-next-line @typescript-eslint/no-use-before-define
       if (result.error.status === 401 && !request.url.includes('/auth/')) api.dispatch(bitocardApi.util.invalidateTags(['Session']));
-      return { error: toApiError(result.error.status, result.error.data), meta: result.meta };
+      const error = toApiError(result.error.status, result.error.data);
+      reportFailure({ method, url: original.url, endpoint: api.endpoint, error });
+      return { error, meta: result.meta };
     }
     return { data: result.data, meta: result.meta };
   };
@@ -150,6 +178,7 @@ export const tagTypes = [
   'HumanCheck',
   'Helen',
   'Guide',
+  'ResellerHelen',
   'Airtime',
   'BankDeposit',
   'Promotions',

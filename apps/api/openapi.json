@@ -1711,6 +1711,7 @@
                     "reseller_two_step": false,
                     "shq_install_prompt": false,
                     "shq_store_guide": true,
+                    "shq_helen": true,
                     "phone_verification_required": false,
                     "storefront_install_prompt": false,
                     "gift_card_selling": false,
@@ -40513,6 +40514,7 @@
               "reseller_two_step",
               "shq_install_prompt",
               "shq_store_guide",
+              "shq_helen",
               "phone_verification_required",
               "storefront_install_prompt"
             ],
@@ -40617,6 +40619,10 @@
               "shq_store_guide": {
                 "type": "boolean",
                 "description": "SHQ shows the reseller's owner and admins a short guide to creating their first store until they have one: at most three times each, at least 10 minutes apart, closing it or not. On unless switched off."
+              },
+              "shq_helen": {
+                "type": "boolean",
+                "description": "Helen answers the reseller's team in SHQ about their own account (orders, API calls and errors, webhooks, stores, disputes, the wallet for roles that see it) and offers her help when something goes wrong. She reads only that account and BitoCard's public documentation, never suppliers or costs. Needs Helen's model (Settings > Integrations > Helen). On unless switched off."
               },
               "phone_verification_required": {
                 "type": "boolean",

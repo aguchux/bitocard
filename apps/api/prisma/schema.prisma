@@ -5471,6 +5471,76 @@ model HelenMessage {
   @@map("helen_messages")
 }
 
+/// A conversation between a member of a reseller's team and Helen in SHQ (`ResellerHelenService`). Only that person,
+/// in that reseller account, reads it. Helen there reads only the account's own records (`helen_account_chunks`).
+model ResellerHelenThread {
+  id         String                 @id @default(uuid()) @db.Uuid
+  resellerId String                 @map("reseller_id") @db.Uuid
+  userId     String                 @map("user_id") @db.Uuid
+  title      String
+  createdAt  DateTime               @default(now()) @map("created_at")
+  updatedAt  DateTime               @updatedAt @map("updated_at")
+  messages   ResellerHelenMessage[]
+
+  @@index([resellerId, userId, updatedAt])
+  @@map("reseller_helen_threads")
+}
+
+model ResellerHelenMessage {
+  id         String              @id @default(uuid()) @db.Uuid
+  threadId   String              @map("thread_id") @db.Uuid
+  /// user (the team member) or assistant (Helen).
+  role       String
+  body       String
+  /// What went wrong when SHQ offered Helen's help (an error's code, status and request id, the page), else null.
+  context    Json?
+  /// What Helen read: [{ n, source, source_id, title, link }] (links are SHQ paths).
+  sources    Json                @default("[]")
+  tools      Json                @default("[]")
+  costMicros BigInt              @default(0) @map("cost_micros")
+  createdAt  DateTime            @default(now()) @map("created_at")
+  thread     ResellerHelenThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+
+  @@index([threadId, createdAt])
+  @@map("reseller_helen_messages")
+}
+
+/// Helen's index for SHQ: one reseller account's own records (orders, API calls, webhooks, disputes, tickets, payouts…)
+/// written from what the reseller already sees, never suppliers, costs or BitoCard's notes; `reseller_id` null is the
+/// public reseller documentation shared by every account. Kept apart from `helen_chunks` (BitoCard's whole data).
+model HelenAccountChunk {
+  id              String                    @id @default(uuid()) @db.Uuid
+  resellerId      String?                   @map("reseller_id") @db.Uuid
+  /// `test`, `live`, or null for both (stores, keys, docs).
+  mode            String?
+  source          String
+  sourceId        String                    @map("source_id")
+  part            Int                       @default(0)
+  title           String
+  body            String
+  /// Where it is in SHQ.
+  link            String?
+  refs            String[]                  @default([])
+  hash            String
+  sourceUpdatedAt DateTime?                 @map("source_updated_at")
+  search          Unsupported("tsvector")?
+  indexedAt       DateTime                  @default(now()) @map("indexed_at")
+
+  @@index([resellerId, source, sourceId])
+  @@map("helen_account_chunks")
+}
+
+/// How far each account's index has got, per source (synced when someone in the account asks Helen).
+model HelenAccountSync {
+  resellerId String   @map("reseller_id") @db.Uuid
+  source     String
+  cursorAt   DateTime? @map("cursor_at")
+  syncedAt   DateTime @default(now()) @map("synced_at")
+
+  @@id([resellerId, source])
+  @@map("helen_account_syncs")
+}
+
 /// Email domains of throwaway, temporary and generated inboxes (mailinator.com, yopmail.com, dropmail.me…), from public
 /// lists (`list`) and admins (`admin`). Every domain is allowed until an admin blocks it; a blocked domain (or any
 /// subdomain of it) cannot sign up or be added to an account (`EmailDomainsService.assertAllowed`).

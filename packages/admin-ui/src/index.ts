@@ -15,6 +15,7 @@ export { ExternalLinks } from './ui/external-links';
 export { PhoneContact, whatsappUrl } from './ui/phone-contact';
 export { StoreGuideDialog, storeGuideSteps } from './ui/store-guide';
 export { GuideCode, GuideStepView, GuideText, type GuideStepStatus } from './ui/guide';
+export { HelenAnswer, parseInline, parseMarkdown, safeHref, type AnswerSource, type Block, type Inline } from './ui/helen-answer';
 export { amountToMinor, bpsToPercent, percentToBps, PriceBreakdown, PricingSchemes, type BreakdownRow } from './ui/pricing';
 export { ticketCategoryLabels, ticketPriorityLabels, ticketSourceLabels, ticketStatusLabel } from './ui/support';
 export { ChatAvatar, ChatPanel, chatStatusLabels, RequesterCard, type ChatPanelAttachment, type ChatPanelMessage } from './ui/chat';

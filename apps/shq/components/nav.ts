@@ -44,7 +44,7 @@ import {
   Webhook,
 } from "lucide-react";
 
-export type ShqSection = "home" | "orders" | "catalogue" | "wallet" | "store" | "reports" | "support" | "integrations" | "developers" | "guides" | "team" | "settings";
+export type ShqSection = "home" | "orders" | "catalogue" | "wallet" | "store" | "reports" | "support" | "integrations" | "developers" | "guides" | "helen" | "team" | "settings";
 export type ShqNavItem = { key: ShqSection; label: string; href: string; icon: LucideIcon };
 export type ShqSubNavItem = { label: string; href: string; icon?: LucideIcon };
 
@@ -60,6 +60,7 @@ export const sections: ShqNavItem[] = [
   { key: "integrations", label: "Integrations", href: "/integrations", icon: Plug },
   { key: "developers", label: "Developers", href: "/developers", icon: Code2 },
   { key: "guides", label: "Guides", href: "/guides", icon: GraduationCap },
+  { key: "helen", label: "Helen", href: "/helen", icon: Sparkles },
   { key: "team", label: "Team", href: "/team", icon: Users },
   { key: "settings", label: "Settings", href: "/settings", icon: Settings },
 ];
@@ -150,6 +151,7 @@ export const menus: Record<ShqSection, { title: string; items: ShqSubNavItem[] }
       { label: "Build your store", href: "/guides/store", icon: Rocket },
     ],
   },
+  helen: { title: "Helen", items: [{ label: "Ask Helen", href: "/helen", icon: Sparkles }] },
   team: { title: "Team", items: [{ label: "Members", href: "/team", icon: Users }] },
   settings: {
     title: "Settings",

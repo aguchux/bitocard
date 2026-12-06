@@ -168,7 +168,7 @@ export class ResellerInsightsService {
   }
 
   /** Everything waiting on the team, most urgent first; the home page shows those above zero. */
-  private async attention(resellerId: string, mode: LedgerMode): Promise<ResellerAttention[]> {
+  async attention(resellerId: string, mode: LedgerMode): Promise<ResellerAttention[]> {
     const p = this.prisma;
     const [disputes, chargebacks, tickets, chats, processing, failingEndpoints, invoices, reseller] = await Promise.all([
       p.dispute.count({ where: { resellerId, mode, status: 'open', kind: { in: ['customer', 'chargeback'] } } }),
@@ -265,5 +265,5 @@ export class ResellerInsightsController {
   }
 }
 
-@Module({ imports: [DevelopersModule], controllers: [ResellerInsightsController], providers: [ResellerInsightsService] })
+@Module({ imports: [DevelopersModule], controllers: [ResellerInsightsController], providers: [ResellerInsightsService], exports: [ResellerInsightsService] })
 export class ResellerInsightsModule {}

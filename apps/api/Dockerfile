@@ -25,6 +25,8 @@ COPY --from=build --chown=node:node /repo /repo
 # Helen's guides (src/helen/sources.ts reads them from the repository's root): AGENTS.md, PLANS.md and docs/.
 COPY --chown=node:node AGENTS.md PLANS.md /repo/
 COPY --chown=node:node docs /repo/docs
+# Helen in SHQ reads the public reseller documentation (src/helen/reseller/account-index.ts).
+COPY --chown=node:node apps/docs/content /repo/apps/docs/content
 WORKDIR /repo/apps/api
 # The commit this image was built from, shown by /health.
 ARG GIT_COMMIT_SHA=""

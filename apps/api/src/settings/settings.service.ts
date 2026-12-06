@@ -142,6 +142,12 @@ export const switchDefinitions = {
     description:
       "SHQ shows the reseller's owner and admins a short guide to creating their first store until they have one: at most three times each, at least 10 minutes apart, closing it or not. On unless switched off.",
   },
+  shq_helen: {
+    scopes: ['global', 'country', 'reseller'],
+    default: true,
+    description:
+      "Helen answers the reseller's team in SHQ about their own account (orders, API calls and errors, webhooks, stores, disputes, the wallet for roles that see it) and offers her help when something goes wrong. She reads only that account and BitoCard's public documentation, never suppliers or costs. Needs Helen's model (Settings > Integrations > Helen). On unless switched off.",
+  },
   phone_verification_required: {
     scopes: ['global', 'country', 'reseller'],
     description:
