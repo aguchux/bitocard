@@ -5,6 +5,8 @@ import { redirect } from "next/navigation";
 import type { StoreApp } from "@bitocard/api-client/storefront";
 import { Brand } from "@bitocard/ui/brand";
 import { InstallPrompt } from "@bitocard/ui/install-ui";
+import { GetAppPrompt } from "@/components/store/get-app-prompt";
+import { currentAppDownload } from "@/lib/app-download";
 import { brand } from "@bitocard/ui/site";
 import { AppHeader } from "@/components/app/app-header";
 import { AppNav, AppRail } from "@/components/app/app-nav";
@@ -60,11 +62,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (customer.phone_verification_required) redirect(`/account/verify-phone?next=${next}`);
 
   // The store's choice (else BitoCard's default); the side rail if the API cannot be reached.
-  const [app, navigation, publicSpinClaim, wallet] = await Promise.all([
+  const [app, navigation, publicSpinClaim, wallet, appDownload] = await Promise.all([
     store ? store.app : storeApi<StoreApp>("/v1/store/app").then(result => (result.ok ? result.data : undefined)),
     storeNavigation(),
     pendingPublicSpinClaim(),
     walletFor(),
+    currentAppDownload(),
   ]);
   // What the desktop sub rails list: the catalogue's groups on sale (as the Catalog page's chips) and the customer's wallets.
   const subMenus = { groups: navigation.groups.filter(group => group.on_sale).map(({ key, label }) => ({ key, label })), currency: customer.currency, wallets: wallet?.wallets.map(item => item.currency), house: !store || store.house };
@@ -124,7 +127,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <PublicSpinClaimDialog initial={publicSpinClaim} />
       {!customer.transaction_pin_set ? <TransactionPinDialog configured={false} required id="required-transaction-pin" /> : <TransactionPinPrompt />}
       {/* bitocard.com and its country stores ask to be installed as an app where an admin switched it on; resellers' stores never. */}
-      <InstallPrompt enabled={app?.install_prompt === true} appName={brand.name} />
+      <InstallPrompt enabled={app?.install_prompt === true && !appDownload} appName={brand.name} />
+      {/* bitocard.com on a phone: get BitoCard's app from Google Play or the App Store (never on resellers' stores). */}
+      <GetAppPrompt download={appDownload} />
     </div>
   );
 }

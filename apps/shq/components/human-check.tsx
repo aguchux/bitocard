@@ -5,7 +5,7 @@ import { HumanCheckDialog, type HumanChallenge, type HumanCheckResult } from "@b
 import { type HumanSurface, useHumanCheckStateQuery, useStartHumanChallengeMutation, useVerifyHumanChallengeMutation } from "@bitocard/api-client/reseller";
 
 /**
- * BitoCard's human check for a Seller HQ form: `ask()` opens the puzzle and resolves with its one-time token (null when
+ * BitoCard's human check for a Seller HQ form: `ask()` opens the code to type and resolves with its one-time token (null when
  * closed), `required` says whether admins ask for it here now, and `dialog` is drawn once in the page.
  */
 export function useHumanCheck(surface: HumanSurface) {
@@ -35,12 +35,12 @@ export function useHumanCheck(surface: HumanSurface) {
       open={open}
       surface={surface}
       start={async asked => (await start({ surface: asked }).unwrap()) as HumanChallenge}
-      verify={async (id, x, trace) => (await verify({ id, x, trace }).unwrap()) as HumanCheckResult}
+      verify={async (id, code) => (await verify({ id, code }).unwrap()) as HumanCheckResult}
       onPassed={token => settle(token)}
       onClose={() => settle(null)}
     />
   );
-  // Unknown (still loading or unreachable): not asked up front; the API decides, and a refusal opens the puzzle.
+  // Unknown (still loading or unreachable): not asked up front; the API decides, and a refusal opens the check.
   return { required: Boolean(state.data?.[surface]), ask, dialog };
 }
 

@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Global, HttpCode, HttpStatus, Inject, Injectable, Module, Param, ParseUUIDPipe, Post, Put, Query, Req } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, Length, Max, Min } from 'class-validator';
+import { IsBoolean, IsIn, IsInt, IsOptional, IsString, Length, Max, Min } from 'class-validator';
 import type { Request } from 'express';
 import { AuditService } from '../audit/audit.service.js';
 import { AdminRoles, type Caller, CurrentCaller, Public, RealmOnly, SessionOnly } from '../auth/caller.js';
@@ -13,7 +13,7 @@ import { APP_CONFIG, type AppConfig } from '../config/config.js';
 import { adminId } from '../countries/countries.controller.js';
 import { PrismaService } from '../database/prisma.service.js';
 import type { HumanCheckSettings } from '../generated/prisma/client.js';
-import { makePuzzle, puzzle, traceProblem, type TracePoint } from './puzzle.js';
+import { makePuzzle, normaliseCode, puzzle } from './puzzle.js';
 
 export const surfaces = ['customer_signin', 'customer_signup', 'reseller_signin', 'reseller_signup'] as const;
 export type Surface = (typeof surfaces)[number];
@@ -21,8 +21,8 @@ export type Surface = (typeof surfaces)[number];
 const challengeLifetimeMs = 3 * 60 * 1000;
 const tokenLifetimeMs = 5 * 60 * 1000;
 const maxAttempts = 3;
-/** How far from the gap a drop still fits, in pixels. */
-const tolerance = 6;
+/** Nobody reads and types a code faster than this: a quicker answer is a machine's. */
+const quickestMs = 800;
 
 const settingKey: Record<Surface, keyof Pick<HumanCheckSettings, 'customerSignin' | 'customerSignup' | 'resellerSignin' | 'resellerSignup'>> = {
   customer_signin: 'customerSignin',
@@ -32,7 +32,7 @@ const settingKey: Record<Surface, keyof Pick<HumanCheckSettings, 'customerSignin
 };
 
 export const humanCheckRequired = () =>
-  new ApiError(HttpStatus.FORBIDDEN, 'permission_error', 'human_check_required', 'Show you are human first: slide the piece into the gap.', 'human_token');
+  new ApiError(HttpStatus.FORBIDDEN, 'permission_error', 'human_check_required', 'Show you are human first: type the characters in the picture.', 'human_token');
 
 const presentSettings = (row: HumanCheckSettings) => ({
   object: 'human_check_settings' as const,
@@ -47,10 +47,10 @@ const presentSettings = (row: HumanCheckSettings) => ({
 type Who = { ip: string | null; userAgent: string | null };
 
 /**
- * BitoCard's own human check (instead of a third-party CAPTCHA): a sliding puzzle drawn by the API as a picture, so where
- * its gap is never appears as text. Solving it (the piece dropped on the gap, by a drag that looks like a person's)
- * gives a one-time token, needed to sign in and sign up wherever admins require it. Every puzzle, answer, use and
- * refusal is recorded for admins (Settings > Bot protection).
+ * BitoCard's own human check (instead of a third-party CAPTCHA): a code of random characters drawn by the API as a bent,
+ * noisy picture, so the code never appears as text. Typing it (any case) gives a one-time token, needed to sign in and
+ * sign up wherever admins require it. Every code, answer, use and refusal is recorded for admins (Settings > Bot
+ * protection).
  */
 @Injectable()
 export class HumanCheckService {
@@ -86,7 +86,7 @@ export class HumanCheckService {
     const who = this.who(req);
     const made = makePuzzle();
     const challenge = await this.prisma.humanChallenge.create({
-      data: { surface, answerX: made.x, pieceY: made.y, expiresAt: new Date(Date.now() + challengeLifetimeMs), ip: who.ip, userAgent: who.userAgent },
+      data: { surface, answerCode: made.code, answerX: 0, pieceY: 0, expiresAt: new Date(Date.now() + challengeLifetimeMs), ip: who.ip, userAgent: who.userAgent },
     });
     await this.event('issued', surface, who, { challengeId: challenge.id });
     return {
@@ -94,17 +94,15 @@ export class HumanCheckService {
       id: challenge.id,
       width: puzzle.width,
       height: puzzle.height,
-      piece_size: puzzle.piece,
-      piece_y: made.y,
+      length: puzzle.length,
       image: `data:image/png;base64,${made.image.toString('base64')}`,
-      piece: `data:image/png;base64,${made.piece.toString('base64')}`,
       expires_at: challenge.expiresAt.toISOString(),
       attempts_left: maxAttempts,
     };
   }
 
-  /** Checks a drop: on the gap, by a person-like drag. Three tries; then the puzzle is spent and a new one is needed. */
-  async verify(id: string, input: { x: number; trace: TracePoint[] }, req: Request) {
+  /** Checks a typed code (any case, spaces ignored). Three tries; then the code is spent and a new one is needed. */
+  async verify(id: string, input: { code: string }, req: Request) {
     const who = this.who(req);
     const challenge = await this.prisma.humanChallenge.findUnique({ where: { id } });
     if (!challenge || challenge.passedAt || challenge.failedAt || challenge.expiresAt <= new Date()) {
@@ -114,9 +112,8 @@ export class HumanCheckService {
     const claimed = await this.prisma.humanChallenge.updateMany({ where: { id, attempts: { lt: maxAttempts }, passedAt: null, failedAt: null }, data: { attempts: { increment: 1 } } });
     if (claimed.count === 0) return { object: 'human_check_result' as const, passed: false, retry: false, attempts_left: 0 };
     const attempts = challenge.attempts + 1;
-    const trace = input.trace.filter(point => Array.isArray(point) && point.length >= 2).map(point => [Number(point[0]), Number(point[1])] as TracePoint);
-    const problem = Math.abs(input.x - challenge.answerX) > tolerance ? 'missed_gap' : traceProblem(trace, input.x);
-    const duration = trace.length ? Math.round(trace.at(-1)![0] - trace[0]![0]) : null;
+    const duration = Date.now() - challenge.createdAt.getTime();
+    const problem = !challenge.answerCode || normaliseCode(input.code) !== challenge.answerCode ? 'wrong_code' : duration < quickestMs ? 'too_fast' : null;
     if (problem) {
       const spent = attempts >= maxAttempts;
       if (spent) await this.prisma.humanChallenge.update({ where: { id }, data: { failedAt: new Date(), durationMs: duration } });
@@ -128,7 +125,7 @@ export class HumanCheckService {
       where: { id },
       data: { passedAt: new Date(), durationMs: duration, tokenHash: sha256(token), tokenExpiresAt: new Date(Date.now() + tokenLifetimeMs) },
     });
-    await this.event('passed', challenge.surface, who, { challengeId: id, detail: duration !== null ? `${duration} ms` : null });
+    await this.event('passed', challenge.surface, who, { challengeId: id, detail: `${duration} ms` });
     return { object: 'human_check_result' as const, passed: true, token, expires_in: tokenLifetimeMs / 1000 };
   }
 
@@ -256,8 +253,7 @@ class StartDto {
 }
 
 class VerifyDto {
-  @Type(() => Number) @IsNumber() @Min(-50) @Max(400) x: number;
-  @IsArray() @ArrayMaxSize(600) trace: TracePoint[];
+  @IsString() @Length(1, 20) code: string;
 }
 
 class SettingsDto {
@@ -276,14 +272,14 @@ class ReportDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(500) limit?: number;
 }
 
-/** The puzzle, for sign-in and sign-up pages (public; left out of the OpenAPI document). */
+/** The code to type, for sign-in and sign-up pages (public; left out of the OpenAPI document). */
 @ApiExcludeController()
 @Public()
 @Controller('human')
 export class HumanCheckController {
   constructor(private readonly human: HumanCheckService) {}
 
-  /** Whether each surface asks for the puzzle now. */
+  /** Whether each surface asks for the check now. */
   @Get()
   async state() {
     const settings = await this.human.settings();

@@ -1,8 +1,14 @@
 import { randomInt } from 'node:crypto';
 import { crc32, deflateSync } from 'node:zlib';
 
-/** The puzzle's picture and its piece, in pixels. */
-export const puzzle = { width: 300, height: 160, piece: 52 } as const;
+/** The code's picture, in pixels, and how many characters it has. */
+export const puzzle = { width: 240, height: 80, length: 5 } as const;
+
+/**
+ * The characters a code is made of: capitals and digits, leaving out the ones people mix up when written by hand or
+ * drawn bent (0 and O, 1, I and L, 2 and Z, 5 and S, 6 and G, 8 and B, U and V, Q).
+ */
+export const codeAlphabet = 'ACDEFHJKMNPRTWXY345679';
 
 type Rgba = Uint8ClampedArray;
 
@@ -29,84 +35,111 @@ export function png(width: number, height: number, pixels: Rgba) {
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', header), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
 }
 
-/** Whether a point of the piece's box is inside the piece: a rounded square with a round tab on its right. */
-export function inPiece(x: number, y: number) {
-  const size = 40;
-  const top = 6;
-  const square = x >= 0 && x < size && y >= top && y < top + size;
-  const tab = (x - size) ** 2 + (y - (top + size / 2)) ** 2 <= 8 ** 2;
-  return square || tab;
+/** Each character of the alphabet as 5 × 7 dots, a row a string. */
+const glyphs: Record<string, string[]> = {
+  A: ['01110', '10001', '10001', '11111', '10001', '10001', '10001'],
+  C: ['01110', '10001', '10000', '10000', '10000', '10001', '01110'],
+  D: ['11110', '10001', '10001', '10001', '10001', '10001', '11110'],
+  E: ['11111', '10000', '10000', '11110', '10000', '10000', '11111'],
+  F: ['11111', '10000', '10000', '11110', '10000', '10000', '10000'],
+  H: ['10001', '10001', '10001', '11111', '10001', '10001', '10001'],
+  J: ['00111', '00010', '00010', '00010', '00010', '10010', '01100'],
+  K: ['10001', '10010', '10100', '11000', '10100', '10010', '10001'],
+  M: ['10001', '11011', '10101', '10101', '10001', '10001', '10001'],
+  N: ['10001', '10001', '11001', '10101', '10011', '10001', '10001'],
+  P: ['11110', '10001', '10001', '11110', '10000', '10000', '10000'],
+  R: ['11110', '10001', '10001', '11110', '10100', '10010', '10001'],
+  T: ['11111', '00100', '00100', '00100', '00100', '00100', '00100'],
+  W: ['10001', '10001', '10001', '10101', '10101', '10101', '01010'],
+  X: ['10001', '10001', '01010', '00100', '01010', '10001', '10001'],
+  Y: ['10001', '10001', '01010', '00100', '00100', '00100', '00100'],
+  '3': ['11111', '00010', '00100', '00010', '00001', '10001', '01110'],
+  '4': ['00010', '00110', '01010', '10010', '11111', '00010', '00010'],
+  '5': ['11111', '10000', '11110', '00001', '00001', '10001', '01110'],
+  '6': ['00110', '01000', '10000', '11110', '10001', '10001', '01110'],
+  '7': ['11111', '00001', '00010', '00100', '01000', '01000', '01000'],
+  '9': ['01110', '10001', '10001', '01111', '00001', '00010', '01100'],
+};
+
+const dot = (char: string, u: number, v: number) => {
+  const col = Math.floor(u);
+  const row = Math.floor(v);
+  return row >= 0 && row < 7 && col >= 0 && col < 5 && glyphs[char]![row]![col] === '1';
+};
+
+/** A random code from the alphabet. */
+export function randomCode(length: number = puzzle.length) {
+  return Array.from({ length }, () => codeAlphabet[randomInt(0, codeAlphabet.length)]!).join('');
 }
 
-const edge = (x: number, y: number) => inPiece(x, y) && (!inPiece(x - 2, y) || !inPiece(x + 2, y) || !inPiece(x, y - 2) || !inPiece(x, y + 2));
+/** What a person typed, as it is compared: capitals, no spaces or dashes. */
+export function normaliseCode(typed: string) {
+  return typed.toUpperCase().replace(/[\s-]/g, '');
+}
 
 /**
- * A new puzzle: a random picture (a colour gradient under soft circles) with a piece-shaped gap at a random place, and
- * the piece cut from where the gap is. Only the picture's pixels say where the gap is: its position is kept by the API.
+ * A new code and its picture: a light, speckled background, each character bent, turned, sized and coloured on its own
+ * along a wave, with a few lines through them. Only the picture's pixels say what the code is: it is kept by the API.
  */
-export function makePuzzle() {
-  const { width, height, piece } = puzzle;
+export function makePuzzle(code = randomCode()) {
+  const { width, height } = puzzle;
   const pixels: Rgba = new Uint8ClampedArray(width * height * 4);
-  const hue = () => [randomInt(40, 220), randomInt(40, 220), randomInt(40, 220)];
-  const [from, to] = [hue(), hue()];
+  const paint = (x: number, y: number, colour: number[], alpha = 1) => {
+    if (x < 0 || y < 0 || x >= width || y >= height) return;
+    const i = (Math.floor(y) * width + Math.floor(x)) * 4;
+    for (let c = 0; c < 3; c++) pixels[i + c] = pixels[i + c]! * (1 - alpha) + colour[c]! * alpha;
+  };
+
+  // A light background, so the dark characters read easily.
+  const light = () => [randomInt(215, 250), randomInt(215, 250), randomInt(215, 250)];
+  const [from, to] = [light(), light()];
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
-      const t = (x / width + y / height) / 2;
+      const t = x / width;
       const i = (y * width + x) * 4;
-      for (let c = 0; c < 3; c++) pixels[i + c] = from[c]! + (to[c]! - from[c]!) * t + randomInt(-10, 11);
+      for (let c = 0; c < 3; c++) pixels[i + c] = from[c]! + (to[c]! - from[c]!) * t + randomInt(-12, 13);
       pixels[i + 3] = 255;
     }
   }
-  for (let n = 0; n < 22; n++) {
-    const [cx, cy, r] = [randomInt(0, width), randomInt(0, height), randomInt(6, 34)];
-    const colour = hue();
-    const alpha = randomInt(20, 60) / 100;
-    for (let y = Math.max(0, cy - r); y < Math.min(height, cy + r); y++) {
-      for (let x = Math.max(0, cx - r); x < Math.min(width, cx + r); x++) {
-        if ((x - cx) ** 2 + (y - cy) ** 2 > r * r) continue;
-        const i = (y * width + x) * 4;
-        for (let c = 0; c < 3; c++) pixels[i + c] = pixels[i + c]! * (1 - alpha) + colour[c]! * alpha;
+
+  // The characters, along a gentle wave across the picture.
+  const amplitude = randomInt(3, 7);
+  const period = randomInt(28, 46);
+  const phase = randomInt(0, 628) / 100;
+  const step = (width - 24) / code.length;
+  for (let n = 0; n < code.length; n++) {
+    const char = code[n]!;
+    const scale = randomInt(62, 78) / 10; // pixels a dot
+    const angle = randomInt(-30, 31) / 100;
+    const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+    const cx = 12 + step * (n + 0.5) + randomInt(-3, 4);
+    const cy = height / 2 + randomInt(-5, 6);
+    const ink = [randomInt(10, 90), randomInt(10, 70), randomInt(40, 120)];
+    const reach = Math.ceil(scale * 4.6);
+    for (let y = Math.floor(cy - reach); y <= cy + reach; y++) {
+      for (let x = Math.floor(cx - reach); x <= cx + reach; x++) {
+        const wave = amplitude * Math.sin(x / period + phase);
+        const [dx, dy] = [x - cx, y - wave - cy];
+        // Turned back into the glyph's own square, then read off its dots.
+        const u = (dx * cos + dy * sin) / scale + 2.5;
+        const v = (-dx * sin + dy * cos) / scale + 3.5;
+        if (dot(char, u, v)) paint(x, y, ink);
       }
     }
   }
 
-  const x = randomInt(piece + 20, width - piece - 4);
-  const y = randomInt(4, height - piece - 4);
-  const cut: Rgba = new Uint8ClampedArray(piece * piece * 4);
-  for (let py = 0; py < piece; py++) {
-    for (let px = 0; px < piece; px++) {
-      if (!inPiece(px, py)) continue;
-      const from = ((y + py) * width + (x + px)) * 4;
-      const to = (py * piece + px) * 4;
-      const border = edge(px, py);
-      for (let c = 0; c < 3; c++) cut[to + c] = border ? 255 : pixels[from + c]!;
-      cut[to + 3] = 255;
-      // The gap: darkened, with a light outline.
-      for (let c = 0; c < 3; c++) pixels[from + c] = border ? 235 : pixels[from + c]! * 0.38;
+  // Lines and speckles through it all, so the characters cannot simply be cut apart and read.
+  for (let n = 0; n < 4; n++) {
+    const colour = [randomInt(40, 180), randomInt(40, 180), randomInt(40, 180)];
+    const [y0, rise, bend, freq] = [randomInt(10, height - 10), randomInt(-30, 31), randomInt(4, 14), randomInt(20, 60)];
+    for (let x = 0; x < width; x++) {
+      const y = y0 + (rise * x) / width + bend * Math.sin(x / freq);
+      paint(x, y, colour, 0.7);
+      paint(x, y + 1, colour, 0.5);
     }
   }
-  return { x, y, image: png(width, height, pixels), piece: png(piece, piece, cut) };
-}
-
-/** A point of the drag: milliseconds since it started, and the piece's left edge. */
-export type TracePoint = [number, number];
-
-/**
- * Whether a drag looks like a person's: a few points over a human length of time, ending where it was dropped, never
- * going back in time, and not moving by the same step on a steady clock. Returns why not, or null.
- */
-export function traceProblem(trace: TracePoint[], x: number) {
-  if (trace.length < 5) return 'too_few_points';
-  const duration = trace.at(-1)![0] - trace[0]![0];
-  if (duration < 300) return 'too_fast';
-  if (duration > 120_000) return 'too_slow';
-  for (let i = 1; i < trace.length; i++) if (trace[i]![0] < trace[i - 1]![0]) return 'time_backwards';
-  if (Math.abs(trace.at(-1)![1] - x) > 3) return 'does_not_end_at_drop';
-  // A machine moves at one steady speed: the same step at the same interval. (Keyboard users step evenly, but never on
-  // a steady clock.)
-  const moves = trace.slice(1).map((point, i) => [point[0] - trace[i]![0], point[1] - trace[i]![1]] as const).filter(([, step]) => step !== 0);
-  const sameStep = new Set(moves.map(([, step]) => step.toFixed(1))).size === 1;
-  const sameTime = moves.every(([dt]) => Math.abs(dt - moves[0]![0]) <= 2);
-  if (moves.length >= 4 && sameStep && sameTime) return 'steady_speed';
-  return null;
+  for (let n = 0; n < 400; n++) {
+    paint(randomInt(0, width), randomInt(0, height), [randomInt(0, 200), randomInt(0, 200), randomInt(0, 200)], 0.6);
+  }
+  return { code, image: png(width, height, pixels) };
 }

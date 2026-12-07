@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import type { StoreApp } from "@bitocard/api-client/storefront";
 import { InstallPrompt } from "@bitocard/ui/install-ui";
+import { GetAppPrompt } from "@/components/store/get-app-prompt";
+import { currentAppDownload } from "@/lib/app-download";
 import { ChatWidget } from "@/components/app/chat-widget";
 import { TransactionPinPrompt } from "@/components/store/account-forms";
 import { StoreFooter, StoreHeader } from "@/components/store/layout";
@@ -52,11 +54,12 @@ export default async function StoreLayout({ children }: { children: React.ReactN
       </div>
     );
   }
-  const [{ groups, countries }, market, customer, app] = await Promise.all([
+  const [{ groups, countries }, market, customer, app, appDownload] = await Promise.all([
     storeNavigation(),
     currentMarket(),
     currentCustomer(),
     store ? store.app : storeApi<StoreApp>("/v1/store/app").then(result => (result.ok ? result.data : undefined)),
+    currentAppDownload(),
   ]);
   // A reseller's store wears its template's variant and colour theme; bitocard.com wears BitoCard's own.
   return (
@@ -81,7 +84,9 @@ export default async function StoreLayout({ children }: { children: React.ReactN
       {/* A buy form refused for the transaction PIN offers it here, without leaving the page. */}
       {customer ? <TransactionPinPrompt /> : null}
       {/* bitocard.com and its country stores ask to be installed as an app where an admin switched it on; resellers' stores never. */}
-      <InstallPrompt enabled={app?.install_prompt === true} appName="BitoCard" />
+      <InstallPrompt enabled={app?.install_prompt === true && !appDownload} appName="BitoCard" />
+      {/* bitocard.com on a phone: get BitoCard's app from Google Play or the App Store (never on resellers' stores). */}
+      <GetAppPrompt download={appDownload} />
     </div>
   );
 }

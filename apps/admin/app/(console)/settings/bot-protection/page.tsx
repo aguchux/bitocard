@@ -19,7 +19,7 @@ const kindLabels: Record<HumanEventKind, string> = {
   failed: "Wrong try",
   locked: "Failed three times",
   used: "Signed in or up",
-  missing: "Refused: no puzzle",
+  missing: "Refused: no check",
   invalid: "Refused: bad or used token",
   app_exempt: "App (exempt)",
 };
@@ -29,8 +29,8 @@ const kindTone = (kind: HumanEventKind) => (kind === "passed" || kind === "used"
 type Event = HumanCheckReport["events"][number];
 
 /**
- * Settings > Bot protection: BitoCard's own human check (a sliding puzzle) before signing in and up. Operations switch
- * it per form and the app's exemption; everyone sees what it saw: puzzles shown and solved, failures, sign-ins refused
+ * Settings > Bot protection: BitoCard's own human check (a typed code) before signing in and up. Operations switch
+ * it per form and the app's exemption; everyone sees what it saw: codes shown and passed, failures, sign-ins refused
  * without one, the addresses failing most and every event.
  */
 export default function BotProtectionPage() {
@@ -69,7 +69,7 @@ export default function BotProtectionPage() {
     <AdminShell section="settings" current="/settings/bot-protection" crumbs={[{ label: "Settings", href: "/settings" }, { label: "Bot protection" }]}>
       <PageHeader
         title="Bot protection"
-        description="BitoCard's own human check: a sliding puzzle drawn by the API, solved before signing in and up. Bots that cannot solve it never reach an account, and everything it sees is recorded here."
+        description="BitoCard's own human check: random characters drawn by the API as a picture, typed before signing in and up. Bots that cannot read them never reach an account, and everything it sees is recorded here."
         actions={
           <Select value={hours} onChange={event => setHours(event.target.value)} className="w-auto" aria-label="Period">
             <option value="1">Last hour</option>
@@ -89,12 +89,12 @@ export default function BotProtectionPage() {
             <StatCard label="Puzzles shown" value={formatNumber(data.counts.issued)} icon={<Bot className="size-5" aria-hidden />} />
             <StatCard label="Solved" value={formatNumber(data.counts.passed)} icon={<ShieldCheck className="size-5" aria-hidden />} footer={<p className="text-xs text-muted">{data.counts.pass_rate === null ? "No tries yet" : `${data.counts.pass_rate}% of tries`}</p>} />
             <StatCard label="Failed" icon={<ShieldAlert className="size-5" aria-hidden />} value={formatNumber(data.counts.failed + data.counts.locked)} footer={<p className="text-xs text-muted">{`${formatNumber(data.counts.locked)} gave up after three`}</p>} />
-            <StatCard label="Refused without a puzzle" icon={<Ban className="size-5" aria-hidden />} value={formatNumber(data.counts.missing + data.counts.invalid)} footer={<p className="text-xs text-muted">Scripts calling sign-in directly</p>} />
+            <StatCard label="Refused without the check" icon={<Ban className="size-5" aria-hidden />} value={formatNumber(data.counts.missing + data.counts.invalid)} footer={<p className="text-xs text-muted">Scripts calling sign-in directly</p>} />
           </div>
 
           <div className="grid gap-6 xl:grid-cols-3">
             <Card className="xl:col-span-2">
-              <CardHeader title="Where it is asked" description="Switched off, a form signs in or up without the puzzle. Changes are recorded in Activity." />
+              <CardHeader title="Where it is asked" description="Switched off, a form signs in or up without the check. Changes are recorded in Activity." />
               <ul className="divide-y divide-line px-5 pb-3 sm:px-6">
                 {(Object.keys(surfaceLabels) as HumanSurfaceKey[]).map(surface => {
                   const stats = data.surfaces.find(item => item.surface === surface);
@@ -111,7 +111,7 @@ export default function BotProtectionPage() {
                 <li className="flex flex-wrap items-center justify-between gap-3 py-3">
                   <div>
                     <p className="font-medium">Let BitoCard&rsquo;s mobile app through</p>
-                    <p className="text-xs text-muted">The app has no puzzle yet. While this is on, requests that say they come from it skip the check; anyone can claim that, so switch it off once the app has the puzzle.</p>
+                    <p className="text-xs text-muted">The app has no check yet. While this is on, requests that say they come from it skip the check; anyone can claim that, so switch it off once the app has the check.</p>
                   </div>
                   <Toggle label="Let BitoCard's mobile app through" checked={data.settings.app_exempt} disabled={!editable || updateState.isLoading} onChange={value => void update({ app_exempt: value })} />
                 </li>

@@ -5671,6 +5671,8 @@ model HumanCheckSettings {
 model HumanChallenge {
   id             String    @id @default(uuid()) @db.Uuid
   surface        String
+  /// The code to type (the check since 7 December 2026); null on the old sliding puzzles.
+  answerCode     String?   @map("answer_code")
   answerX        Int       @map("answer_x")
   pieceY         Int       @map("piece_y")
   attempts       Int       @default(0)

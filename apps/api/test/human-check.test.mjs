@@ -1,5 +1,5 @@
-// BitoCard's own human check: a sliding puzzle drawn as a picture, solved by a person-like drag for a one-time token that
-// signing in and up needs where admins ask for it; every puzzle, use and refusal tracked for admins.
+// BitoCard's own human check: a code of random characters drawn as a picture, typed for a one-time token that signing in
+// and up needs where admins ask for it; every code, use and refusal tracked for admins.
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { adminClient, client, lastEmailCode, startApp } from './helpers.mjs';
@@ -16,23 +16,15 @@ const post = (path, body, headers = {}) =>
     json: await res.json().catch(() => null),
   }));
 
-/** A person's drag: uneven steps over about a second, ending on `x`. */
-const drag = x => {
-  const points = [];
-  let t = 0;
-  for (let i = 0; i <= 12; i++) {
-    t += 40 + ((i * 37) % 50);
-    points.push([t, Math.round((x * i * i) / 144)]);
-  }
-  points.at(-1)[1] = x;
-  return points;
-};
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function solve(surface) {
   const started = await post('/v1/human/challenges', { surface });
   assert.equal(started.status, 201, JSON.stringify(started.json));
-  const { answerX } = await prisma.humanChallenge.findUniqueOrThrow({ where: { id: started.json.id } });
-  const solved = await post(`/v1/human/challenges/${started.json.id}/verify`, { x: answerX + 2, trace: drag(answerX + 2) });
+  const { answerCode } = await prisma.humanChallenge.findUniqueOrThrow({ where: { id: started.json.id } });
+  await wait(850);
+  // Typed in lower case with a space: still the code.
+  const solved = await post(`/v1/human/challenges/${started.json.id}/verify`, { code: ` ${answerCode.slice(0, 2).toLowerCase()} ${answerCode.slice(2)}` });
   assert.equal(solved.json.passed, true, JSON.stringify(solved.json));
   return solved.json.token;
 }
@@ -50,28 +42,31 @@ after(async () => {
 });
 
 describe('human check', () => {
-  test('the puzzle is a picture whose gap is never sent; a person-like drop on it passes, anything else fails', async () => {
+  test('the code is a picture whose characters are never sent; typing them passes, anything else fails', async () => {
     const state = await fetch(`${server.base}/v1/human`).then(res => res.json());
     assert.deepEqual([state.customer_signin, state.reseller_signup], [true, true]);
 
     const started = await post('/v1/human/challenges', { surface: 'customer_signin' });
     assert.equal(started.status, 201);
     assert.match(started.json.image, /^data:image\/png;base64,iVBORw0KGgo/);
-    assert.match(started.json.piece, /^data:image\/png;base64,/);
+    assert.deepEqual([started.json.width, started.json.height, started.json.length, started.json.attempts_left], [240, 80, 5, 3]);
     const row = await prisma.humanChallenge.findUniqueOrThrow({ where: { id: started.json.id } });
-    assert.ok(!JSON.stringify(started.json).includes(`"x":${row.answerX}`), 'the answer is not in the reply');
+    assert.match(row.answerCode, /^[ACDEFHJKMNPRTWXY345679]{5}$/);
+    assert.ok(!JSON.stringify(started.json).includes(row.answerCode), 'the code is not in the reply');
 
-    // A drop far from the gap, then a robot's straight, instant slide onto it: both fail.
-    const missed = await post(`/v1/human/challenges/${row.id}/verify`, { x: (row.answerX + 80) % 240, trace: drag((row.answerX + 80) % 240) });
-    assert.deepEqual([missed.json.passed, missed.json.retry, missed.json.attempts_left], [false, true, 2]);
-    const robot = await post(`/v1/human/challenges/${row.id}/verify`, { x: row.answerX, trace: [[0, 0], [10, row.answerX]] });
-    assert.deepEqual([robot.json.passed, robot.json.attempts_left], [false, 1]);
-    const steady = Array.from({ length: 10 }, (_, i) => [i * 100, i * 10]);
-    const third = await post(`/v1/human/challenges/${row.id}/verify`, { x: 90, trace: steady });
-    assert.deepEqual([third.json.passed, third.json.retry], [false, false], 'three tries, then a new puzzle');
-    const after = await post(`/v1/human/challenges/${row.id}/verify`, { x: row.answerX, trace: drag(row.answerX) });
+    // The right code at once (a machine's speed), then a wrong one, then another: three tries, then a new code.
+    const quick = await post(`/v1/human/challenges/${row.id}/verify`, { code: row.answerCode });
+    assert.deepEqual([quick.json.passed, quick.json.retry, quick.json.attempts_left], [false, true, 2]);
+    await wait(850);
+    const wrong = await post(`/v1/human/challenges/${row.id}/verify`, { code: 'AAAAA' === row.answerCode ? 'CCCCC' : 'AAAAA' });
+    assert.deepEqual([wrong.json.passed, wrong.json.attempts_left], [false, 1]);
+    const third = await post(`/v1/human/challenges/${row.id}/verify`, { code: '33333' === row.answerCode ? '44444' : '33333' });
+    assert.deepEqual([third.json.passed, third.json.retry], [false, false], 'three tries, then a new code');
+    const after = await post(`/v1/human/challenges/${row.id}/verify`, { code: row.answerCode });
     assert.equal(after.json.passed, false);
     assert.ok(await prisma.humanCheckEvent.findFirst({ where: { challengeId: row.id, kind: 'locked' } }));
+    assert.ok(await prisma.humanCheckEvent.findFirst({ where: { challengeId: row.id, kind: 'failed', detail: 'too_fast' } }));
+    assert.equal((await post(`/v1/human/challenges/${row.id}/verify`, { x: 10, trace: [] })).status, 400, 'the old sliding answer is refused');
   });
 
   test('sign-in and sign-up need a fresh token for their surface, used once; the app passes while exempt', async () => {

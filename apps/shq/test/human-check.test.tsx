@@ -1,5 +1,5 @@
-// Seller HQ sign-in behind BitoCard's human check: where admins ask for it, signing in opens the puzzle first; the drop
-// (here by the keyboard) is checked by the API and its one-time token goes with the sign-in.
+// Seller HQ sign-in behind BitoCard's human check: where admins ask for it, signing in opens the code to type first; what
+// is typed is checked by the API and its one-time token goes with the sign-in.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { AdminProviders } from "@bitocard/admin-ui/shell";
@@ -32,7 +32,7 @@ beforeEach(() => {
     if (url.pathname === "/v1/auth/session") return Response.json({ error: { type: "authentication_error", code: "not_signed_in", message: "Sign in." } }, { status: 401 });
     if (url.pathname === "/v1/human") return Response.json({ object: "human_check", reseller_signin: required, reseller_signup: required, customer_signin: true, customer_signup: true });
     if (url.pathname === "/v1/human/challenges") {
-      return Response.json({ object: "human_challenge", id: "11111111-2222-3333-4444-555555555555", width: 300, height: 160, piece_size: 52, piece_y: 40, image: "data:image/png;base64,AA==", piece: "data:image/png;base64,AA==", attempts_left: 3, expires_at: "2026-12-05T10:00:00.000Z" }, { status: 201 });
+      return Response.json({ object: "human_challenge", id: "11111111-2222-3333-4444-555555555555", width: 240, height: 80, length: 5, image: "data:image/png;base64,AA==", attempts_left: 3, expires_at: "2026-12-05T10:00:00.000Z" }, { status: 201 });
     }
     if (url.pathname.endsWith("/verify")) return Response.json({ object: "human_check_result", passed: true, token: "bch_token_123456", expires_in: 300 });
     if (url.pathname === "/v1/auth/signin") {
@@ -55,7 +55,7 @@ const fill = () => {
 };
 
 describe("Seller HQ sign-in and the human check", () => {
-  it("asks for the puzzle first and signs in with its token", slow, async () => {
+  it("asks for the code first and signs in with its token", slow, async () => {
     required = true;
     render(
       <AdminProviders>
@@ -64,14 +64,12 @@ describe("Seller HQ sign-in and the human check", () => {
     );
     await waitFor(() => expect(calls.some(call => call.path === "/v1/human")).toBe(true));
     fill();
-    const slider = await screen.findByRole("slider", { name: "Move the piece" });
-    await waitFor(() => expect(calls.some(call => call.path === "/v1/human/challenges")).toBe(true));
-    for (let i = 0; i < 8; i++) fireEvent.keyDown(slider, { key: "ArrowRight", shiftKey: true });
-    fireEvent.keyDown(slider, { key: "Enter" });
+    const field = await screen.findByLabelText("Characters");
+    await waitFor(() => expect((field as HTMLInputElement).disabled).toBe(false));
+    fireEvent.change(field, { target: { value: "k4x7m" } });
+    fireEvent.keyDown(field, { key: "Enter" });
     await waitFor(() => expect(calls.find(call => call.path === "/v1/auth/signin")?.body).toEqual({ identifier: "ada@example.com", password: "correct horse battery", human_token: "bch_token_123456" }));
-    const dropped = calls.find(call => call.path.endsWith("/verify"))!.body!;
-    expect(dropped.x).toBe(80);
-    expect((dropped.trace as unknown[]).length).toBeGreaterThan(5);
+    expect(calls.find(call => call.path.endsWith("/verify"))!.body).toEqual({ code: "K4X7M" });
   });
 
   it("is not asked where admins switched it off", slow, async () => {
