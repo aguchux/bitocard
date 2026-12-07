@@ -171,9 +171,8 @@ export class CustomerWalletsService {
   private async topUpMethods(context: WalletContext, currency: string) {
     const market = await this.walletMarket(context, currency);
     const payer = { code: market.code, currency };
-    // Funded only through the customer's own account number here: no gateway is offered for this wallet.
-    if (await this.payments.staticAccountOnly(market, currency)) return [];
-    const offered = await this.methods.offered('checkout', payer, context.mode);
+    // Funded through the customer's own account number here: only the gateways allowed beside it (Paystack in Nigeria), or none.
+    const offered = await this.payments.walletGateways(await this.methods.offered('checkout', payer, context.mode), market, currency);
     return Promise.all(offered.map(gateway => this.methods.describe(gateway, payer)));
   }
 
@@ -191,7 +190,8 @@ export class CustomerWalletsService {
     const local = currency === market.currency;
     const held = await this.heldCurrencies(customer.id, market.currency);
     const accounts = local ? await this.payments.customerReservedAccounts(customer.id, mode, market.currency) : [];
-    const staticOnly = local && (await this.payments.staticAccountOnly(market, currency));
+    const staticFunding = local && (await this.payments.staticFunding(market, currency));
+    const methods = await this.topUpMethods(context, currency);
     return {
       object: 'customer_wallet' as const,
       mode,
@@ -201,17 +201,19 @@ export class CustomerWalletsService {
       enabled: await this.enabled(context.seller, context.mode, context.store),
       balance: minor(await this.balance(customer.id, mode, currency)),
       ...(await this.onHold(customer.id, mode, currency)),
-      top_up_methods: await this.topUpMethods(context, currency),
+      top_up_methods: methods,
       /** Transfers into these top the country wallet up (Flutterwave; where the market offers bank account numbers). */
       reserved_accounts: accounts.map(presentAccount),
-      reserved_accounts_available: local && (market.reservedAccounts || staticOnly),
+      reserved_accounts_available: local && (market.reservedAccounts || staticFunding),
       /** Nigeria: the bank needs the customer's BVN to open an account number (passed on, never kept). */
       reserved_account_needs_bvn: mode === 'live' && market.code === 'NG',
-      /** This wallet is funded only by bank transfer to the customer's own account number (Nigeria and Ghana): no card or gateway. */
-      static_account_only: staticOnly,
+      /** This wallet is funded through the customer's own account number (Nigeria and Ghana), with Paystack beside it where allowed (Nigeria). */
+      static_account_funding: staticFunding,
+      /** This wallet is funded only by bank transfer to the customer's own account number: no card or gateway beside it. */
+      static_account_only: staticFunding && methods.length === 0,
       /** Opening the account number asks for the date of birth (and in Ghana a Ghanaian phone). */
-      reserved_account_needs_birth_date: staticOnly && mode === 'live',
-      reserved_account_needs_phone: staticOnly && mode === 'live' && market.code === 'GH',
+      reserved_account_needs_birth_date: staticFunding && mode === 'live',
+      reserved_account_needs_phone: staticFunding && mode === 'live' && market.code === 'GH',
       /** Nigeria through Paystack, where admins switched validation on: a bank account linked to the BVN, which Paystack validates the customer with first. */
       reserved_account_needs_bank_account: mode === 'live' && (await this.payments.paystackValidates(market)),
       /** Paystack's validation, while it is checked (`checking`) or after it was refused (`failed`, with its reason). */
@@ -254,8 +256,9 @@ export class CustomerWalletsService {
     await this.requireEnabled(context);
     const currency = await this.walletCurrency(customer, context, input.currency);
     const market = await this.walletMarket(context, currency);
-    if (await this.payments.staticAccountOnly(market, currency)) throw bankAccountRequired();
-    const offered = await this.methods.offered('checkout', { code: market.code, currency }, context.mode);
+    const offered = await this.payments.walletGateways(await this.methods.offered('checkout', { code: market.code, currency }, context.mode), market, currency);
+    // Funded through the customer's own account number: refused unless a gateway is allowed beside it (Paystack in Nigeria).
+    if ((await this.payments.staticGateways(market, currency)) && (!offered.length || (input.method && !offered.includes(input.method as never)))) throw bankAccountRequired();
     let gateway: string;
     if (input.method) {
       if (!offered.includes(input.method as never)) {
@@ -357,7 +360,7 @@ export class CustomerWalletsService {
       context.country.code === 'GH'
         ? await this.prisma.identityVerification.findFirst({ where: { resellerId: context.seller.id, mode: context.mode, subject: 'customer', customerReference: customer.id, status: 'approved' }, orderBy: { createdAt: 'desc' }, select: { verifiedName: true } })
         : null;
-    const staticOnly = await this.payments.staticAccountOnly(context.country, context.country.currency);
+    const staticOnly = await this.payments.staticFunding(context.country, context.country.currency);
     const birthDate = birthDateOf(input.date_of_birth, context.mode === 'live' && staticOnly);
     const accounts = await this.payments.createCustomerReservedAccounts({
       customer,

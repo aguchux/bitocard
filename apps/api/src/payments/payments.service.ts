@@ -256,11 +256,33 @@ export class PaymentsService {
   }
 
   /**
-   * Whether a wallet in `currency` is funded only by bank transfer to its owner's own account number: the market's own
-   * currency where `static_account_funding` is on (Nigeria and Ghana). US dollars and other currencies never are.
+   * Whether a wallet in `currency` is funded through its owner's own account number: the market's own currency where
+   * `static_account_funding` is on (Nigeria and Ghana). Every customer and reseller there may open one, the date of birth
+   * is asked, and manual bank deposits are not offered. US dollars and other currencies never are.
    */
-  async staticAccountOnly(country: { code: string; currency: string }, currency: string) {
+  async staticFunding(country: { code: string; currency: string }, currency: string) {
     return currency === country.currency && (await this.settings.isOnForCountry('static_account_funding', country.code));
+  }
+
+  /**
+   * The gateways a wallet funded through its account number may still use beside it: Paystack where
+   * `static_account_paystack` is on (Nigeria). Null: the wallet is not funded that way, so every gateway the market offers.
+   */
+  async staticGateways(country: { code: string; currency: string }, currency: string): Promise<PaymentGateway[] | null> {
+    if (!(await this.staticFunding(country, currency))) return null;
+    return (await this.settings.isOnForCountry('static_account_paystack', country.code)) ? ['paystack'] : [];
+  }
+
+  /** The market's offered gateways, narrowed to those a wallet funded through its account number may use. */
+  async walletGateways(offered: PaymentGateway[], country: { code: string; currency: string }, currency: string) {
+    const allowed = await this.staticGateways(country, currency);
+    return allowed ? offered.filter(gateway => allowed.includes(gateway)) : offered;
+  }
+
+  /** Whether a wallet is funded only by bank transfer to its owner's own account number, with no gateway beside it. */
+  async staticAccountOnly(country: { code: string; currency: string }, currency: string) {
+    const allowed = await this.staticGateways(country, currency);
+    return allowed !== null && allowed.length === 0;
   }
 
   /** An HMAC of a BVN (keyed with `ENCRYPTION_KEY`): lets BitoCard tell one BVN opened an account without keeping it. */
@@ -287,17 +309,23 @@ export class PaymentsService {
   async topUpMethods(resellerId: string, mode: LedgerMode, asked?: string) {
     const { country, currency } = await this.wallets.walletCurrency(resellerId, asked);
     const payer = { code: country.code, currency };
-    // Funded only through the reseller's own account number here: no gateway is offered for this wallet.
-    if (await this.staticAccountOnly(country, currency)) return { object: 'list' as const, data: [] };
-    const offered = await this.methods.offered('wallet_top_up', payer, mode);
+    // Funded through the reseller's own account number here: only the gateways allowed beside it (Paystack in Nigeria), or none.
+    const offered = await this.walletGateways(await this.methods.offered('wallet_top_up', payer, mode), country, currency);
     return { object: 'list' as const, data: await Promise.all(offered.map(gateway => this.methods.describe(gateway, payer))) };
   }
 
   async createTopUp(resellerId: string, mode: LedgerMode, payer: { email: string; name: string }, input: { amount: number; method?: string; return_url?: string; currency?: string }) {
     const { reseller, country, currency } = await this.wallets.walletCurrency(resellerId, input.currency);
     if (mode === 'live' && reseller.status !== 'active') throw resellerNotVerified();
-    if (await this.staticAccountOnly(country, currency)) throw bankAccountRequired();
-    const gateway = await this.methods.choose('wallet_top_up', { code: country.code, currency }, mode, input.method);
+    const allowed = await this.staticGateways(country, currency);
+    let gateway: PaymentGateway | 'sandbox';
+    if (allowed) {
+      // Funded through the reseller's own account number: only Paystack beside it where allowed (Nigeria), else refused.
+      const offered = await this.walletGateways(await this.methods.offered('wallet_top_up', { code: country.code, currency }, mode), country, currency);
+      if (input.method && !offered.includes(input.method as PaymentGateway)) throw bankAccountRequired();
+      if (!offered[0]) throw bankAccountRequired();
+      gateway = (input.method as PaymentGateway | undefined) ?? offered[0];
+    } else gateway = await this.methods.choose('wallet_top_up', { code: country.code, currency }, mode, input.method);
     const payment = await this.openPayment({
       resellerId,
       mode,
@@ -840,7 +868,7 @@ export class PaymentsService {
     const { reseller, country, currency } = await this.wallets.currencyOf(resellerId);
     // Where the wallet is funded only through its account number, every reseller may open one (no switch per reseller),
     // and the owner's date of birth is asked.
-    const staticOnly = await this.staticAccountOnly(country, currency);
+    const staticOnly = await this.staticFunding(country, currency);
     if (!country.reservedAccounts && !staticOnly) {
       throw new ApiError(HttpStatus.BAD_REQUEST, 'invalid_request_error', 'reserved_accounts_unavailable', 'Reserved bank accounts are not available in your country yet. Top up through checkout instead.');
     }
@@ -916,7 +944,7 @@ export class PaymentsService {
     bank?: LinkedBank;
   }) {
     const { customer, mode, country } = input;
-    const staticOnly = await this.staticAccountOnly(country, country.currency);
+    const staticOnly = await this.staticFunding(country, country.currency);
     if (!country.reservedAccounts && !staticOnly) {
       throw new ApiError(HttpStatus.BAD_REQUEST, 'invalid_request_error', 'reserved_accounts_unavailable', 'Bank account numbers are not available in your country yet. Top up with a card or mobile money instead.');
     }

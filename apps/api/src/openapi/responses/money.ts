@@ -54,7 +54,8 @@ const Wallet = objectSchema(
     payouts_in_progress: money('Withdrawals on their way to your bank'),
     funding_on_hold: money('US dollar top-ups not spendable yet: card and PayPal top-ups in US dollars are held for a while (48 hours unless BitoCard says otherwise), then join `available`'),
     funding_release_at: nullableTime('When the next top-up on hold joins `available`; null when nothing is on hold.'),
-    static_account_only: bool('This wallet is funded only by bank transfer to your reserved account (the country wallet in Nigeria and Ghana): no payment page top-ups.'),
+    static_account_funding: bool('This wallet is funded through your reserved account (the country wallet in Nigeria and Ghana): every reseller there may open one.'),
+    static_account_only: bool('This wallet is funded only by bank transfer to your reserved account, with no payment page top-ups (Ghana; Nigeria also takes Paystack).'),
     minimum_withdrawal: nullableInt('The smallest withdrawal allowed in your country, in minor units. Null on the US dollar wallet: withdrawals are from the country wallet.'),
     wallets: array(
       shape(
@@ -364,6 +365,7 @@ const wallet = {
   payouts_in_progress: 0,
   funding_on_hold: 0,
   funding_release_at: null,
+  static_account_funding: false,
   static_account_only: false,
   minimum_withdrawal: 1_500_000,
   wallets: [

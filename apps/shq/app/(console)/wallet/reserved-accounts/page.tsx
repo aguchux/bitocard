@@ -370,7 +370,8 @@ export default function ReservedAccountsPage() {
   const country = usePublicCountryQuery(membership.reseller.country ?? "", { skip: !membership.reseller.country });
   // Nigeria and Ghana: the country wallet is funded only through its account number.
   const wallet = useWalletQuery(undefined, { skip: !allowed });
-  const staticOnly = Boolean(wallet.data?.static_account_only);
+  // Funded through the account number (Nigeria also takes Paystack beside it): every reseller may open one.
+  const staticOnly = Boolean(wallet.data?.static_account_funding ?? wallet.data?.static_account_only);
   // Offered country by country; a country that does not offer them yet shows a notice instead of the create form.
   const offered = country.data?.reserved_accounts !== false || staticOnly;
   const [simulating, setSimulating] = useState<ReservedAccount | null>(null);
@@ -411,7 +412,7 @@ export default function ReservedAccountsPage() {
                     <AccountCard key={account.id} account={account} onSimulate={sandbox ? () => setSimulating(account) : undefined} />
                   ))}
                 </div>
-                {staticOnly ? null : <p className="text-sm text-muted">
+                {wallet.data?.static_account_only ? null : <p className="text-sm text-muted">
                   Prefer to pay by card?{" "}
                   <Link href="/wallet/top-ups" className="font-semibold text-brand-600 underline-offset-2 hover:underline">
                     Top up through the payment page

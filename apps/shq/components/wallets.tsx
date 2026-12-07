@@ -20,7 +20,7 @@ export function VirtualAccountLink({ className }: { className?: string }) {
   const settings = useResellerSettingsQuery(undefined, { skip: sandbox });
   const accounts = useReservedAccountsQuery();
   const wallet = useWalletQuery();
-  const staticOnly = Boolean(wallet.data?.static_account_only);
+  const staticOnly = Boolean(wallet.data?.static_account_funding ?? wallet.data?.static_account_only);
   const hasAccount = Boolean(accounts.data?.data.length);
   // Where the wallet is funded only through its account number, every reseller may open one (no switch per reseller).
   const canOpen = accounts.isSuccess && (country.data?.reserved_accounts || staticOnly)

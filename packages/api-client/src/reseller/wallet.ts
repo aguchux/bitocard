@@ -27,6 +27,8 @@ export type Wallet = {
   /** US dollar top-ups held before they can be spent (card and PayPal), and when the next joins `available`. */
   funding_on_hold?: number;
   /** Funded only by bank transfer to the reseller's own account number (the country wallet in Nigeria and Ghana): no payment page. */
+  /** Funded through the reseller's own account number (Nigeria and Ghana): every reseller may open one. */
+  static_account_funding?: boolean;
   static_account_only?: boolean;
   funding_release_at?: string | null;
   /** The country's smallest withdrawal; null on the US dollar wallet (withdrawals are from the country wallet). */

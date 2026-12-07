@@ -35,6 +35,7 @@ You hold two wallets: your country's currency (orders, earnings and withdrawals)
   "payouts_in_progress": 0,
   "funding_on_hold": 0,
   "funding_release_at": null,
+  "static_account_funding": false,
   "static_account_only": false,
   "minimum_withdrawal": 1500000,
   "wallets": [
@@ -241,7 +242,7 @@ List top-up payment methods
 
 **Access:** `wallet:read`
 
-The ways to top up a wallet in your country, best first: card, bank or mobile money, as BitoCard offers them in your market. Pass `currency=USD` for the US dollar wallet (methods that take dollars, usually card). Empty when none is available yet (reserved bank accounts may still be, for the country wallet), and always empty for the country wallet in Nigeria and Ghana, which is funded only by bank transfer to your reserved account (`POST /v1/wallet/top-ups` answers `bank_account_required`).
+The ways to top up a wallet in your country, best first: card, bank or mobile money, as BitoCard offers them in your market. Pass `currency=USD` for the US dollar wallet (methods that take dollars, usually card). Empty when none is available yet (reserved bank accounts may still be, for the country wallet), and for the country wallet in Nigeria and Ghana, which is funded by bank transfer to your reserved account, only Paystack in Nigeria and nothing in Ghana (`POST /v1/wallet/top-ups` answers `bank_account_required` for any other method).
 
 **Parameters**
 

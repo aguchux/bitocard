@@ -1721,6 +1721,7 @@
                     "bank_deposits": false,
                     "gifts": false,
                     "static_account_funding": true,
+                    "static_account_paystack": true,
                     "paystack_bank_validation": false
                   }
                 }
@@ -13856,6 +13857,7 @@
                   "payouts_in_progress": 0,
                   "funding_on_hold": 0,
                   "funding_release_at": null,
+                  "static_account_funding": false,
                   "static_account_only": false,
                   "minimum_withdrawal": 1500000,
                   "wallets": [
@@ -14641,7 +14643,7 @@
     },
     "/v1/wallet/payment-methods": {
       "get": {
-        "description": "The ways to top up a wallet in your country, best first: card, bank or mobile money, as BitoCard offers them in your market. Pass `currency=USD` for the US dollar wallet (methods that take dollars, usually card). Empty when none is available yet (reserved bank accounts may still be, for the country wallet), and always empty for the country wallet in Nigeria and Ghana, which is funded only by bank transfer to your reserved account (`POST /v1/wallet/top-ups` answers `bank_account_required`).",
+        "description": "The ways to top up a wallet in your country, best first: card, bank or mobile money, as BitoCard offers them in your market. Pass `currency=USD` for the US dollar wallet (methods that take dollars, usually card). Empty when none is available yet (reserved bank accounts may still be, for the country wallet), and for the country wallet in Nigeria and Ghana, which is funded by bank transfer to your reserved account, only Paystack in Nigeria and nothing in Ghana (`POST /v1/wallet/top-ups` answers `bank_account_required` for any other method).",
         "operationId": "PaymentsController_topUpMethods",
         "parameters": [
           {
@@ -40503,6 +40505,7 @@
               "gifts",
               "bank_deposits",
               "static_account_funding",
+              "static_account_paystack",
               "paystack_bank_validation",
               "spin_rewards",
               "store_template_all_in_one",
@@ -40574,7 +40577,11 @@
               },
               "static_account_funding": {
                 "type": "boolean",
-                "description": "Funding in the market's own currency only by bank transfer to each customer's and reseller's own account number: card, Paystack and other gateway top-ups are not offered for it (US dollar wallets keep theirs). Opening the account asks for the BVN and date of birth in Nigeria, a Ghanaian phone and date of birth in Ghana. On for Nigeria and Ghana."
+                "description": "Funding in the market's own currency only by bank transfer to each customer's and reseller's own account number: card and gateway top-ups are not offered for it (US dollar wallets keep theirs), except Paystack where static_account_paystack is on. Opening the account asks for the BVN and date of birth in Nigeria, a Ghanaian phone and date of birth in Ghana. On for Nigeria and Ghana."
+              },
+              "static_account_paystack": {
+                "type": "boolean",
+                "description": "Where funding in the market's own currency is through account numbers (static_account_funding), Paystack's payment page is offered beside them for customers' and resellers' top-ups, when Paystack is switched on in the market's payment methods. Other gateways stay off. On for Nigeria."
               },
               "paystack_bank_validation": {
                 "type": "boolean",
@@ -42260,6 +42267,7 @@
           "payouts_in_progress",
           "funding_on_hold",
           "funding_release_at",
+          "static_account_funding",
           "static_account_only",
           "minimum_withdrawal",
           "wallets"
@@ -42335,9 +42343,13 @@
             "description": "When the next top-up on hold joins `available`; null when nothing is on hold.",
             "format": "date-time"
           },
+          "static_account_funding": {
+            "type": "boolean",
+            "description": "This wallet is funded through your reserved account (the country wallet in Nigeria and Ghana): every reseller there may open one."
+          },
           "static_account_only": {
             "type": "boolean",
-            "description": "This wallet is funded only by bank transfer to your reserved account (the country wallet in Nigeria and Ghana): no payment page top-ups."
+            "description": "This wallet is funded only by bank transfer to your reserved account, with no payment page top-ups (Ghana; Nigeria also takes Paystack)."
           },
           "minimum_withdrawal": {
             "type": [

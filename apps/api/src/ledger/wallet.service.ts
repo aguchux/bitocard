@@ -106,8 +106,11 @@ export class WalletService {
     const nextFunding = await this.prisma.payment.findFirst({ where: { resellerId, mode, currency, customerId: null, heldUntil: { not: null }, releasedAt: null, status: 'succeeded' }, orderBy: { heldUntil: 'asc' }, select: { heldUntil: true } });
     // Nigeria and Ghana: the country wallet is funded only by transfer to the reseller's own account number
     // (`static_account_funding`, read as SettingsService.isOnForCountry does: the country's row, else the global one).
-    const switches = currency === local ? await this.prisma.featureSwitch.findMany({ where: { key: 'static_account_funding', resellerId: null } }) : [];
-    const staticOnly = (switches.find(row => row.countryCode === country.code) ?? switches.find(row => row.countryCode === null))?.enabled ?? false;
+    // Nigeria also offers Paystack beside it (`static_account_paystack`), so the wallet is not account-number only there.
+    const switches = currency === local ? await this.prisma.featureSwitch.findMany({ where: { key: { in: ['static_account_funding', 'static_account_paystack'] }, resellerId: null } }) : [];
+    const isOn = (key: string) => (switches.find(row => row.key === key && row.countryCode === country.code) ?? switches.find(row => row.key === key && row.countryCode === null))?.enabled ?? false;
+    const staticFunding = isOn('static_account_funding');
+    const staticOnly = staticFunding && !isOn('static_account_paystack');
     return {
       object: 'wallet' as const,
       mode,
@@ -125,7 +128,9 @@ export class WalletService {
       /** US dollar top-ups inside the funding hold (not spendable yet), and when the next joins `available`. */
       funding_on_hold: minor(balance('reseller_funding_held')),
       funding_release_at: nextFunding?.heldUntil?.toISOString() ?? null,
-      /** Funded only by bank transfer to the reseller's own account number (the country wallet in Nigeria and Ghana). */
+      /** Funded through the reseller's own account number (the country wallet in Nigeria and Ghana): every reseller may open one. */
+      static_account_funding: staticFunding,
+      /** Funded only by bank transfer to that account number, with no gateway beside it (Ghana; Nigeria also takes Paystack). */
       static_account_only: staticOnly,
       /** Withdrawals are from the country wallet only (null on the US dollar wallet). */
       minimum_withdrawal: currency === local ? minor(country.minWithdrawalMinor) : null,

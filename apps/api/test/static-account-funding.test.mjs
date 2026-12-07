@@ -1,20 +1,22 @@
 // Nigeria and Ghana: local-currency wallets are funded only by bank transfer to each person's own account number
 // (`static_account_funding`, on by migration). No card or gateway top-up for them, no manual bank deposits; opening the
 // account asks for the BVN and date of birth (Nigeria) or a Ghanaian phone and date of birth (Ghana), and one BVN opens one
-// account per store. US dollar wallets keep their gateways.
+// account per store. US dollar wallets keep their gateways. Nigeria also takes Paystack beside the account number
+// (`static_account_paystack`), never another gateway.
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { adminClient, adminCode, lastEmailCode, resellerClient, startApp } from './helpers.mjs';
-import { fakeFlutterwave } from './fakes.mjs';
+import { fakeFlutterwave, fakePaystack } from './fakes.mjs';
 
 let server;
 let admin;
 let prisma;
 let flw;
+let paystack;
 
 before(async () => {
-  flw = await fakeFlutterwave();
-  server = await startApp({ env: { ...flw.env, CRON_SECRET: 'cron-secret' }, staticAccounts: true });
+  [flw, paystack] = await Promise.all([fakeFlutterwave(), fakePaystack()]);
+  server = await startApp({ env: { ...flw.env, ...paystack.env, CRON_SECRET: 'cron-secret' }, staticAccounts: true });
   prisma = server.app.get((await import('../dist/database/prisma.service.js')).PrismaService);
   admin = await adminClient(server);
   assert.equal((await admin.put('/v1/admin/integrations/checkout', { values: { CHECKOUT_SANDBOX: false }, code: await adminCode(server, admin) })).status, 200);
@@ -26,6 +28,7 @@ before(async () => {
 after(async () => {
   await server?.close();
   await flw?.close();
+  await paystack?.close();
 });
 
 let counter = 0;
@@ -141,5 +144,49 @@ describe('resellers: the same rule for the country wallet', () => {
     assert.equal(opened.status, 201, JSON.stringify(opened.json));
     const row = await prisma.reseller.findUniqueOrThrow({ where: { id: reseller.resellerId } });
     assert.equal(row.ownerBirthDate.toISOString().slice(0, 10), '1985-07-14');
+  });
+});
+
+describe('Nigeria: Paystack beside the account number', () => {
+  test('customers: Paystack is the only gateway offered for naira; others refused; the account number still opens with the date of birth', async () => {
+    assert.equal((await admin.put('/v1/admin/countries/NG/payment-methods', { purpose: 'checkout', enabled: ['flutterwave', 'paystack'] })).status, 200);
+    try {
+      const shopper = await customer();
+      const wallet = (await shopper.get('/v1/store/wallet')).json;
+      assert.deepEqual(
+        [wallet.static_account_funding, wallet.static_account_only, wallet.top_up_methods.map(method => method.id), wallet.reserved_accounts_available, wallet.reserved_account_needs_birth_date],
+        [true, false, ['paystack'], true, true],
+      );
+      const refused = await shopper.post('/v1/store/wallet/top-ups', { amount: 500_000, method: 'flutterwave', return_url: 'https://shop.example/w' });
+      assert.deepEqual([refused.status, refused.json.error.code], [409, 'bank_account_required']);
+      const paid = await shopper.post('/v1/store/wallet/top-ups', { amount: 500_000, method: 'paystack', return_url: 'https://shop.example/w' });
+      assert.equal(paid.status, 201, JSON.stringify(paid.json));
+      assert.equal(Object.values(paystack.state.transactions).at(-1).currency, 'NGN');
+      const noBirth = await shopper.post('/v1/store/wallet/reserved-accounts', { bvn: '33333333333' });
+      assert.deepEqual([noBirth.status, noBirth.json.error.param], [400, 'date_of_birth']);
+    } finally {
+      assert.equal((await admin.put('/v1/admin/countries/NG/payment-methods', { purpose: 'checkout', enabled: ['flutterwave'] })).status, 200);
+    }
+  });
+
+  test('resellers: Paystack offered and taken for the naira wallet, other gateways refused; Ghana stays account-number only', async () => {
+    assert.equal((await admin.put('/v1/admin/countries/NG/payment-methods', { purpose: 'wallet_top_up', enabled: ['flutterwave', 'paystack'] })).status, 200);
+    try {
+      const reseller = await resellerClient(server);
+      const sandbox = { 'bitocard-mode': 'test' };
+      assert.deepEqual((await reseller.browser.get('/v1/wallet/payment-methods', sandbox)).json.data.map(method => method.id), ['paystack']);
+      const wallet = (await reseller.browser.get('/v1/wallet', sandbox)).json;
+      assert.deepEqual([wallet.static_account_funding, wallet.static_account_only], [true, false]);
+      const refused = await reseller.browser.post('/v1/wallet/top-ups', { amount: 500_000, method: 'flutterwave' }, sandbox);
+      assert.deepEqual([refused.status, refused.json.error.code], [409, 'bank_account_required']);
+      const taken = await reseller.browser.post('/v1/wallet/top-ups', { amount: 500_000, method: 'paystack' }, sandbox);
+      assert.equal(taken.status, 201, JSON.stringify(taken.json));
+
+      const ghana = await resellerClient(server, { country: 'GH' });
+      const ghWallet = (await ghana.browser.get('/v1/wallet', sandbox)).json;
+      assert.deepEqual([ghWallet.static_account_funding, ghWallet.static_account_only], [true, true]);
+    } finally {
+      assert.equal((await admin.put('/v1/admin/countries/NG/payment-methods', { purpose: 'wallet_top_up', enabled: ['flutterwave'] })).status, 200);
+    }
   });
 });

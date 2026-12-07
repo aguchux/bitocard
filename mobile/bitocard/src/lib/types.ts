@@ -43,6 +43,7 @@ export type Wallet = {
   /** Nigeria: the bank needs the BVN to open an account number (passed on, never kept). */
   reserved_account_needs_bvn: boolean;
   /** Funded only by bank transfer to the customer's own account number (Nigeria and Ghana): no card or gateway top-up. */
+  static_account_funding?: boolean;
   static_account_only?: boolean;
   /** Opening the account number asks for the date of birth (YYYY-MM-DD), and in Ghana a Ghanaian phone. */
   reserved_account_needs_birth_date?: boolean;

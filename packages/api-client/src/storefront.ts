@@ -324,6 +324,8 @@ export type StoreWallet = {
   reserved_accounts_available: boolean;
   reserved_account_needs_bvn: boolean;
   /** Funded only by bank transfer to the customer's own account number (Nigeria and Ghana): no card or gateway top-up. */
+  /** Funded through the customer's own account number (Nigeria and Ghana), with Paystack beside it in Nigeria. */
+  static_account_funding?: boolean;
   static_account_only?: boolean;
   /** Opening the account number asks for the date of birth (`date_of_birth`, YYYY-MM-DD), and in Ghana a Ghanaian phone. */
   reserved_account_needs_birth_date?: boolean;

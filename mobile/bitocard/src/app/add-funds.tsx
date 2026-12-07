@@ -169,6 +169,10 @@ export default function AddFunds() {
       <T kind="small" muted>
         You pay on the payment provider&apos;s own page. Your wallet is credited once they confirm it.
       </T>
+      {/* Nigeria: Paystack beside the account number, which stays the main way in. */}
+      {wallet.data?.static_account_funding ? (
+        <Button kind="secondary" label={wallet.data.reserved_accounts.length ? 'Transfer to your account number instead' : 'Get my account number instead'} onPress={() => router.replace('/account-number')} />
+      ) : null}
       {deposits.data?.available ? <Button kind="secondary" label="Pay by bank deposit instead" onPress={() => router.replace({ pathname: '/bank-deposit', params: { currency } })} /> : null}
     </Page>
   );

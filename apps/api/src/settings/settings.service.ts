@@ -80,7 +80,12 @@ export const switchDefinitions = {
   static_account_funding: {
     scopes: ['global', 'country'],
     description:
-      "Funding in the market's own currency only by bank transfer to each customer's and reseller's own account number: card, Paystack and other gateway top-ups are not offered for it (US dollar wallets keep theirs). Opening the account asks for the BVN and date of birth in Nigeria, a Ghanaian phone and date of birth in Ghana. On for Nigeria and Ghana.",
+      "Funding in the market's own currency only by bank transfer to each customer's and reseller's own account number: card and gateway top-ups are not offered for it (US dollar wallets keep theirs), except Paystack where static_account_paystack is on. Opening the account asks for the BVN and date of birth in Nigeria, a Ghanaian phone and date of birth in Ghana. On for Nigeria and Ghana.",
+  },
+  static_account_paystack: {
+    scopes: ['global', 'country'],
+    description:
+      "Where funding in the market's own currency is through account numbers (static_account_funding), Paystack's payment page is offered beside them for customers' and resellers' top-ups, when Paystack is switched on in the market's payment methods. Other gateways stay off. On for Nigeria.",
   },
   paystack_bank_validation: {
     scopes: ['global', 'country'],
