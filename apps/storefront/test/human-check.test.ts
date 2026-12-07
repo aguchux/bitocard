@@ -1,5 +1,6 @@
 // BitoCard's human check on bitocard.com: the sign-in and sign-up forms carry the code to type where it is asked, this
 // site's server asks the API for the code and sends what was typed (with the shopper's own browser), and the token goes with the form.
+import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -41,6 +42,13 @@ describe("the human check on bitocard.com", () => {
       expect(html).toContain("Quick check: are you human?");
       expect(html).toContain('name="human_check_code"');
       expect(html.match(/<form/g)).toHaveLength(1);
+    }
+  });
+
+  test("the site's styles include the dialog's own classes (its Continue button was drawn without them)", () => {
+    for (const app of ["storefront", "shq"]) {
+      const css = readFileSync(new URL(`../../${app}/app/globals.css`, import.meta.url), "utf8");
+      expect(css, app).toContain('@source "../../../packages/ui/src/human-check.tsx";');
     }
   });
 
