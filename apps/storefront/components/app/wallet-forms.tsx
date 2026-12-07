@@ -238,9 +238,10 @@ export function BankAccountDialog(needs: BankAccountNeeds) {
 }
 
 /**
- * "Add funds" beside the balance: a popup (native dialog: Escape and the backdrop close it, focus stays inside) to top
- * up by card or mobile money through a payment page. Where the market offers bank account numbers it also shows the
- * customer's (to transfer to), or the link to get one; where the market takes bank deposits (`bankDeposits`), paying
+ * "Add funds" beside the balance: a popup (native dialog: Escape and the backdrop close it, focus stays inside). Where the
+ * market offers bank account numbers the customer's own comes first (to transfer to), or the form that opens it right
+ * here, so the number shows without leaving the popup; then topping up by card or mobile money through a payment page.
+ * Where the market takes bank deposits (`bankDeposits`), paying
  * cash into, or transferring to, Golojan's own account, which finance credits once it arrives (the only way shown while
  * no gateway is on). Opens by itself when the customer came to top up for a purchase.
  */
@@ -277,48 +278,21 @@ export function AddFunds({ wallet, amount, open = false, bankDeposits = null, bo
         </div>
         <div className="space-y-6 p-5">
           {bonus ? <p className="rounded-2xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800 ring-1 ring-emerald-100">{bonus}</p> : null}
-          {wallet.static_account_only ? (
-            <StaticAccountFunding wallet={wallet} />
-          ) : (
-            <FundsForm currency={wallet.currency} primary={wallet.wallets.find(item => item.currency === wallet.currency)?.primary ?? true} methods={wallet.top_up_methods} amount={amount} sandbox={sandbox} deposits={deposits} />
-          )}
-          {wallet.reserved_accounts_available && !wallet.static_account_only ? (
-            <section aria-labelledby="add-bank" className="border-t border-slate-100 pt-5">
-              <h3 id="add-bank" className="mb-1 flex items-center gap-2 font-semibold">
-                <Landmark className="size-5" aria-hidden="true" /> Bank transfer
-              </h3>
-              {wallet.reserved_accounts.length ? (
-                <>
-                  <p className="mb-3 text-sm text-slate-600">Transfer to your account number from any bank app: the money is added to your wallet once it arrives.</p>
-                  <ul className="space-y-3">
-                    {wallet.reserved_accounts.map(account => (
-                      <li key={account.id} className="rounded-2xl bg-slate-50 p-4">
-                        <p className="font-display text-2xl font-extrabold tracking-wide">{account.account_number}</p>
-                        <p className="text-sm text-slate-600">
-                          {account.bank_name} · {account.account_name}
-                        </p>
-                        {sandbox ? (
-                          <form action={simulateDeposit} className="mt-3 flex flex-wrap items-center gap-2">
-                            <input type="hidden" name="id" value={account.id} />
-                            <input type="hidden" name="amount_currency" value={wallet.currency} />
-                            <MoneyInput name="amount" currency={wallet.currency} defaultValue="5000" aria-label="Test transfer amount" className="min-h-10 w-32 rounded-xl border border-slate-200 bg-white px-3" />
-                            <button type="submit" className="min-h-10 rounded-xl bg-white px-3 font-semibold ring-1 ring-slate-200 hover:ring-slate-300 inline-flex items-center justify-center gap-2">
-                              <FlaskConical className="size-4 shrink-0" aria-hidden="true" />Simulate a transfer
-                            </button>
-                          </form>
-                        ) : null}
-                      </li>
-                    ))}
-                  </ul>
-                </>
+          {/* The customer's own account number comes first wherever the market offers one: transfers to it are free and
+              credited as they arrive. Opening it happens here, in this popup, and the number shows as soon as it is ready. */}
+          {wallet.reserved_accounts_available || wallet.static_account_only ? <StaticAccountFunding wallet={wallet} /> : null}
+          {wallet.static_account_only ? null : (
+            <section aria-labelledby="add-gateway" className={wallet.reserved_accounts_available ? "border-t border-slate-100 pt-5" : undefined}>
+              {wallet.reserved_accounts_available ? (
+                <h3 id="add-gateway" className="mb-3 font-semibold">
+                  Or pay now{wallet.top_up_methods.length === 1 ? ` with ${wallet.top_up_methods[0].label}` : ""}
+                </h3>
               ) : (
-                <>
-                  <p className="mb-2 text-sm text-slate-600">Prefer to pay by bank transfer? Get an account number of your own, free.</p>
-                  <BankAccountLink from={() => dialog.current} />
-                </>
+                <h3 id="add-gateway" className="sr-only">Pay now</h3>
               )}
+              <FundsForm currency={wallet.currency} primary={wallet.wallets.find(item => item.currency === wallet.currency)?.primary ?? true} methods={wallet.top_up_methods} amount={amount} sandbox={sandbox} deposits={deposits} />
             </section>
-          ) : null}
+          )}
         </div>
       </dialog>
     </>
@@ -338,7 +312,9 @@ export function StaticAccountFunding({ wallet }: { wallet: StoreWallet }) {
           <Landmark className="size-5" aria-hidden="true" /> Get your own account number
         </h3>
         <p className="text-sm text-slate-600">
-          Money is added to your {walletName(wallet.currency)} only by bank transfer to an account number in your name. Get yours free, then transfer to it from any bank app.
+          {wallet.static_account_only
+            ? `Money is added to your ${walletName(wallet.currency)} only by bank transfer to an account number in your name. Get yours free, then transfer to it from any bank app.`
+            : "The easiest way to add money: a free account number in your name. Fill this in and it shows here straight away; then transfer to it from any bank app."}
         </p>
         <BankAccountForm {...bankAccountNeeds(wallet)} />
       </section>

@@ -5,6 +5,7 @@ import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 
+import { AccountNumberForm } from '@/components/account-number-form';
 import { SkeletonList } from '@/components/skeleton';
 import { PaymentMethodOption } from '@/components/payment-method';
 import { Button, Card, Field, Notice, Page, T } from '@/components/ui';
@@ -107,16 +108,21 @@ export default function AddFunds() {
     );
   }
 
-  // Nigeria and Ghana: the local wallet is funded only by transfer to the customer's own account number.
-  if (wallet.data?.static_account_only) {
-    const account = wallet.data.reserved_accounts[0];
-    return (
-      <Page>
-        <T kind="title" accessibilityRole="header">
-          Add funds
-        </T>
-        {bonus ? <Notice tone="good">{bonus}</Notice> : null}
-        {account ? (
+  // The customer's own account number comes first wherever the market offers one (transfers to it are free and credited
+  // as they arrive); until they have one, the form that opens it is right here and the number shows as soon as it is
+  // ready. Nigeria and Ghana's local wallets may be funded only this way (`static_account_only`); elsewhere the market's
+  // ways to pay now (Paystack in Nigeria) follow beneath it.
+  const offersAccount = Boolean(wallet.data && (wallet.data.reserved_accounts_available || wallet.data.static_account_only));
+  const only = wallet.data?.static_account_only ?? false;
+  const account = wallet.data?.reserved_accounts[0];
+  return (
+    <Page>
+      <T kind="title" accessibilityRole="header">
+        Add funds
+      </T>
+      {bonus ? <Notice tone="good">{bonus}</Notice> : null}
+      {offersAccount ? (
+        account ? (
           <Card>
             <T kind="label">Transfer to your account</T>
             <T kind="small" muted>
@@ -132,48 +138,45 @@ export default function AddFunds() {
             </T>
           </Card>
         ) : (
-          <>
-            <Notice>Money is added to this wallet only by bank transfer to an account number in your name. Get yours free first.</Notice>
-            <Button kind="accent" label="Get my account number" onPress={() => router.replace('/account-number')} />
-          </>
-        )}
-      </Page>
-    );
-  }
-
-  return (
-    <Page>
-      <T kind="title" accessibilityRole="header">
-        Add funds
-      </T>
-      {bonus ? <Notice tone="good">{bonus}</Notice> : null}
-      <Field label={`Amount (${currency})`} value={amount} onChangeText={setAmount} keyboardType="decimal-pad" placeholder="5,000" />
-      {wallet.data ? (
-        wallet.data.top_up_methods.length ? (
-          <View style={{ gap: 10 }} accessibilityRole="radiogroup" accessibilityLabel="Pay with">
-            <T kind="label">Pay with</T>
-            {wallet.data.top_up_methods.map(item => (
-              <PaymentMethodOption key={item.id} method={item} selected={item.id === chosen} onPress={() => setMethod(item.id)} />
-            ))}
-          </View>
-        ) : (
-          <Notice>No card or mobile money payments here right now. {currency === 'USD' ? 'Choose another wallet to add money by bank.' : 'Use your account number or a bank deposit instead.'}</Notice>
+          <Card>
+            <T kind="label">Get your own account number</T>
+            <T kind="small" muted>
+              {only
+                ? 'Money is added to this wallet only by bank transfer to an account number in your name. Get yours free, then transfer to it from any bank app.'
+                : 'The easiest way to add money: a free account number in your name. Fill this in and it shows here straight away.'}
+            </T>
+            <AccountNumberForm wallet={wallet.data} />
+          </Card>
         )
-      ) : wallet.isError ? (
-        <Notice tone="bad">The ways to pay could not be loaded. Check your connection.</Notice>
-      ) : (
-        <SkeletonList rows={3} label="Loading the ways to pay" />
-      )}
-      {start.isError ? <Notice tone="bad">{start.error instanceof ApiError || start.error instanceof Error ? start.error.message : 'Something went wrong.'}</Notice> : null}
-      <Button kind="accent" label="Continue to pay" onPress={() => start.mutate()} busy={start.isPending} disabled={!chosen} />
-      <T kind="small" muted>
-        You pay on the payment provider&apos;s own page. Your wallet is credited once they confirm it.
-      </T>
-      {/* Nigeria: Paystack beside the account number, which stays the main way in. */}
-      {wallet.data?.static_account_funding ? (
-        <Button kind="secondary" label={wallet.data.reserved_accounts.length ? 'Transfer to your account number instead' : 'Get my account number instead'} onPress={() => router.replace('/account-number')} />
       ) : null}
-      {deposits.data?.available ? <Button kind="secondary" label="Pay by bank deposit instead" onPress={() => router.replace({ pathname: '/bank-deposit', params: { currency } })} /> : null}
+      {only ? null : (
+        <>
+          {offersAccount ? <T kind="label">{wallet.data?.top_up_methods.length === 1 ? `Or pay now with ${wallet.data.top_up_methods[0].label}` : 'Or pay now'}</T> : null}
+          <Field label={`Amount (${currency})`} value={amount} onChangeText={setAmount} keyboardType="decimal-pad" placeholder="5,000" />
+          {wallet.data ? (
+            wallet.data.top_up_methods.length ? (
+              <View style={{ gap: 10 }} accessibilityRole="radiogroup" accessibilityLabel="Pay with">
+                <T kind="label">Pay with</T>
+                {wallet.data.top_up_methods.map(item => (
+                  <PaymentMethodOption key={item.id} method={item} selected={item.id === chosen} onPress={() => setMethod(item.id)} />
+                ))}
+              </View>
+            ) : (
+              <Notice>No card or mobile money payments here right now. {currency === 'USD' ? 'Choose another wallet to add money by bank.' : 'Use your account number or a bank deposit instead.'}</Notice>
+            )
+          ) : wallet.isError ? (
+            <Notice tone="bad">The ways to pay could not be loaded. Check your connection.</Notice>
+          ) : (
+            <SkeletonList rows={3} label="Loading the ways to pay" />
+          )}
+          {start.isError ? <Notice tone="bad">{start.error instanceof ApiError || start.error instanceof Error ? start.error.message : 'Something went wrong.'}</Notice> : null}
+          <Button kind={offersAccount ? 'secondary' : 'accent'} label="Continue to pay" onPress={() => start.mutate()} busy={start.isPending} disabled={!chosen} />
+          <T kind="small" muted>
+            You pay on the payment provider&apos;s own page. Your wallet is credited once they confirm it.
+          </T>
+          {deposits.data?.available ? <Button kind="secondary" label="Pay by bank deposit instead" onPress={() => router.replace({ pathname: '/bank-deposit', params: { currency } })} /> : null}
+        </>
+      )}
     </Page>
   );
 }

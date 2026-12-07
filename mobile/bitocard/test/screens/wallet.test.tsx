@@ -69,3 +69,33 @@ test('Add funds opens the provider’s page and follows the top-up until it is c
   await waitFor(() => expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith('https://checkout.example/t1'));
   expect(await screen.findByText('Funds added')).toBeTruthy();
 });
+
+test('Add funds puts the account number first, opens it in place, and offers Paystack beneath it', async () => {
+  let accounts: unknown[] = [];
+  const sent: unknown[] = [];
+  const nigeria = {
+    ...wallet,
+    top_up_methods: [wallet.top_up_methods[0]],
+    static_account_funding: true,
+    reserved_account_needs_birth_date: true,
+  };
+  answers({
+    'GET /v1/store/wallet': () => ({ ...nigeria, reserved_accounts: accounts }),
+    'POST /v1/store/wallet/reserved-accounts': (body: unknown) => {
+      sent.push(body);
+      accounts = [{ object: 'reserved_account', id: 'a1', currency: 'NGN', bank_name: 'Paystack-Titan', account_number: '9641009495', account_name: 'GOLOJAN/ADA OBI' }];
+      return { object: 'list', data: accounts };
+    },
+  });
+  await renderScreen(<AddFunds />);
+  expect(await screen.findByText('Get your own account number')).toBeTruthy();
+  expect(screen.getByText('Or pay now with Card, bank or USSD')).toBeTruthy();
+  await fireEvent.changeText(screen.getByLabelText('BVN'), '22222222222');
+  await fireEvent.changeText(screen.getByLabelText('Date of birth'), '1990-04-21');
+  await fireEvent.press(screen.getByRole('button', { name: 'Get my account number' }));
+  expect(await screen.findByText('9641009495')).toBeTruthy();
+  expect(screen.getByText('Transfer to your account')).toBeTruthy();
+  expect(router.back).not.toHaveBeenCalled();
+  expect(sent).toEqual([{ bvn: '22222222222', date_of_birth: '1990-04-21' }]);
+  expect(screen.getByRole('button', { name: 'Continue to pay' })).toBeTruthy();
+});

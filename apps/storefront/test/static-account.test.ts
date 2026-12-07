@@ -102,3 +102,25 @@ describe("static-account funding", () => {
     expect([state.notice, state.error]).toEqual(["Paystack is checking the BVN and bank account.", undefined]);
   });
 });
+
+describe("Nigeria with Paystack beside the account number", () => {
+  const paystack = { object: "payment_method", id: "paystack", label: "Paystack", description: "Cards, bank transfer, USSD", networks: [] };
+  const nigeria = (over: Partial<StoreWallet>) => wallet({ static_account_only: false, static_account_funding: true, top_up_methods: [paystack], ...over } as Partial<StoreWallet>);
+
+  test("the account number's form comes first in Add funds, then Paystack beneath it", () => {
+    const html = renderToStaticMarkup(createElement(AddFunds, { wallet: nigeria({}) }));
+    expect(html).toContain('name="bvn"');
+    expect(html).toContain("Or pay now with Paystack");
+    expect(html).toContain("Continue to payment");
+    expect(html.indexOf('name="bvn"')).toBeLessThan(html.indexOf("Continue to payment"));
+    expect(html).not.toContain("Get a free account number");
+  });
+
+  test("with an account: its number first, then Paystack", () => {
+    const html = renderToStaticMarkup(
+      createElement(AddFunds, { wallet: nigeria({ reserved_accounts: [{ object: "reserved_account", id: "a1", currency: "NGN", bank_name: "Paystack-Titan", account_number: "9641009495", account_name: "GOLOJAN/ADA OBI" }] } as Partial<StoreWallet>) }),
+    );
+    expect(html.indexOf("9641009495")).toBeLessThan(html.indexOf("Continue to payment"));
+    expect(html).toContain("Copy account number");
+  });
+});
