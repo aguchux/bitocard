@@ -106,11 +106,12 @@ export class WalletService {
     const nextFunding = await this.prisma.payment.findFirst({ where: { resellerId, mode, currency, customerId: null, heldUntil: { not: null }, releasedAt: null, status: 'succeeded' }, orderBy: { heldUntil: 'asc' }, select: { heldUntil: true } });
     // Nigeria and Ghana: the country wallet is funded only by transfer to the reseller's own account number
     // (`static_account_funding`, read as SettingsService.isOnForCountry does: the country's row, else the global one).
-    // Nigeria also offers Paystack beside it (`static_account_paystack`), so the wallet is not account-number only there.
-    const switches = currency === local ? await this.prisma.featureSwitch.findMany({ where: { key: { in: ['static_account_funding', 'static_account_paystack'] }, resellerId: null } }) : [];
+    // Nigeria and Ghana also offer Paystack beside it (`static_account_paystack`), Ghana pawaPay too
+    // (`static_account_pawapay`), so the wallet is not account-number only there.
+    const switches = currency === local ? await this.prisma.featureSwitch.findMany({ where: { key: { in: ['static_account_funding', 'static_account_paystack', 'static_account_pawapay'] }, resellerId: null } }) : [];
     const isOn = (key: string) => (switches.find(row => row.key === key && row.countryCode === country.code) ?? switches.find(row => row.key === key && row.countryCode === null))?.enabled ?? false;
     const staticFunding = isOn('static_account_funding');
-    const staticOnly = staticFunding && !isOn('static_account_paystack');
+    const staticOnly = staticFunding && !isOn('static_account_paystack') && !isOn('static_account_pawapay');
     return {
       object: 'wallet' as const,
       mode,

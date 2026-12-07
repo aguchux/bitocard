@@ -1,8 +1,8 @@
 // Nigeria and Ghana: local-currency wallets are funded only by bank transfer to each person's own account number
 // (`static_account_funding`, on by migration). No card or gateway top-up for them, no manual bank deposits; opening the
 // account asks for the BVN and date of birth (Nigeria) or a Ghanaian phone and date of birth (Ghana), and one BVN opens one
-// account per store. US dollar wallets keep their gateways. Nigeria also takes Paystack beside the account number
-// (`static_account_paystack`), never another gateway.
+// account per store. US dollar wallets keep their gateways. Nigeria and Ghana also take Paystack beside the account number
+// (`static_account_paystack`), Ghana pawaPay too (`static_account_pawapay`), never another gateway; Kenya offers both.
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { adminClient, adminCode, lastEmailCode, resellerClient, startApp } from './helpers.mjs';
@@ -105,7 +105,8 @@ describe('customers: local wallets funded only through their own account number'
   test('Ghana: a Ghanaian phone and the date of birth, no BVN, even before an admin offers account numbers there', async () => {
     const shopper = await customer('GH');
     const wallet = (await shopper.get('/v1/store/wallet')).json;
-    assert.deepEqual([wallet.static_account_only, wallet.reserved_accounts_available, wallet.reserved_account_needs_bvn, wallet.reserved_account_needs_phone], [true, true, false, true]);
+    // Paystack (and pawaPay where its account takes cedis) is offered beside the account number, so not account-number only.
+    assert.deepEqual([wallet.static_account_funding, wallet.static_account_only, wallet.reserved_accounts_available, wallet.reserved_account_needs_bvn, wallet.reserved_account_needs_phone], [true, false, true, false, true]);
     const noPhone = await shopper.post('/v1/store/wallet/reserved-accounts', { date_of_birth: '1988-01-05' });
     assert.deepEqual([noPhone.status, noPhone.json.error.param], [400, 'phone']);
     const opened = await shopper.post('/v1/store/wallet/reserved-accounts', { date_of_birth: '1988-01-05', phone: '0241234567' });
@@ -182,11 +183,43 @@ describe('Nigeria: Paystack beside the account number', () => {
       const taken = await reseller.browser.post('/v1/wallet/top-ups', { amount: 500_000, method: 'paystack' }, sandbox);
       assert.equal(taken.status, 201, JSON.stringify(taken.json));
 
-      const ghana = await resellerClient(server, { country: 'GH' });
-      const ghWallet = (await ghana.browser.get('/v1/wallet', sandbox)).json;
-      assert.deepEqual([ghWallet.static_account_funding, ghWallet.static_account_only], [true, true]);
+
     } finally {
       assert.equal((await admin.put('/v1/admin/countries/NG/payment-methods', { purpose: 'wallet_top_up', enabled: ['flutterwave'] })).status, 200);
+    }
+  });
+});
+
+describe('Ghana and Kenya: Paystack and pawaPay', () => {
+  test('switched on by migration: Ghana takes both beside the account number, Kenya offers both for top-ups and checkout', async () => {
+    const rows = await prisma.paymentMethod.findMany({ where: { countryCode: { in: ['GH', 'KE'] }, gateway: { in: ['paystack', 'pawapay'] }, enabled: true } });
+    assert.deepEqual(rows.map(row => `${row.countryCode}:${row.purpose}:${row.gateway}`).sort(), [
+      'GH:checkout:pawapay', 'GH:checkout:paystack', 'GH:wallet_top_up:pawapay', 'GH:wallet_top_up:paystack',
+      'KE:checkout:pawapay', 'KE:checkout:paystack', 'KE:wallet_top_up:pawapay', 'KE:wallet_top_up:paystack',
+    ]);
+    const switches = await prisma.featureSwitch.findMany({ where: { key: { in: ['static_account_paystack', 'static_account_pawapay'] }, countryCode: 'GH', resellerId: null } });
+    assert.deepEqual(switches.map(row => [row.key, row.enabled]).sort(), [['static_account_pawapay', true], ['static_account_paystack', true]]);
+  });
+
+  test("Ghana's cedi wallet: Paystack and pawaPay beside the account number, every other gateway refused", async () => {
+    assert.equal((await admin.put('/v1/admin/countries/GH/payment-methods', { purpose: 'wallet_top_up', enabled: ['flutterwave', 'paystack', 'pawapay'] })).status, 200);
+    const reseller = await resellerClient(server, { country: 'GH' });
+    const sandbox = { 'bitocard-mode': 'test' };
+    assert.deepEqual((await reseller.browser.get('/v1/wallet/payment-methods', sandbox)).json.data.map(method => method.id), ['paystack', 'pawapay']);
+    const wallet = (await reseller.browser.get('/v1/wallet', sandbox)).json;
+    assert.deepEqual([wallet.static_account_funding, wallet.static_account_only], [true, false]);
+    const refused = await reseller.browser.post('/v1/wallet/top-ups', { amount: 5_000, method: 'flutterwave' }, sandbox);
+    assert.deepEqual([refused.status, refused.json.error.code], [409, 'bank_account_required']);
+    const taken = await reseller.browser.post('/v1/wallet/top-ups', { amount: 5_000, method: 'pawapay' }, sandbox);
+    assert.equal(taken.status, 201, JSON.stringify(taken.json));
+
+    // Switched off again, the cedi wallet is account-number only.
+    await prisma.featureSwitch.updateMany({ where: { key: { in: ['static_account_paystack', 'static_account_pawapay'] }, countryCode: 'GH' }, data: { enabled: false } });
+    try {
+      assert.deepEqual((await reseller.browser.get('/v1/wallet/payment-methods', sandbox)).json.data, []);
+      assert.equal((await reseller.browser.get('/v1/wallet', sandbox)).json.static_account_only, true);
+    } finally {
+      await prisma.featureSwitch.updateMany({ where: { key: { in: ['static_account_paystack', 'static_account_pawapay'] }, countryCode: 'GH' }, data: { enabled: true } });
     }
   });
 });

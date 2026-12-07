@@ -1722,6 +1722,7 @@
                     "gifts": false,
                     "static_account_funding": true,
                     "static_account_paystack": true,
+                    "static_account_pawapay": false,
                     "paystack_bank_validation": false
                   }
                 }
@@ -40506,6 +40507,7 @@
               "bank_deposits",
               "static_account_funding",
               "static_account_paystack",
+              "static_account_pawapay",
               "paystack_bank_validation",
               "spin_rewards",
               "store_template_all_in_one",
@@ -40577,11 +40579,15 @@
               },
               "static_account_funding": {
                 "type": "boolean",
-                "description": "Funding in the market's own currency only by bank transfer to each customer's and reseller's own account number: card and gateway top-ups are not offered for it (US dollar wallets keep theirs), except Paystack where static_account_paystack is on. Opening the account asks for the BVN and date of birth in Nigeria, a Ghanaian phone and date of birth in Ghana. On for Nigeria and Ghana."
+                "description": "Funding in the market's own currency only by bank transfer to each customer's and reseller's own account number: card and gateway top-ups are not offered for it (US dollar wallets keep theirs), except Paystack where static_account_paystack is on and pawaPay where static_account_pawapay is on. Opening the account asks for the BVN and date of birth in Nigeria, a Ghanaian phone and date of birth in Ghana. On for Nigeria and Ghana."
               },
               "static_account_paystack": {
                 "type": "boolean",
-                "description": "Where funding in the market's own currency is through account numbers (static_account_funding), Paystack's payment page is offered beside them for customers' and resellers' top-ups, when Paystack is switched on in the market's payment methods. Other gateways stay off. On for Nigeria."
+                "description": "Where funding in the market's own currency is through account numbers (static_account_funding), Paystack's payment page is offered beside them for customers' and resellers' top-ups, when Paystack is switched on in the market's payment methods. Other gateways stay off (pawaPay has its own switch, static_account_pawapay). On for Nigeria and Ghana."
+              },
+              "static_account_pawapay": {
+                "type": "boolean",
+                "description": "Where funding in the market's own currency is through account numbers (static_account_funding), pawaPay's mobile money payment page is offered beside them for customers' and resellers' top-ups, when pawaPay is switched on in the market's payment methods and its account takes deposits there. On for Ghana."
               },
               "paystack_bank_validation": {
                 "type": "boolean",

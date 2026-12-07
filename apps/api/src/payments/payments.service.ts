@@ -266,11 +266,15 @@ export class PaymentsService {
 
   /**
    * The gateways a wallet funded through its account number may still use beside it: Paystack where
-   * `static_account_paystack` is on (Nigeria). Null: the wallet is not funded that way, so every gateway the market offers.
+   * `static_account_paystack` is on (Nigeria and Ghana), pawaPay's mobile money where `static_account_pawapay` is on
+   * (Ghana). Null: the wallet is not funded that way, so every gateway the market offers.
    */
   async staticGateways(country: { code: string; currency: string }, currency: string): Promise<PaymentGateway[] | null> {
     if (!(await this.staticFunding(country, currency))) return null;
-    return (await this.settings.isOnForCountry('static_account_paystack', country.code)) ? ['paystack'] : [];
+    const beside: PaymentGateway[] = [];
+    if (await this.settings.isOnForCountry('static_account_paystack', country.code)) beside.push('paystack');
+    if (await this.settings.isOnForCountry('static_account_pawapay', country.code)) beside.push('pawapay');
+    return beside;
   }
 
   /** The market's offered gateways, narrowed to those a wallet funded through its account number may use. */
