@@ -1,4 +1,4 @@
-import { Controller, Get, HttpCode, HttpStatus, Injectable, Post, Query } from '@nestjs/common';
+import { Controller, Get, HttpCode, HttpStatus, Injectable, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Max, Min } from 'class-validator';
@@ -8,6 +8,7 @@ import { adminId } from '../countries/countries.controller.js';
 import { PrismaService } from '../database/prisma.service.js';
 import type { LedgerMode, Prisma } from '../generated/prisma/client.js';
 import { PaymentsService } from './payments.service.js';
+import { StaticAccountNudgesService } from './static-account-nudges.js';
 
 class ReservedAccountsFilterDto {
   @IsOptional() @IsIn(['test', 'live'])
@@ -44,7 +45,10 @@ class ReservedAccountsFilterDto {
  */
 @Injectable()
 export class ReservedAccountsAdminService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly nudges: StaticAccountNudgesService,
+  ) {}
 
   async list(filter: ReservedAccountsFilterDto) {
     const limit = filter.limit ?? 25;
@@ -79,6 +83,7 @@ export class ReservedAccountsAdminService {
       this.prisma.reseller.findMany({ where: { id: { in: [...new Set(page.map(row => row.resellerId))] } }, select: { id: true, name: true, country: true } }),
       this.prisma.customer.findMany({ where: { id: { in: page.flatMap(row => (row.customerId ? [row.customerId] : [])) } }, select: { id: true, name: true, email: true } }),
     ]);
+    const emailed = await this.nudges.summaries(page);
     const resellerById = new Map(resellers.map(reseller => [reseller.id, reseller]));
     const customerById = new Map(customers.map(customer => [customer.id, customer]));
     return {
@@ -102,6 +107,8 @@ export class ReservedAccountsAdminService {
           accounts: accounts
             .filter(account => account.providerReference === row.reference && account.provider === row.provider)
             .map(account => ({ id: account.id, bank_name: account.bankName, account_number: account.accountNumber, account_name: account.accountName, created_at: account.createdAt.toISOString() })),
+          /** The retry emails sent to this wallet's owner (by an admin or Helen); null when none yet. */
+          retry_email: emailed.get(`${row.resellerId}:${row.customerId ?? ''}`) ?? null,
           created_at: row.createdAt.toISOString(),
           updated_at: row.updatedAt.toISOString(),
         };
@@ -130,7 +137,19 @@ export class AdminReservedAccountsController {
     private readonly accounts: ReservedAccountsAdminService,
     private readonly payments: PaymentsService,
     private readonly audit: AuditService,
+    private readonly nudges: StaticAccountNudgesService,
   ) {}
+
+  /**
+   * Emails the owner of a refused request: sorry, the service works, what usually causes a refusal and where to try
+   * again. At most once in 24 hours per person (Helen's email counts too).
+   */
+  @AdminRoles('finance', 'operations', 'support')
+  @Post(':id/retry-email')
+  @HttpCode(HttpStatus.OK)
+  retryEmail(@CurrentCaller() caller: Caller, @Param('id', ParseUUIDPipe) id: string) {
+    return this.nudges.sendByAdmin(id, adminId(caller)!);
+  }
 
   @AdminRoles('finance', 'operations', 'support')
   @Get()

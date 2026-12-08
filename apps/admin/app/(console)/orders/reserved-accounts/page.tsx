@@ -2,10 +2,10 @@
 
 import { useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { RefreshCw, Search } from "lucide-react";
+import { Mail, RefreshCw, Search } from "lucide-react";
 import { Button, Card, DataTable, errorMessage, formatDateTime, formatRelative, Input, Notice, PageHeader, Select, StatusBadge, Tabs } from "@bitocard/admin-ui";
 import { AdminShell, AppLink, can, useAdmin } from "@bitocard/admin-ui/shell";
-import { type Mode, type ReservedAccountRequestStatus, useReservedAccountsQuery, useSweepReservedDepositsMutation } from "@bitocard/api-client/admin";
+import { type AdminReservedAccountRequest, type Mode, type ReservedAccountRequestStatus, useReservedAccountsQuery, useSendStaticAccountRetryEmailMutation, useSweepReservedDepositsMutation } from "@bitocard/api-client/admin";
 
 const filters = [
   { value: "pending", label: "Waiting for the bank" },
@@ -36,6 +36,21 @@ export default function ReservedAccountsPage() {
   const accounts = useReservedAccountsQuery({ mode, status: filter === "all" ? undefined : filter, owner: owner || undefined, reseller_id: resellerId, customer_id: customerId, q: q || undefined });
   const [sweep, sweepState] = useSweepReservedDepositsMutation();
   const swept = sweepState.data;
+  const [sendRetry, retryState] = useSendStaticAccountRetryEmailMutation();
+  const [emailing, setEmailing] = useState<string | null>(null);
+  // When the page opened: whether a retry email may be sent again is judged against it (a send refreshes the list).
+  const [now] = useState(() => Date.now());
+  const canEmail = can(admin, "finance", "operations", "support");
+  const emailOwner = async (row: AdminReservedAccountRequest) => {
+    setEmailing(row.id);
+    try {
+      await sendRetry(row.id).unwrap();
+    } catch {
+      // Shown from retryState.error.
+    } finally {
+      setEmailing(null);
+    }
+  };
 
   return (
     <AdminShell section="orders" current="/orders/reserved-accounts" crumbs={[{ label: "Orders", href: "/orders" }, { label: "Static accounts" }]}>
@@ -60,6 +75,9 @@ export default function ReservedAccountsPage() {
               : `Checked ${swept.checked ?? 0} transfer${swept.checked === 1 ? "" : "s"} not yet credited: ${swept.credited ?? 0} credited${swept.failed ? `, ${swept.failed} could not be read` : ""}.`}
         </Notice>
       ) : null}
+
+      {retryState.error ? <Notice tone="red">{errorMessage(retryState.error)}</Notice> : null}
+      {retryState.data && !retryState.error ? <Notice tone="green">{`Emailed ${retryState.data.to}: sorry, the service is working, what usually causes a refusal and how to try again.`}</Notice> : null}
 
       <div className="flex flex-wrap items-end justify-between gap-3">
         <Tabs label="Show" value={filter} onChange={setFilter} items={filters.map(item => ({ value: item.value, label: item.label }))} />
@@ -135,6 +153,7 @@ export default function ReservedAccountsPage() {
                   <StatusBadge status={row.status === "active" ? "active" : row.status === "refused" ? "failed" : "pending"} label={statusLabels[row.status]} />
                   {row.last_error ? <p className="max-w-xs text-xs text-muted">{row.last_error}</p> : null}
                   <p className="text-xs text-subtle">{`${row.attempts} attempt${row.attempts === 1 ? "" : "s"}`}</p>
+                  {row.status === "refused" ? <RetryEmail row={row} now={now} canEmail={canEmail} sending={emailing === row.id} onSend={() => emailOwner(row)} /> : null}
                 </div>
               ),
             },
@@ -145,5 +164,39 @@ export default function ReservedAccountsPage() {
         {accounts.data?.has_more ? <p className="px-5 py-3 text-xs text-muted">The 100 most recent are shown. Search to find others.</p> : null}
       </Card>
     </AdminShell>
+  );
+}
+
+/**
+ * A refused request's email to its owner: sorry, the service works, what usually causes a refusal (their name and
+ * mobile number on their BVN record not matching their account) and where to try again. Once in 24 hours per person;
+ * Helen sends it herself 24 hours after a refusal nobody followed up.
+ */
+function RetryEmail({ row, now, canEmail, sending, onSend }: { row: AdminReservedAccountRequest; now: number; canEmail: boolean; sending: boolean; onSend: () => void }) {
+  const sent = row.retry_email;
+  const waiting = sent ? new Date(sent.next_allowed_at).getTime() > now : false;
+  return (
+    <div className="space-y-1 pt-1">
+      {sent ? (
+        <p className="text-xs text-muted" title={formatDateTime(sent.last_sent_at)}>
+          {`Emailed ${sent.count === 1 ? "once" : `${sent.count} times`}, last ${formatRelative(sent.last_sent_at, now)} by ${sent.last_sent_by === "helen" ? "Helen" : "an admin"}`}
+        </p>
+      ) : (
+        <p className="text-xs text-muted">Not emailed yet: Helen emails them 24 hours after the refusal.</p>
+      )}
+      {canEmail ? (
+        <Button
+          size="sm"
+          variant="secondary"
+          icon={<Mail className="size-4" aria-hidden />}
+          loading={sending}
+          disabled={waiting}
+          title={waiting ? `You can email again ${formatRelative(sent!.next_allowed_at, now)}` : undefined}
+          onClick={onSend}
+        >
+          {waiting ? `Email again ${formatRelative(sent!.next_allowed_at, now)}` : sent ? "Email again" : "Email to retry"}
+        </Button>
+      ) : null}
+    </div>
   );
 }

@@ -545,3 +545,35 @@ export function resaleOrderEmail(to: string, input: { title: string; body: strin
   ].join('');
   return { to, subject, html, text: [input.title, '', ...paragraphs, '', `${input.action}: ${input.link}`, '', input.signature].join('\n') };
 }
+
+/**
+ * To someone whose static bank account number was refused: an apology first, that the service works again, what
+ * usually causes a refusal (the name and mobile number on their BVN record, or on their ID in Ghana, not matching
+ * their account) and the link to try again. From the store (a reseller's customers) or BitoCard.
+ */
+export function staticAccountRetryEmail(
+  to: string,
+  input: { name: string; brand: string; owner: 'customer' | 'reseller'; currency: string; link: string },
+): EmailMessage {
+  const first = input.name.trim().split(/\s+/)[0] || 'there';
+  const where = input.owner === 'reseller' ? 'BitoCard SHQ (your verified name as the account owner)' : `your ${input.brand} account (Profile)`;
+  const bvn = input.currency === 'NGN';
+  const record = bvn ? 'your BVN record' : 'the ID your mobile number is registered with';
+  const heading = 'We’re sorry your account number was not opened';
+  const reasons = [
+    `• Your name: the first and last name on ${where} must be the same as on ${record}, spelled the same way. If they differ, correct your name before you try again.`,
+    `• Your mobile number: use your own ${bvn ? 'Nigerian' : 'Ghanaian'} mobile number, the one registered in your name${bvn ? ' and linked to your BVN' : ''}, and keep the number on your account the same.`,
+    `• Your date of birth: it must be the one on ${record}.`,
+    ...(bvn ? ['• Your BVN: check all 11 digits.'] : []),
+  ];
+  const paragraphs = [
+    `Hi ${first},`,
+    `We’re sorry: when you asked for your ${input.currency} account number, it was refused and your account number was not opened. The service is working again, so please try once more.`,
+    'What usually causes a refusal:',
+    ...reasons,
+    `Try again here: ${input.link}`,
+    `If it is refused again, reply to this email and we will help you get it open.`,
+    input.owner === 'reseller' || input.brand === 'BitoCard' ? 'The BitoCard team' : `The ${input.brand} team`,
+  ];
+  return { to, subject: `Sorry, your account number was not opened: please try again`, ...layout(heading, paragraphs) };
+}

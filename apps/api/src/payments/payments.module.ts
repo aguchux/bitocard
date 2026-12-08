@@ -13,11 +13,12 @@ import { PaymentsService } from './payments.service.js';
 import { AdminReservedAccountsController, ReservedAccountsAdminService } from './reserved-accounts.admin.js';
 import { ProviderWebhooksController } from './webhooks.controller.js';
 import { AdminFundingsController, AdminFundingsService } from './fundings.admin.js';
+import { StaticAccountNudgesService } from './static-account-nudges.js';
 
 @Module({
   imports: [PayoutsModule, IdentityModule, SettingsModule, FxModule],
   controllers: [PaymentsController, ProviderWebhooksController, AdminPaymentMethodsController, AdminChargebacksController, AdminPawapayCoverageController, AdminReservedAccountsController, AdminFundingsController],
-  providers: [PaymentsService, PaymentMethodsService, ChargebacksService, PawapayCoverageService, ReservedAccountsAdminService, AdminFundingsService],
-  exports: [PaymentsService, PaymentMethodsService, ChargebacksService],
+  providers: [PaymentsService, PaymentMethodsService, ChargebacksService, PawapayCoverageService, ReservedAccountsAdminService, AdminFundingsService, StaticAccountNudgesService],
+  exports: [PaymentsService, PaymentMethodsService, ChargebacksService, StaticAccountNudgesService],
 })
 export class PaymentsModule {}

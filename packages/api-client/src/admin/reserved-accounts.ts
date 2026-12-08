@@ -18,9 +18,17 @@ export type AdminReservedAccountRequest = {
   last_error: string | null;
   owner: { type: 'reseller' | 'customer'; id: string; name: string | null; email: string | null; seller: string | null };
   accounts: Array<{ id: string; bank_name: string; account_number: string; account_name: string; created_at: string }>;
+  /** The retry emails sent to the wallet's owner (an admin's or Helen's); null when none yet. */
+  retry_email: StaticAccountRetryEmail | null;
   created_at: string;
   updated_at: string;
 };
+
+/** How often the owner was emailed to try again, the last time and by whom, and when an admin may send again (24 hours on). */
+export type StaticAccountRetryEmail = { count: number; last_sent_at: string; last_sent_by: 'admin' | 'helen'; next_allowed_at: string };
+
+/** `POST /v1/admin/reserved-accounts/:id/retry-email`: the email just sent. */
+export type StaticAccountRetryEmailSent = StaticAccountRetryEmail & { object: 'static_account_nudge'; id: string; request_id: string; to: string; sent_by: 'admin'; sent_at: string };
 
 export type ReservedDepositSweep = { object: 'reserved_deposit_sweep'; pages?: number; checked?: number; credited?: number; failed?: number; skipped?: string; error?: string };
 
@@ -37,7 +45,12 @@ export const adminReservedAccountsApi = bitocardApi.injectEndpoints({
       query: () => ({ url: '/v1/admin/reserved-accounts/sweep', method: 'POST' }),
       invalidatesTags: ['ReservedAccount', 'Activity'],
     }),
+    /** Emails a refused request's owner to try again (finance, operations, support; once in 24 hours per person). */
+    sendStaticAccountRetryEmail: build.mutation<StaticAccountRetryEmailSent, string>({
+      query: id => ({ url: `/v1/admin/reserved-accounts/${id}/retry-email`, method: 'POST' }),
+      invalidatesTags: ['ReservedAccount', 'Activity'],
+    }),
   }),
 });
 
-export const { useAdminReservedAccountsQuery: useReservedAccountsQuery, useSweepReservedDepositsMutation } = adminReservedAccountsApi;
+export const { useAdminReservedAccountsQuery: useReservedAccountsQuery, useSweepReservedDepositsMutation, useSendStaticAccountRetryEmailMutation } = adminReservedAccountsApi;

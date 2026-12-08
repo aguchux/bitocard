@@ -987,6 +987,28 @@ model ReservedAccountRequest {
   @@map("reserved_account_requests")
 }
 
+/// An email to someone whose static bank account was refused, saying sorry, what usually causes it and to try again.
+/// Sent by an admin from Orders > Static accounts (at most once a day per person) or by Helen 24 hours after a refusal
+/// nobody followed up, so everyone refused hears from us at least once.
+model StaticAccountNudge {
+  id         String     @id @default(uuid()) @db.Uuid
+  /// The refused request it was sent about.
+  requestId  String     @map("request_id") @db.Uuid
+  mode       LedgerMode
+  /// The wallet's owner, as on the request: a customer (`customerId`), else the reseller.
+  resellerId String     @map("reseller_id") @db.Uuid
+  customerId String?    @map("customer_id") @db.Uuid
+  /// admin or helen.
+  sentBy     String     @map("sent_by")
+  /// The admin who sent it (null for Helen).
+  actorId    String?    @map("actor_id") @db.Uuid
+  email      String
+  createdAt  DateTime   @default(now()) @map("created_at")
+
+  @@index([resellerId, customerId, createdAt])
+  @@map("static_account_nudges")
+}
+
 /// A card payment into BitoCard's own gateway disputed by the cardholder with their bank (a chargeback): one per gateway dispute.
 model Chargeback {
   id                String     @id @default(uuid()) @db.Uuid

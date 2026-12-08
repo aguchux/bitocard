@@ -23,6 +23,7 @@ import { APP_CONFIG, type AppConfig } from '../config/config.js';
 import { FxService } from '../fx/fx.service.js';
 import { WalletService } from '../ledger/wallet.service.js';
 import { PaymentsService } from '../payments/payments.service.js';
+import { StaticAccountNudgesService } from '../payments/static-account-nudges.js';
 import { CustomerPayoutsService } from '../payouts/customer-payouts.service.js';
 import { PayoutsService } from '../payouts/payouts.service.js';
 import { SuppliersService } from '../suppliers/suppliers.service.js';
@@ -86,6 +87,7 @@ export class CronController {
     replies: RepliesService,
     helen: HelenIndexService,
     helenWatch: HelenWatchService,
+    staticAccountNudges: StaticAccountNudgesService,
     emailDomains: EmailDomainsService,
     emailDomainAccounts: EmailDomainAccountsService,
     humanCheck: HumanCheckService,
@@ -148,7 +150,8 @@ export class CronController {
       'support-replies': () => replies.job(),
       /** Every 10 minutes: Helen's index brought up to date (records changed since, guides when they change, embeddings, deletions). */
       helen: () => helen.run(),
-      'helen-watch': () => helenWatch.run(),
+      /** Hourly: Helen's watch, then her retry email to everyone refused a static account 24 hours ago whom nobody emailed. */
+      'helen-watch': async () => ({ watch: await helenWatch.run(), static_account_emails: await staticAccountNudges.helenRun() }),
       /** Weekly: new domains from the public list of throwaway email providers, added allowed (admins block them). */
       'email-domains': () => emailDomains.refresh(),
       /** Hourly: accounts already on a blocked email domain warned, then closed 24 hours later (kept while money or open orders remain). */
