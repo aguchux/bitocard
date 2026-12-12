@@ -4997,6 +4997,34 @@ model PrestmitSandboxTest {
   @@map("prestmit_sandbox_tests")
 }
 
+/// Admins' runs against VTpass's sandbox, one per service and scenario, with the request_id VTpass asks for at sign-off.
+model VtpassSandboxTest {
+  id                  String    @id @default(uuid()) @db.Uuid
+  /// VTpass's serviceID (mtn, glo-data, ikeja-electric, dstv…).
+  serviceId           String    @map("service_id")
+  /// The test's key in BitoCard's list (mtn, smile-airtime, glo-data-best…).
+  service             String
+  /// success, pending, unexpected, no_response, timeout or failed.
+  scenario            String
+  /// The request_id sent to VTpass (the Lagos date and time first).
+  requestId           String    @unique @map("request_id")
+  /// VTpass's transaction status (delivered, pending, failed…), or SENDING, UNCLEAR and ERROR on our side.
+  status              String
+  responseCode        String?   @map("response_code")
+  responseDescription String?   @map("response_description")
+  transactionId       String?   @map("transaction_id")
+  /// What was sent (the sandbox number, variation, amount) and the account check's answer.
+  details             Json      @default("{}")
+  lastError           String?   @map("last_error")
+  createdById         String?   @map("created_by_id") @db.Uuid
+  createdAt           DateTime  @default(now()) @map("created_at")
+  updatedAt           DateTime  @updatedAt @map("updated_at")
+  checkedAt           DateTime? @map("checked_at")
+
+  @@index([createdAt])
+  @@map("vtpass_sandbox_tests")
+}
+
 model GiftCardSale {
   id                   String            @id @default(uuid()) @db.Uuid
   /// Shown as GS-000123.

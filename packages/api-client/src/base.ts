@@ -203,6 +203,7 @@ export const tagTypes = [
   'Supplier',
   'SupplierFunding',
   'PrestmitSandbox',
+  'VtpassSandbox',
   'Report',
   'Product',
   'PricingRule',
