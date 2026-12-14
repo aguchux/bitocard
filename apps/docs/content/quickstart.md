@@ -122,3 +122,4 @@ curl https://api.bitocard.com/v1/orders/ORDER_ID \
 - [Errors](/guides/errors) and [idempotency](/guides/idempotency): make every request safe to retry.
 - [Go live](/guides/sandbox-and-live) once your business is verified.
 - Prefer clicking to typing? Every endpoint in the [API reference](/reference) has **Try it**: sign in and call it against your sandbox.
+- Writing it with an AI coding agent? [Install BitoCard's agent skill](/guides/ai-agents) first.

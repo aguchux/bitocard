@@ -9,6 +9,7 @@ export const guides = [
   { slug: "authentication", title: "Authentication", group: "Get started" },
   { slug: "sandbox-and-live", title: "Sandbox and live", group: "Get started" },
   { slug: "try-it", title: "Try it in the docs", group: "Get started" },
+  { slug: "ai-agents", title: "Build with an AI agent", group: "Get started" },
   { slug: "orders", title: "Orders", group: "Guides" },
   { slug: "webhooks", title: "Webhooks", group: "Guides" },
   { slug: "support", title: "Support tickets", group: "Guides" },

@@ -14,6 +14,7 @@ Webhook payloads carry their own `api_version`; see [Webhooks → Versioning](/g
 
 ## December 2026
 
+- **Agent skill.** AI coding agents such as Claude Code, Cursor, Codex and GitHub Copilot can learn this API from BitoCard’s agent skill: `npx skills add bitocardshq/skill`. It is generated from these docs and the API document, so it changes when they do. See [Build with an AI agent](/guides/ai-agents).
 - **Gifts.** Your customers give airtime, data and gift cards by a link anyone can claim, with no account. What the gift's order may cost you is held from your wallet until it is claimed or ends. New: `POST /v1/gifts`, `GET /v1/gifts`, `GET /v1/gifts/{id}` and `POST /v1/gifts/{id}/cancel`, the scopes `gifts:read` and `gifts:write`, and the events `gift.created`, `gift.claimed`, `gift.failed`, `gift.expired` and `gift.cancelled`. Your hosted store customers' gifts are listed and evented too. See [Gifts](/guides/gifts).
 
 ## November 2026
