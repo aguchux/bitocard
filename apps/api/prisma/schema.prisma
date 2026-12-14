@@ -5410,6 +5410,8 @@ model GiftClaim {
   giftId      String   @map("gift_id") @db.Uuid
   customerId  String?  @map("customer_id") @db.Uuid
   phoneHash   String?  @map("phone_hash")
+  /// Giveaways: the claimer's mobile number (as an HMAC), each number once per giveaway (a gift card's claimer confirms it by code).
+  numberHash  String?  @map("number_hash")
   /// The claimer's address (as an HMAC), for public gifts claimed without an account.
   addressHash String?  @map("address_hash")
   /// claimed, refused, failed; giveaways: held (on its way), delivered, failed.
@@ -5423,6 +5425,24 @@ model GiftClaim {
   @@index([addressHash, createdAt])
   @@index([checkoutId])
   @@map("gift_claims")
+}
+
+/// A code texted to a number to claim a gift card giveaway (only hashes; 10 minutes, 5 tries).
+model GiftClaimCode {
+  id          String    @id @default(uuid()) @db.Uuid
+  giftId      String    @map("gift_id") @db.Uuid
+  numberHash  String    @map("number_hash")
+  addressHash String?   @map("address_hash")
+  codeHash    String    @map("code_hash")
+  attempts    Int       @default(0)
+  expiresAt   DateTime  @map("expires_at")
+  consumedAt  DateTime? @map("consumed_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  @@index([giftId, numberHash, createdAt])
+  @@index([numberHash, createdAt])
+  @@index([addressHash, createdAt])
+  @@map("gift_claim_codes")
 }
 
 /// A market's gift limits (defaults in code where a market has no row).

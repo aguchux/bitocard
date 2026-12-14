@@ -1,12 +1,12 @@
 "use client";
 
-import { useActionState, useRef, useState } from "react";
+import { useActionState, useRef, useState, useTransition } from "react";
 import { CheckCircle2, Hourglass, LoaderCircle, TriangleAlert } from "lucide-react";
 import { formatInternational } from "@bitocard/ui/phone";
 import { PhoneInput } from "@bitocard/ui/phone-input";
 import { FormMessage, Submit, TextField } from "@/components/store/account-forms";
 import { RefreshWhile } from "@/components/store/order-status";
-import { type GiftClaimState, claimGift } from "@/lib/gift-actions";
+import { type GiftClaimState, claimGift, sendGiftClaimCode } from "@/lib/gift-actions";
 import type { GiftClaimView } from "@/lib/gifts";
 
 const networks = [
@@ -111,6 +111,7 @@ export function ClaimForm({ token, gift, signedIn = false }: { token: string; gi
       >
         <input type="hidden" name="token" value={token} />
         <input type="hidden" name="signed_in" value={signedIn ? "1" : "0"} />
+        {gift.confirm_number ? <input type="hidden" name="confirm_number" value="1" /> : null}
         {gift.failure_reason && !gift.giveaway ? <p className="rounded-xl bg-amber-50 px-3.5 py-3 text-sm text-amber-900">{gift.failure_reason}</p> : null}
         {state.claimed?.your_claim === "failed" ? <p className="rounded-xl bg-amber-50 px-3.5 py-3 text-sm text-amber-900">The gift card could not be sent. Try again.</p> : null}
         {gift.giveaway ? <GiveawayLeft left={gift.giveaway.left} claims={gift.giveaway.claims} /> : null}
@@ -125,6 +126,7 @@ export function ClaimForm({ token, gift, signedIn = false }: { token: string; gi
           required={!signedIn}
         />
         <p className="text-sm text-slate-600">A gift card sent to this address cannot be taken back. Check it before you claim.</p>
+        {gift.confirm_number ? <NumberCheck token={token} country={gift.number_country ?? gift.country} state={state} /> : null}
         </div>
         <FormMessage state={state} />
         {confirming ? (
@@ -177,6 +179,51 @@ export function ClaimForm({ token, gift, signedIn = false }: { token: string; gi
         </Submit>
       )}
     </form>
+  );
+}
+
+/**
+ * A gift card giveaway: each mobile number claims once, so the claimer gives theirs and the code texted to it. The
+ * number and code go with the claim (`phone`, `code`); a new number needs a new code.
+ */
+function NumberCheck({ token, country, state }: { token: string; country: string; state: GiftClaimState }) {
+  const [phone, setPhone] = useState<string | null>(null);
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [sending, startSending] = useTransition();
+  const send = () => {
+    if (!phone) return;
+    setError(null);
+    startSending(async () => {
+      const result = await sendGiftClaimCode(token, phone);
+      if (result.sent) setSentTo(phone);
+      else setError(result.error ?? "The code could not be sent. Try again.");
+    });
+  };
+  const sent = Boolean(sentTo && sentTo === phone);
+  return (
+    <div className="grid gap-3 rounded-2xl bg-slate-50 p-4 ring-1 ring-slate-200">
+      <p className="text-sm text-slate-700">One claim per mobile number. We text a code to yours to check it is yours.</p>
+      <input type="hidden" name="phone" value={phone ?? ""} />
+      <PhoneInput country={country} name="phone_typed" label="Your mobile number" onChange={setPhone} required />
+      {error || state.field === "phone" ? (
+        <p role="alert" className="text-sm font-medium text-red-600">
+          {error ?? state.error}
+        </p>
+      ) : null}
+      <button
+        type="button"
+        onClick={send}
+        disabled={!phone || sending}
+        className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 font-semibold text-navy-900 ring-1 ring-slate-300 hover:bg-white disabled:opacity-60"
+      >
+        {sending ? <LoaderCircle className="size-4 animate-spin" aria-hidden="true" /> : null}
+        {sent ? "Send a new code" : "Text me a code"}
+      </button>
+      {sent ? (
+        <TextField label="The code we texted you" name="code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]{6}" state={state} hint={`Sent to ${formatInternational(sentTo!)}. It expires in 10 minutes.`} required />
+      ) : null}
+    </div>
   );
 }
 

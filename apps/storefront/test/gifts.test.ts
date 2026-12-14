@@ -12,7 +12,7 @@ const redirect = vi.fn((url: string) => {
 vi.mock("next/navigation", () => ({ redirect: (url: string) => redirect(url), notFound: () => { throw new Error("not-found"); }, useRouter: () => ({ refresh: () => {} }) }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 
-const { sendGift, claimGift, addGiftFunds } = await import("@/lib/gift-actions");
+const { sendGift, claimGift, addGiftFunds, sendGiftClaimCode } = await import("@/lib/gift-actions");
 const { cardMoney, giftCardLines } = await import("@/lib/gift-card");
 const { giftView, giftTokenOf } = await import("@/lib/gifts");
 const { signUp } = await import("@/lib/account-actions");
@@ -379,6 +379,35 @@ describe("giveaways", () => {
     expect(render(giveaway, true)).toContain("has been delivered");
     expect(render({ ...giveaway, giveaway: { ...giveaway.giveaway!, left: 0 } })).toContain("Every place is taken");
     expect(render({ ...giveaway, status: "claimed" } as never)).toContain("Everyone this giveaway was for has claimed it");
+  });
+
+  test("a gift card giveaway asks the claimer's number and the code texted to it, and sends both with the claim", async () => {
+    const card: GiftClaimView = { ...view, kind: "gift_card", network: null, country: "US", product: { name: "Amazon US", brand: "amazon-us" }, giveaway: { claims: 3, left: 3, delivered: 0, per_claim: 100 }, confirm_number: true, number_country: "NG" };
+    const html = renderToStaticMarkup(createElement(ClaimForm, { token, gift: card }));
+    expect(html).toContain("One claim per mobile number");
+    expect(html).toContain("Text me a code");
+    expect(html).toContain('name="confirm_number"');
+    expect(renderToStaticMarkup(createElement(ClaimForm, { token, gift: { ...card, confirm_number: false } }))).not.toContain("Text me a code");
+
+    const fetch = vi.fn(async () => reply({ ...card, your_claim: "delivered" }));
+    vi.stubGlobal("fetch", fetch);
+    expect(await claimGift({}, form({ token, email: "ada@example.com", signed_in: "0", confirm_number: "1", phone: "", code: "" }))).toEqual({ error: "Enter your mobile number.", field: "phone" });
+    expect(await claimGift({}, form({ token, email: "ada@example.com", signed_in: "0", confirm_number: "1", phone: "+2348031234567", code: "12" }))).toEqual({ error: "Enter the 6-digit code we texted to your number.", field: "code" });
+    await claimGift({}, form({ token, email: "ada@example.com", signed_in: "0", confirm_number: "1", phone: "+2348031234567", code: "123 456" }));
+    const calls = fetch.mock.calls as unknown as Call[];
+    expect(bodyOf(calls[0])).toEqual({ email: "ada@example.com", phone: "+2348031234567", code: "123456" });
+  });
+
+  test("the code is asked for the claimer's number; a number that has claimed is told so", async () => {
+    const fetch = vi.fn(async () => reply({ object: "gift_claim_code", phone: "+2348031234567", expires_at: "2026-12-14T10:10:00Z" }));
+    vi.stubGlobal("fetch", fetch);
+    expect(await sendGiftClaimCode("bcg_short", "+2348031234567")).toEqual({ error: "This link is not valid." });
+    expect(await sendGiftClaimCode(token, "+2348031234567")).toEqual({ sent: true });
+    const call = (fetch.mock.calls as unknown as Call[])[0]!;
+    expect(call[0]).toBe(`http://api.test/v1/store/gifts/claim/${token}/code`);
+    expect(bodyOf(call)).toEqual({ phone: "+2348031234567" });
+    vi.stubGlobal("fetch", vi.fn(async () => reply({ error: { code: "giveaway_already_claimed", message: "This number has already claimed from this giveaway.", param: "phone" } }, 409)));
+    expect(await sendGiftClaimCode(token, "+2348031234567")).toEqual({ error: "This number has already claimed from this giveaway.", field: "phone" });
   });
 
   test("signing up from a gift's page sends its token; any other page sends none", async () => {

@@ -22,6 +22,16 @@ function centsOf(text: string) {
 }
 export type GiftClaimState = { error?: string; field?: string | null; claimed?: GiftClaimView };
 
+export type GiftClaimCodeResult = { sent?: boolean; error?: string; field?: string | null };
+
+/** A gift card giveaway: texts a code to the claimer's number, which their claim then carries. */
+export async function sendGiftClaimCode(token: string, phone: string): Promise<GiftClaimCodeResult> {
+  if (!giftTokenPattern.test(token)) return { error: "This link is not valid." };
+  if (phone.length < 7) return { error: "Enter your mobile number.", field: "phone" };
+  const result = await customerApi<{ object: "gift_claim_code"; phone: string; expires_at: string }>("POST", `/v1/store/gifts/claim/${token}/code`, { phone });
+  return result.ok ? { sent: true } : { error: result.message, field: result.param ?? null };
+}
+
 /**
  * Sending a gift: first what it locks (nothing paid), then, with the terms ticked, locking exactly that from the wallet.
  * Opens the gift's page, with its link to share.
@@ -87,6 +97,14 @@ export async function claimGift(_state: GiftClaimState, form: FormData): Promise
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { error: "Enter a valid email address.", field: "email" };
     if (!email && form.get("signed_in") !== "1") return { error: "Enter the email address to send the gift card to.", field: "email" };
     body = email ? { email } : {};
+    // A gift card giveaway: the claimer's number and the code texted to it (each number claims once).
+    if (form.get("confirm_number") === "1") {
+      const phone = text(form, "phone");
+      const code = text(form, "code").replace(/\s/g, "");
+      if (phone.length < 7) return { error: "Enter your mobile number.", field: "phone" };
+      if (!/^\d{6}$/.test(code)) return { error: "Enter the 6-digit code we texted to your number.", field: "code" };
+      body = { ...body, phone, code };
+    }
   } else {
     const phone = text(form, "phone");
     if (phone.length < 7) return { error: "Enter the mobile number to send it to.", field: "phone" };

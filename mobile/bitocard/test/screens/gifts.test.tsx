@@ -137,6 +137,32 @@ test('a giveaway: places left, then this claim delivered while the giveaway stay
   expect(screen.queryByRole('button', { name: 'Claim' })).toBeNull();
 });
 
+test('a gift card giveaway: the claimer texts a code to their number, then claims with the email, number and code', async () => {
+  (useLocalSearchParams as jest.Mock).mockReturnValue({ token });
+  const card = { ...view, kind: 'gift_card', network: null, country: 'US', product: { name: 'Amazon US', brand: 'amazon-us' }, giveaway: { claims: 3, left: 3, delivered: 0, per_claim: 100 }, confirm_number: true, number_country: 'NG' };
+  answers({
+    [`GET /v1/store/gifts/claim/${token}`]: card,
+    [`POST /v1/store/gifts/claim/${token}/code`]: (body: unknown) => {
+      expect(body).toEqual({ phone: '0803 123 4567' });
+      return { object: 'gift_claim_code', phone: '+2348031234567', expires_at: '2026-12-14T10:10:00Z' };
+    },
+    [`POST /v1/store/gifts/claim/${token}`]: (body: unknown) => {
+      expect(body).toEqual({ email: 'ada@example.com', phone: '0803 123 4567', code: '123456' });
+      return { ...card, giveaway: { ...card.giveaway, left: 2, delivered: 1 }, your_claim: 'delivered', email: 'ada@example.com' };
+    },
+  });
+  confirmClaims();
+  await renderScreen(<ClaimGift />);
+  await fireEvent.changeText(await screen.findByLabelText('Email the code to'), 'ada@example.com');
+  expect(screen.getByText('One claim per mobile number. We text a code to yours to check it is yours.')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Claim' })).toBeDisabled();
+  await fireEvent.changeText(screen.getByLabelText('Your mobile number (NG)'), '0803 123 4567');
+  await fireEvent.press(screen.getByRole('button', { name: 'Text me a code' }));
+  await fireEvent.changeText(await screen.findByLabelText('The code we texted you'), '123456');
+  await fireEvent.press(screen.getByRole('button', { name: 'Claim' }));
+  expect(await screen.findByText('Done: the code is in your email.')).toBeTruthy();
+});
+
 test('Change it sends nothing: the number can be fixed first', async () => {
   (useLocalSearchParams as jest.Mock).mockReturnValue({ token });
   answers({ [`GET /v1/store/gifts/claim/${token}`]: view });

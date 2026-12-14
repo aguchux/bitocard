@@ -546,6 +546,76 @@ describe('gifts', () => {
       await ledgerOk();
     });
 
+    test('a gift card giveaway: each mobile number claims once, confirmed by a texted code', async () => {
+      const { SmsService } = await import('../dist/notifications/sms.service.js');
+      const sms = server.app.get(SmsService);
+      const codeFor = to => [...sms.outbox].reverse().find(item => item.to === to)?.text.match(/\b(\d{6})\b/)?.[1];
+      const sender = await customer();
+      await fund(sender, 50_000_000);
+      const gift = await send(sender, { ...giftCard, product_id: amazon.id, claims: 3 });
+      const token = tokenOf(gift.url);
+      const anyone = store();
+      const view = (await anyone.get(`/v1/store/gifts/claim/${token}`)).json;
+      assert.deepEqual([view.confirm_number, view.number_country, view.country], [true, 'NG', 'US']);
+
+      const noNumber = await anyone.post(`/v1/store/gifts/claim/${token}`, { email: 'one@example.com' });
+      assert.deepEqual([noNumber.status, noNumber.json.error.param], [400, 'phone']);
+      const noCode = await anyone.post(`/v1/store/gifts/claim/${token}`, { email: 'one@example.com', phone: '08035551001' });
+      assert.deepEqual([noCode.status, noCode.json.error.code, noCode.json.error.param], [400, 'parameter_missing', 'code']);
+      const notSent = await anyone.post(`/v1/store/gifts/claim/${token}`, { email: 'one@example.com', phone: '08035551001', code: '123456' });
+      assert.equal(notSent.json.error.code, 'code_expired', 'no code was sent to that number');
+
+      const sent = await anyone.post(`/v1/store/gifts/claim/${token}/code`, { phone: '0803 555 1001' });
+      assert.equal(sent.status, 200, JSON.stringify(sent.json));
+      assert.equal(sent.json.phone, '+2348035551001');
+      const soon = await anyone.post(`/v1/store/gifts/claim/${token}/code`, { phone: '08035551001' });
+      assert.deepEqual([soon.status, soon.json.error.code], [429, 'code_limit'], 'one a minute');
+      const code = codeFor('+2348035551001');
+      assert.ok(code, 'the code is texted to the number');
+      const wrong = await anyone.post(`/v1/store/gifts/claim/${token}`, { email: 'one@example.com', phone: '08035551001', code: code === '000000' ? '111111' : '000000' });
+      assert.equal(wrong.json.error.code, 'code_invalid');
+      const first = await anyone.post(`/v1/store/gifts/claim/${token}`, { email: 'one@example.com', phone: '+234 803 555 1001', code });
+      assert.equal(first.status, 200, JSON.stringify(first.json));
+      assert.deepEqual([first.json.your_claim, first.json.giveaway.left], ['delivered', 2]);
+
+      // The same number with another email address, in any format, signed in or not: refused, before and after a code.
+      const replay = await anyone.post(`/v1/store/gifts/claim/${token}`, { email: 'two@example.com', phone: '08035551001', code });
+      assert.deepEqual([replay.status, replay.json.error.code, replay.json.error.param], [409, 'giveaway_already_claimed', 'phone']);
+      const again = await store().post(`/v1/store/gifts/claim/${token}/code`, { phone: '2348035551001' });
+      assert.deepEqual([again.status, again.json.error.code], [409, 'giveaway_already_claimed'], 'no code for a number that has claimed');
+      const friend = await customer();
+      const signedIn = await friend.post(`/v1/store/gifts/claim/${token}`, { email: 'three@example.com', phone: '0803-555-1001', code });
+      assert.equal(signedIn.json.error.code, 'giveaway_already_claimed');
+
+      // Another number claims with its own code; a code is for its own number only.
+      assert.equal((await friend.post(`/v1/store/gifts/claim/${token}/code`, { phone: '08035551002' })).status, 200);
+      const crossed = await friend.post(`/v1/store/gifts/claim/${token}`, { email: 'four@example.com', phone: '08035551003', code: codeFor('+2348035551002') });
+      assert.equal(crossed.json.error.code, 'code_expired');
+      const second = await friend.post(`/v1/store/gifts/claim/${token}`, { email: 'four@example.com', phone: '08035551002', code: codeFor('+2348035551002') });
+      assert.equal(second.json.your_claim, 'delivered');
+      const rows = await prisma.giftClaim.findMany({ where: { giftId: gift.id, outcome: 'delivered' } });
+      assert.equal(new Set(rows.map(row => row.numberHash)).size, 2);
+      assert.ok(rows.every(row => row.numberHash && row.numberHash !== row.phoneHash), 'the number is kept beside the email address');
+      await ledgerOk();
+    });
+
+    test('no gift card giveaways where codes cannot be texted; single gift cards need no number', async () => {
+      const sender = await customer();
+      await fund(sender, 50_000_000);
+      const before = await prisma.country.findUniqueOrThrow({ where: { code: 'NG' }, select: { smsProvider: true, smsProviders: true } });
+      await prisma.country.update({ where: { code: 'NG' }, data: { smsProvider: null, smsProviders: [] } });
+      try {
+        const refused = await sender.post('/v1/store/gifts', { ...giftCard, product_id: amazon.id, claims: 2, preview: true });
+        assert.deepEqual([refused.status, refused.json.error.code], [409, 'giveaway_unavailable']);
+      } finally {
+        await prisma.country.update({ where: { code: 'NG' }, data: before });
+      }
+      const single = await send(sender, { ...giftCard, product_id: amazon.id });
+      assert.equal((await store().get(`/v1/store/gifts/claim/${tokenOf(single.url)}`)).json.confirm_number, false);
+      const noCode = await store().post(`/v1/store/gifts/claim/${tokenOf(single.url)}/code`, { phone: '08035551009' });
+      assert.deepEqual([noCode.status, noCode.json.error.code], [409, 'code_not_needed']);
+    });
+
     test('a private gift card goes to the claimer’s own email unless they give another', async () => {
       const sender = await customer();
       await fund(sender, 10_000_000);

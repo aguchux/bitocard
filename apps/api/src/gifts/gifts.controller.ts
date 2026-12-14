@@ -68,6 +68,13 @@ class ClaimGiftDto {
   @IsOptional() @Transform(trim) @IsEmail() @Length(3, 254) email?: string;
   /** Any-network gifts whose number's network could not be told: the network chosen. */
   @IsOptional() @Matches(/^[a-z0-9-]{2,30}$/, { message: 'network must be a network key' }) network?: string;
+  /** A gift card giveaway: the code texted to the claimer's number (`phone`), which claims it once. */
+  @IsOptional() @IsString() @MaxLength(10) code?: string;
+}
+
+class ClaimCodeDto {
+  /** The claimer's mobile number, from the giveaway's market. */
+  @IsString() @MinLength(6) @MaxLength(25) phone!: string;
 }
 
 class PageDto {
@@ -237,6 +244,15 @@ export class CustomerGiftsController {
     const session = await customerFor(this.customers, req);
     const address = signedClientIp(req.get(clientHeader), this.config.STORE_SERVER_SECRET) ?? req.ip ?? null;
     return this.gifts.claim(session?.customer ?? null, tokenParam(token), body, { address, storeKey: storeKey(req) });
+  }
+
+  /** A gift card giveaway: texts a code to the claimer's number, which they send with their claim (each number once). */
+  @Post('claim/:token/code')
+  @HttpCode(HttpStatus.OK)
+  async claimCode(@Req() req: Request, @Param('token') token: string, @Body() body: ClaimCodeDto) {
+    const session = await customerFor(this.customers, req);
+    const address = signedClientIp(req.get(clientHeader), this.config.STORE_SERVER_SECRET) ?? req.ip ?? null;
+    return this.gifts.sendClaimCode(session?.customer ?? null, tokenParam(token), body, { address, storeKey: storeKey(req) });
   }
 
   @UseGuards(CustomerGuard)

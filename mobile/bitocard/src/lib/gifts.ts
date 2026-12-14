@@ -69,6 +69,10 @@ export type GiftClaimView = {
   needs_funds: boolean;
   failure_reason: string | null;
   giveaway: Giveaway | null;
+  /** A gift card giveaway: the claimer also gives their mobile number, confirmed by a texted code (each number claims once). */
+  confirm_number?: boolean;
+  /** Where that number must be from (the giveaway's market). */
+  number_country?: string | null;
   /** Only in the answer to a claim of a giveaway: where this claim stands. */
   your_claim?: 'delivered' | 'on_its_way' | 'failed';
 };

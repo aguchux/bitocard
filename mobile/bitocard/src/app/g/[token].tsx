@@ -32,6 +32,10 @@ export default function ClaimGift() {
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [network, setNetwork] = useState<string | null>(null);
+  // A gift card giveaway: the claimer's number and the code texted to it (each number claims once).
+  const [number, setNumber] = useState('');
+  const [code, setCode] = useState('');
+  const [codeSentTo, setCodeSentTo] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
 
   const view = useQuery({
@@ -43,10 +47,21 @@ export default function ClaimGift() {
   const claim = useMutation({
     mutationFn: () =>
       api<GiftClaimView>(`/v1/store/gifts/claim/${token}`, {
-        body: view.data?.kind === 'gift_card' ? (email.trim() ? { email: email.trim() } : {}) : { phone: phone.trim(), ...(network ? { network } : {}) },
+        body:
+          view.data?.kind === 'gift_card'
+            ? { ...(email.trim() ? { email: email.trim() } : {}), ...(view.data.confirm_number ? { phone: number.trim(), code: code.replace(/\D/g, '') } : {}) }
+            : { phone: phone.trim(), ...(network ? { network } : {}) },
       }),
     onSuccess: claimed => queries.setQueryData(['gift-claim', token], claimed),
   });
+  const sendCode = useMutation({
+    mutationFn: () => api<{ object: 'gift_claim_code'; phone: string; expires_at: string }>(`/v1/store/gifts/claim/${token}/code`, { body: { phone: number.trim() } }),
+    onSuccess: () => {
+      setCodeSentTo(number.trim());
+      setCode('');
+    },
+  });
+  const codeSent = codeSentTo !== null && codeSentTo === number.trim();
   const needsNetwork = claim.error instanceof ApiError && claim.error.code === 'network_required';
   // Any-network airtime whose number's network could not be told: the claimer chooses it from what is on sale.
   const networks = useQuery({
@@ -216,13 +231,31 @@ export default function ClaimGift() {
           <T kind="small" muted>
             The code goes only to this email address. A gift card cannot be taken back once claimed.
           </T>
+          {gift.confirm_number ? (
+            <Card style={{ gap: 10 }}>
+              <T kind="small">One claim per mobile number. We text a code to yours to check it is yours.</T>
+              <Field
+                label={`Your mobile number (${gift.number_country ?? gift.country})`}
+                value={number}
+                onChangeText={setNumber}
+                keyboardType="phone-pad"
+                autoComplete="tel"
+                textContentType="telephoneNumber"
+              />
+              {sendCode.error ? <Notice tone="bad">{sendCode.error instanceof ApiError ? sendCode.error.message : 'The code could not be sent. Try again.'}</Notice> : null}
+              <Button kind="secondary" label={codeSent ? 'Send a new code' : 'Text me a code'} onPress={() => sendCode.mutate()} busy={sendCode.isPending} disabled={number.replace(/\D/g, '').length < 7} />
+              {codeSent ? (
+                <Field label="The code we texted you" value={code} onChangeText={setCode} keyboardType="number-pad" autoComplete="one-time-code" textContentType="oneTimeCode" maxLength={6} hint="It expires in 10 minutes." />
+              ) : null}
+            </Card>
+          ) : null}
         </>
       ) : null}
 
       {failure && !needsNetwork ? <Notice tone="bad">{failure}</Notice> : null}
       {needsNetwork && !network ? <Notice>We could not tell this number’s network. Choose it, then claim.</Notice> : null}
       {step === 'phone' || step === 'email' ? (
-        <Button label="Claim" onPress={confirmClaim} busy={claim.isPending} disabled={(step === 'phone' && phone.replace(/\D/g, '').length < 7) || (step === 'email' && !customer && !email.includes('@')) || (needsNetwork && !network)} />
+        <Button label="Claim" onPress={confirmClaim} busy={claim.isPending} disabled={(step === 'phone' && phone.replace(/\D/g, '').length < 7) || (step === 'email' && !customer && !email.includes('@')) || (step === 'email' && Boolean(gift.confirm_number) && (!codeSent || code.replace(/\D/g, '').length !== 6)) || (needsNetwork && !network)} />
       ) : null}
     </Page>
   );

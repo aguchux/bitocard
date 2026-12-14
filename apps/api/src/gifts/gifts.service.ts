@@ -7,7 +7,7 @@ import { QuotesService } from '../catalogue/quotes.service.js';
 import { CheckoutService } from '../checkout/checkout.service.js';
 import { CustomerWalletsService } from '../checkout/customer-wallets.js';
 import { StoreSellers } from '../checkout/store-sellers.js';
-import { randomToken, sha256 } from '../common/crypto.js';
+import { numericCode, randomToken, sameDigest, sha256 } from '../common/crypto.js';
 import { Encryption } from '../common/encryption.js';
 import { ApiError } from '../common/errors/api-error.js';
 import { APP_CONFIG, type AppConfig } from '../config/config.js';
@@ -20,6 +20,8 @@ import { LedgerService } from '../ledger/ledger.service.js';
 import { WalletService } from '../ledger/wallet.service.js';
 import { minor } from '../ledger/mode.js';
 import { InboxService } from '../notifications/inbox.service.js';
+import { rankedSmsProviders } from '../notifications/sms-providers.js';
+import { SmsService } from '../notifications/sms.service.js';
 import { formatMoney } from '../notifications/templates.js';
 import { maskEmail } from '../orders/order-access.service.js';
 import { OrdersService } from '../orders/orders.service.js';
@@ -43,6 +45,16 @@ export const giftTokenPattern = /^bcg_[A-Za-z0-9_-]{22}$/;
 const openStatuses = ['open', 'claiming'];
 /** A giveaway: a gift more than one person may claim. */
 export const isGiveaway = (gift: Pick<Gift, 'claimLimit'>) => gift.claimLimit > 1;
+/**
+ * A gift card giveaway: claimed to an email address (any number of which anyone can make), so its claimer also gives
+ * their mobile number, confirmed by a texted code, and each number claims once.
+ */
+export const confirmsNumber = (gift: Pick<Gift, 'claimLimit' | 'kind'>) => isGiveaway(gift) && gift.kind === 'gift_card';
+/** Codes texted to claim a gift card giveaway: their lifetime, tries, one a minute, and how many a number gets a day. */
+const claimCodeLifetimeMs = 10 * 60 * 1000;
+const claimCodeAttempts = 5;
+const claimCodeEveryMs = 60 * 1000;
+const claimCodesPerNumberDay = 5;
 
 /** A market's limits, where admins have set none. */
 export const defaultGiftSettings = {
@@ -154,6 +166,7 @@ export class GiftsService implements OnModuleInit {
     private readonly resellerWallets: WalletService,
     private readonly events: EventsService,
     private readonly backgrounds: GiftBackgroundsService,
+    private readonly sms: SmsService,
   ) {}
 
   onModuleInit() {
@@ -261,6 +274,10 @@ export class GiftsService implements OnModuleInit {
     if (days < 1 || days > limits.maxExpiryDays) throw invalid(`A gift can last from 1 to ${limits.maxExpiryDays} days.`, 'expires_in_days');
 
     if (claims > limits.maxGiveawayClaims) throw invalid(`A giveaway can have at most ${limits.maxGiveawayClaims} claims.`, 'claims');
+    // Each claimer of a gift card giveaway confirms their number by a texted code: none can be sent, none can be made.
+    if (claims > 1 && input.kind === 'gift_card' && !(await this.textsCodes(seller.country!))) {
+      throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'giveaway_unavailable', 'Gift card giveaways are not available in your country yet. Send a gift card to one person instead.', 'claims');
+    }
     const unit = await this.lockFor(seller.id, mode, store, product, country, amount, input.kind === 'gift_card' ? BigInt(limits.priceCushionBps) : null);
     if (limits.maxGiftMinor !== null && unit.amount > limits.maxGiftMinor) throw invalid(`A gift can be at most ${formatMoney(limits.maxGiftMinor, unit.currency)}.`, 'amount', 'gift_too_large');
     // A giveaway locks the most each claim may cost, once for every claim.
@@ -603,6 +620,10 @@ export class GiftsService implements OnModuleInit {
       claimed_by_you: Boolean(customer && customer.id === gift.claimerId) || Boolean(yours),
       /** A giveaway: how many may claim it, how many places are left and how many were delivered. Null for one person's gift. */
       giveaway: this.giveawayOf(gift),
+      /** A gift card giveaway: the claimer also gives their mobile number, confirmed by a code (`POST …/claim/:token/code`). */
+      confirm_number: confirmsNumber(gift),
+      /** Where that number must be from (the giveaway's market); null when none is asked. */
+      number_country: confirmsNumber(gift) ? await this.marketOf(gift) : null,
       phone: mine && gift.claimerPhone ? this.encryption().decrypt(gift.claimerPhone) : null,
       /** Gift cards: where the code was emailed, to the one who claimed it (masked to the sender). */
       email: gift.claimerEmail && customer ? (customer.id === gift.claimerId ? this.encryption().decrypt(gift.claimerEmail) : customer.id === gift.senderId ? maskEmail(this.encryption().decrypt(gift.claimerEmail)) : null) : null,
@@ -632,18 +653,15 @@ export class GiftsService implements OnModuleInit {
    * claimed by anyone with the link, signed in or not (at the same store's address). Claims are limited per gift (an
    * hour), per number and per address (a day), every attempt recorded with only hashes of the number and address.
    */
-  async claim(signedIn: CustomerWithStore | null, token: string, input: { phone?: string; network?: string; email?: string }, from: { address: string | null; storeKey: string | null }) {
+  async claim(
+    signedIn: CustomerWithStore | null,
+    token: string,
+    input: { phone?: string; network?: string; email?: string; code?: string },
+    from: { address: string | null; storeKey: string | null },
+  ) {
     const gift = await this.byToken(token);
     const store = await this.prisma.store.findUniqueOrThrow({ where: { id: gift.storeId }, include: { reseller: true } });
-    // A reseller's own gift is public and has no store account behind it: whoever claims it does so anonymously.
-    const customer = gift.source === 'api' ? null : signedIn;
-    // Customer accounts belong to one store: a gift is claimed at the store it was sent from (where its link is).
-    if (customer ? gift.storeId !== customer.store.id : (from.storeKey ?? 'bitocard') !== this.claimSubdomain(gift, store)) throw notFound();
-    if (!customer && gift.visibility === 'private') throw new ApiError(HttpStatus.UNAUTHORIZED, 'authentication_error', 'unauthenticated', 'Sign in to claim this gift.');
-    if (customer && gift.visibility === 'private' && !customer.emailVerifiedAt) throw new ApiError(HttpStatus.FORBIDDEN, 'permission_error', 'email_not_verified', 'Confirm your email before claiming a gift.');
-    if (customer && gift.recipientEmail && gift.recipientEmail !== customer.email.toLowerCase()) {
-      throw new ApiError(HttpStatus.FORBIDDEN, 'permission_error', 'gift_not_for_you', 'This gift was sent to someone else. Sign in with the email it was sent to.');
-    }
+    const customer = this.claimer(signedIn, gift, store, from.storeKey);
     const addressHash = from.address ? this.hash('address', from.address) : null;
     const refuse = async (error: ApiError, phoneHash: string | null = null) => {
       await this.prisma.giftClaim.create({ data: { giftId: gift.id, customerId: customer?.id ?? null, phoneHash, addressHash, outcome: 'refused', code: error.code } });
@@ -681,6 +699,22 @@ export class GiftsService implements OnModuleInit {
     const field = byEmail ? 'email' : 'phone';
     // Kept in the same column: per number, or per address for gift cards.
     const phoneHash = byEmail ? this.hash('email', email!) : this.hash('phone', phone!);
+    // Giveaways: each number once. Airtime and data go to the number itself; a gift card's claimer confirms theirs by code.
+    let numberHash: string | null = byEmail ? null : phoneHash;
+    let codeId: string | null = null;
+    if (confirmsNumber(gift)) {
+      const number = await this.giveawayNumber(gift, input.phone);
+      if (!number.phone || !number.numberHash) throw await refuse(invalid(`Enter your mobile number from ${number.market}.`, 'phone'), phoneHash);
+      numberHash = number.numberHash;
+      if (await this.numberClaimed(gift.id, numberHash)) throw await refuse(conflict('giveaway_already_claimed', 'This number has already claimed from this giveaway.', 'phone'), phoneHash);
+      try {
+        codeId = await this.checkClaimCode(gift.id, numberHash, input.code);
+      } catch (error) {
+        throw error instanceof ApiError ? await refuse(error, phoneHash) : error;
+      }
+    } else if (isGiveaway(gift) && numberHash && (await this.numberClaimed(gift.id, numberHash))) {
+      throw await refuse(conflict('giveaway_already_claimed', `This ${customer ? 'account or number' : 'number'} has already claimed from this giveaway.`, 'phone'), phoneHash);
+    }
     const recent = await this.prisma.giftClaim.count({ where: { phoneHash, outcome: { in: ['claimed', 'held', 'delivered'] }, createdAt: { gte: new Date(Date.now() - day) } } });
     if (recent >= limits.claimsPerPhoneDay) throw await refuse(tooMany(`This ${byEmail ? 'email address' : 'number'} has claimed as many gifts as it can today. Try again tomorrow.`, field), phoneHash);
 
@@ -703,7 +737,9 @@ export class GiftsService implements OnModuleInit {
     }
 
     if (isGiveaway(gift)) {
-      const yours = await this.claimGiveaway(gift, store, customer, product, byEmail ? { email: email! } : { phone: phone! }, { phoneHash, addressHash, field }, refuse);
+      const yours = await this.claimGiveaway(gift, store, customer, product, byEmail ? { email: email! } : { phone: phone! }, { phoneHash, numberHash, addressHash, field }, refuse);
+      // The code did its work (the number holds its claim now): it cannot be used again.
+      if (codeId) await this.prisma.giftClaimCode.updateMany({ where: { id: codeId, consumedAt: null }, data: { consumedAt: new Date() } });
       return { ...(await this.view(token, customer)), phone, email, your_claim: yours };
     }
 
@@ -763,6 +799,98 @@ export class GiftsService implements OnModuleInit {
     return { ...(await this.view(token, customer)), phone, email };
   }
 
+  /** Who claims: the signed-in customer where they may, else nobody (anonymous); refuses what they may not claim. */
+  private claimer(signedIn: CustomerWithStore | null, gift: Gift, store: Store, storeKey: string | null) {
+    // A reseller's own gift is public and has no store account behind it: whoever claims it does so anonymously.
+    const customer = gift.source === 'api' ? null : signedIn;
+    // Customer accounts belong to one store: a gift is claimed at the store it was sent from (where its link is).
+    if (customer ? gift.storeId !== customer.store.id : (storeKey ?? 'bitocard') !== this.claimSubdomain(gift, store)) throw notFound();
+    if (!customer && gift.visibility === 'private') throw new ApiError(HttpStatus.UNAUTHORIZED, 'authentication_error', 'unauthenticated', 'Sign in to claim this gift.');
+    if (customer && gift.visibility === 'private' && !customer.emailVerifiedAt) throw new ApiError(HttpStatus.FORBIDDEN, 'permission_error', 'email_not_verified', 'Confirm your email before claiming a gift.');
+    if (customer && gift.recipientEmail && gift.recipientEmail !== customer.email.toLowerCase()) {
+      throw new ApiError(HttpStatus.FORBIDDEN, 'permission_error', 'gift_not_for_you', 'This gift was sent to someone else. Sign in with the email it was sent to.');
+    }
+    return customer;
+  }
+
+  /** Whether a market can text codes (it has an SMS provider ranked). */
+  private async textsCodes(country: string) {
+    const row = await this.prisma.country.findUnique({ where: { code: country }, select: { smsProvider: true, smsProviders: true } });
+    return Boolean(row && rankedSmsProviders(row).length);
+  }
+
+  /** A claimer's mobile number for a giveaway: a valid mobile of the giveaway's market (where it was sent from), in E.164. */
+  private async giveawayNumber(gift: Gift, phone: string | undefined) {
+    const market = await this.marketOf(gift);
+    const e164 = this.detection.normalise(phone ?? '', market);
+    return { market, phone: e164, numberHash: e164 ? this.hash('phone', e164) : null };
+  }
+
+  private claimCodeDigest(giftId: string, numberHash: string, code: string) {
+    return sha256(`gift-claim:${giftId}:${numberHash}:${code}`);
+  }
+
+  /**
+   * Texts a code to the number a gift card giveaway's claimer gives (each number claims a giveaway once, so it must be
+   * theirs). One a minute per gift and number, five a day per number, and the market's claims a day per address.
+   */
+  async sendClaimCode(signedIn: CustomerWithStore | null, token: string, input: { phone?: string }, from: { address: string | null; storeKey: string | null }) {
+    const gift = await this.byToken(token);
+    const store = await this.prisma.store.findUniqueOrThrow({ where: { id: gift.storeId } });
+    const customer = this.claimer(signedIn, gift, store, from.storeKey);
+    if (!confirmsNumber(gift)) throw conflict('code_not_needed', 'This gift needs no code: claim it with your number or email address.');
+    if (gift.status === 'claimed') throw conflict('gift_all_claimed', 'Everyone this giveaway was for has claimed it.');
+    if (gift.status !== 'open' || gift.expiresAt <= new Date()) throw conflict('gift_ended', 'This gift has ended.');
+    if (gift.claimsUsed >= gift.claimLimit) throw conflict('gift_all_claimed', 'Everyone this giveaway was for has claimed it.');
+    if (customer && customer.id === gift.senderId) throw new ApiError(HttpStatus.FORBIDDEN, 'permission_error', 'own_gift', 'You cannot claim your own giveaway. Share its link instead.');
+    const { market, phone, numberHash } = await this.giveawayNumber(gift, input.phone);
+    if (!phone || !numberHash) throw invalid(`Enter a mobile number from ${market}.`, 'phone');
+    if (await this.numberClaimed(gift.id, numberHash)) throw conflict('giveaway_already_claimed', 'This number has already claimed from this giveaway.', 'phone');
+
+    const tooMany = (message: string) => new ApiError(HttpStatus.TOO_MANY_REQUESTS, 'rate_limit_error', 'code_limit', message, 'phone');
+    const since = (ms: number) => new Date(Date.now() - ms);
+    const latest = await this.prisma.giftClaimCode.findFirst({ where: { giftId: gift.id, numberHash }, orderBy: { createdAt: 'desc' } });
+    if (latest && latest.createdAt > since(claimCodeEveryMs)) throw tooMany('A code was just sent to this number. Wait a minute before asking for another.');
+    if ((await this.prisma.giftClaimCode.count({ where: { numberHash, createdAt: { gte: since(day) } } })) >= claimCodesPerNumberDay) {
+      throw tooMany('This number has been sent as many codes as it can today. Try again tomorrow.');
+    }
+    const addressHash = from.address ? this.hash('address', from.address) : null;
+    const limits = await this.limits(market);
+    if (addressHash && (await this.prisma.giftClaimCode.count({ where: { addressHash, createdAt: { gte: since(day) } } })) >= limits.claimsPerAddressDay) {
+      throw tooMany('Too many codes sent from here today. Try again tomorrow.');
+    }
+
+    const code = numericCode();
+    const expiresAt = new Date(Date.now() + claimCodeLifetimeMs);
+    const [, row] = await this.prisma.$transaction([
+      this.prisma.giftClaimCode.updateMany({ where: { giftId: gift.id, numberHash, consumedAt: null }, data: { consumedAt: new Date() } }),
+      this.prisma.giftClaimCode.create({ data: { giftId: gift.id, numberHash, addressHash, codeHash: this.claimCodeDigest(gift.id, numberHash, code), expiresAt } }),
+    ]);
+    try {
+      await this.sms.sendForCountry(market, { to: phone, text: `Your code to claim your gift from ${store.name} is ${code}. It expires in 10 minutes. Never share it.` });
+    } catch (error) {
+      await this.prisma.giftClaimCode.updateMany({ where: { id: row.id, consumedAt: null }, data: { consumedAt: new Date() } });
+      throw error;
+    }
+    return { object: 'gift_claim_code' as const, phone, expires_at: expiresAt.toISOString() };
+  }
+
+  /** Whether a number holds a claim of a giveaway (on its way or delivered). */
+  private async numberClaimed(giftId: string, numberHash: string) {
+    return Boolean(await this.prisma.giftClaim.findFirst({ where: { giftId, numberHash, outcome: { in: ['held', 'delivered'] } }, select: { id: true } }));
+  }
+
+  /** Checks the code texted to a number (each try counted first, so parallel guesses never get more than five). */
+  private async checkClaimCode(giftId: string, numberHash: string, code: string | undefined) {
+    if (!code || !/^\d{6}$/.test(code)) throw invalid('Enter the 6-digit code we texted to your number.', 'code', code ? 'code_invalid' : 'parameter_missing');
+    const record = await this.prisma.giftClaimCode.findFirst({ where: { giftId, numberHash, consumedAt: null }, orderBy: { createdAt: 'desc' } });
+    if (!record || record.expiresAt <= new Date()) throw invalid('This code has expired. Ask for a new one.', 'code', 'code_expired');
+    const tried = await this.prisma.giftClaimCode.updateMany({ where: { id: record.id, consumedAt: null, attempts: { lt: claimCodeAttempts } }, data: { attempts: { increment: 1 } } });
+    if (tried.count !== 1) throw invalid('Too many wrong codes. Ask for a new one.', 'code', 'code_expired');
+    if (!sameDigest(record.codeHash, this.claimCodeDigest(giftId, numberHash, code))) throw invalid('That code is not right. Check it and try again.', 'code', 'code_invalid');
+    return record.id;
+  }
+
   /**
    * One claim of a giveaway: the claimer's row is written first (`held`: a partial unique index lets each number, email
    * and account hold one per giveaway), then a place is taken in one conditional update, then the claim is an ordinary
@@ -775,17 +903,20 @@ export class GiftsService implements OnModuleInit {
     customer: CustomerWithStore | null,
     product: Product,
     recipient: { phone: string } | { email: string },
-    hashes: { phoneHash: string; addressHash: string | null; field: string },
+    hashes: { phoneHash: string; numberHash: string | null; addressHash: string | null; field: string },
     refuse: (error: ApiError, phoneHash?: string | null) => Promise<ApiError>,
   ): Promise<'delivered' | 'on_its_way' | 'failed'> {
     const checkoutId = randomUUID();
     let claimId: string;
     try {
-      const row = await this.prisma.giftClaim.create({ data: { giftId: gift.id, customerId: customer?.id ?? null, phoneHash: hashes.phoneHash, addressHash: hashes.addressHash, outcome: 'held', checkoutId } });
+      const row = await this.prisma.giftClaim.create({
+        data: { giftId: gift.id, customerId: customer?.id ?? null, phoneHash: hashes.phoneHash, numberHash: hashes.numberHash, addressHash: hashes.addressHash, outcome: 'held', checkoutId },
+      });
       claimId = row.id;
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-        const what = hashes.field === 'email' ? 'email address' : 'number';
+        // Two claims at once from the same number, email address or account: the index lets one hold it.
+        const what = hashes.field === 'email' ? 'number or email address' : 'number';
         throw await refuse(conflict('giveaway_already_claimed', `This ${customer ? `account or ${what}` : what} has already claimed from this giveaway.`, hashes.field), hashes.phoneHash);
       }
       throw error;
