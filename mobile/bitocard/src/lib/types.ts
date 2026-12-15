@@ -161,7 +161,18 @@ export type Checkout = {
   id: string;
   mode: 'live' | 'test';
   status: CheckoutStatus;
-  product: { id: string; key: string; name: string; category: string; brand: string };
+  product: {
+    id: string;
+    key: string;
+    name: string;
+    category: string;
+    brand: string;
+    /** BitoCard's own picture for it (product image, else the brand's logo); older APIs leave these out. */
+    logo_url?: string | null;
+    brand_name?: string;
+    color?: string | null;
+    initials?: string;
+  };
   face_value: number;
   face_currency: string;
   quantity: number;

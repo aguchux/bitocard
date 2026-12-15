@@ -9,9 +9,10 @@ import { maskEmail } from '../orders/order-access.service.js';
 import { ApiError } from '../common/errors/api-error.js';
 import type { CustomerWithStore } from '../customers/customers.service.js';
 import { PrismaService } from '../database/prisma.service.js';
+import { StorefrontService } from '../storefront/storefront.service.js';
 import { PlatformFeesService } from '../fees/platform-fees.service.js';
 import { FxService } from '../fx/fx.service.js';
-import { type Checkout, type CheckoutStatus, type GiftCardReview, type Order, type OrderDelivery, type Payment, Prisma, type Product, type ProductCategory, type Store } from '../generated/prisma/client.js';
+import { type Brand, type Checkout, type CheckoutStatus, type GiftCardReview, type Order, type OrderDelivery, type Payment, Prisma, type Product, type ProductCategory, type Store } from '../generated/prisma/client.js';
 import { IdentityService } from '../identity/identity.service.js';
 import { LedgerService } from '../ledger/ledger.service.js';
 import { minor } from '../ledger/mode.js';
@@ -46,6 +47,8 @@ type CheckoutFull = Checkout & {
   quote: { product: Product; faceValueMinor: bigint; faceCurrency: string; quantity: number; taxMinor: bigint; taxName: string | null; recipient: unknown };
   order: (Order & { product: Product; deliveries: OrderDelivery[] }) | null;
   giftCardReview: GiftCardReview | null;
+  /** The product's brand settings, when an admin set the brand up (its logo and colour on the order). */
+  brand?: Brand | null;
 };
 
 const notFound = () => new ApiError(HttpStatus.NOT_FOUND, 'not_found_error', 'resource_missing', 'No such order.');
@@ -110,6 +113,7 @@ export class CheckoutService implements OnModuleInit {
     private readonly fx: FxService,
     private readonly house: HouseService,
     private readonly pricing: PricingService,
+    private readonly storefront: StorefrontService,
     @Optional() private readonly fraud?: FraudService,
   ) {}
 
@@ -136,12 +140,14 @@ export class CheckoutService implements OnModuleInit {
   private load(where: { id: string } | { paymentId: string } | { orderId: string }) {
     return this.prisma.checkout.findFirst({ where, include: { payment: true } }).then(async checkout => {
       if (!checkout) return null;
-      const [quote, order, giftCardReview] = await Promise.all([
-        this.prisma.quote.findUniqueOrThrow({ where: { id: checkout.quoteId }, include: { product: true } }),
+      const quote = await this.prisma.quote.findUniqueOrThrow({ where: { id: checkout.quoteId }, include: { product: true } });
+      const [order, giftCardReview, brand] = await Promise.all([
         checkout.orderId ? this.prisma.order.findUnique({ where: { id: checkout.orderId }, include: { product: true, deliveries: true } }) : null,
         this.prisma.giftCardReview.findUnique({ where: { checkoutId: checkout.id } }),
+        this.prisma.brand.findUnique({ where: { slug: quote.product.brand } }),
+        this.storefront.refreshBrandAssets(),
       ]);
-      return { ...checkout, quote, order, giftCardReview } as CheckoutFull;
+      return { ...checkout, quote, order, giftCardReview, brand } as CheckoutFull;
     });
   }
 
@@ -149,12 +155,24 @@ export class CheckoutService implements OnModuleInit {
   present(checkout: CheckoutFull, withDeliveries = false) {
     const product = checkout.quote.product;
     const delivered = checkout.order?.status === 'completed' ? checkout.order : null;
+    const brand = this.storefront.presentBrand(product.brand, checkout.brand);
     return {
       object: 'checkout' as const,
       id: checkout.id,
       mode: checkout.mode,
       status: checkout.status,
-      product: { id: product.id, key: product.key, name: product.name, category: product.category, brand: product.brand },
+      product: {
+        id: product.id,
+        key: product.key,
+        name: product.name,
+        category: product.category,
+        brand: product.brand,
+        /** BitoCard's own picture for it (the admin's product image, else the brand's logo), never a supplier's; null shows initials. */
+        logo_url: product.imageUrl ?? brand.logo_url,
+        brand_name: brand.name,
+        color: brand.color,
+        initials: brand.initials,
+      },
       face_value: minor(checkout.quote.faceValueMinor),
       face_currency: checkout.quote.faceCurrency,
       quantity: checkout.quote.quantity,

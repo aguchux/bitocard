@@ -637,6 +637,10 @@ describe('checkout on bitocard.com (sandbox)', () => {
     const list = (await shopper.get('/v1/store/checkouts')).json.data;
     assert.deepEqual(list.map(item => item.id), [checkout.id]);
     assert.equal(list[0].order.deliveries, undefined, 'codes only on the single order');
+    // Each order carries its brand's picture from BitoCard's own files (the registry's Amazon icon), for the lists.
+    assert.deepEqual([list[0].product.brand, list[0].product.brand_name, list[0].product.initials], ['amazon', 'Amazon', 'AM']);
+    assert.match(list[0].product.logo_url, /\/brand-icons\/amazon\.svg$/);
+    assert.ok(list[0].product.color?.startsWith('#'));
     const stranger = await customer();
     assert.equal((await stranger.get(`/v1/store/checkouts/${checkout.id}`)).status, 404);
     const inbox = await prisma.notification.findMany({ where: { customerId: shopper.id } });
