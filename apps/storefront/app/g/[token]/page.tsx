@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Gift, LockKeyhole } from "lucide-react";
+import { Gift, LockKeyhole, Send } from "lucide-react";
 import { brand } from "@bitocard/ui/site";
+import { currentSendGiftHref } from "@/lib/app-download";
 import { ClaimForm } from "@/components/app/gifts/claim-form";
 import { currentCustomer, siteOrigin } from "@/lib/customer";
 import { giftCardColor } from "@/lib/gift-card";
@@ -47,13 +48,24 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   };
 }
 
-function Shell({ store, children }: { store: string | null; children: React.ReactNode }) {
+/**
+ * The page's frame. On bitocard.com its footer leads claimers back to us: "You too can send gifts on BitoCard", into the
+ * app's Send a gift where we can (`sendGift`, from `currentSendGiftHref`).
+ */
+function Shell({ store, sendGift, children }: { store: string | null; sendGift?: string | null; children: React.ReactNode }) {
   return (
     <div className="min-h-svh bg-canvas text-navy-900">
       <main id="main" className="mx-auto grid max-w-2xl gap-5 px-4 py-6 sm:px-6 sm:py-10">
         {children}
       </main>
-      <footer className="px-4 pb-8 text-center text-xs text-slate-500">{store ?? `${brand.name} · ${brand.credit}`}</footer>
+      <footer className="grid justify-items-center gap-3 px-4 pb-8 text-center text-xs text-slate-500">
+        {sendGift ? (
+          <a href={sendGift} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-white px-5 text-sm font-semibold text-brand-600 shadow-sm ring-1 ring-slate-200 hover:bg-slate-50">
+            <Send className="size-4" aria-hidden="true" /> You too can send gifts on {brand.name}
+          </a>
+        ) : null}
+        <span>{store ?? `${brand.name} · ${brand.credit}`}</span>
+      </footer>
     </div>
   );
 }
@@ -70,9 +82,10 @@ export default async function GiftPage({ params }: Props) {
   const customer = gift.visibility === "private" ? await currentCustomer() : null;
   const signIn = gift.visibility === "private" && !customer && gift.status === "open";
   const amount = money(gift.face_value, gift.face_currency);
+  const sendGift = gift.store.subdomain === "bitocard" ? await currentSendGiftHref() : null;
 
   return (
-    <Shell store={gift.store.name}>
+    <Shell store={gift.store.name} sendGift={sendGift}>
       {/* eslint-disable-next-line @next/next/no-img-element -- the gift's own drawn card */}
       <img src={`/g/${token}/card.png`} alt={`${amount} ${giftTitle(gift)} gift card`} width={1200} height={630} className="w-full rounded-3xl shadow-sm ring-1 ring-slate-200" />
       <section className="rounded-3xl border border-slate-100 bg-white p-5 shadow-sm sm:p-6">
@@ -100,9 +113,11 @@ export default async function GiftPage({ params }: Props) {
           )}
         </div>
       </section>
-      <p className="text-center text-sm text-slate-500">
-        Want to send one too? <Link href="/gifts" className="font-semibold text-brand-600 hover:underline">Send a gift</Link>
-      </p>
+      {sendGift ? null : (
+        <p className="text-center text-sm text-slate-500">
+          Want to send one too? <Link href="/gifts" className="font-semibold text-brand-600 hover:underline">Send a gift</Link>
+        </p>
+      )}
     </Shell>
   );
 }

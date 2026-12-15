@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { setRequest } from "./request";
 
-const { phonePlatform, appStoreUrl, downloadFor, currentAppDownload } = await import("@/lib/app-download");
+const { phonePlatform, appStoreUrl, downloadFor, currentAppDownload, sendGiftHref, currentSendGiftHref } = await import("@/lib/app-download");
 const { quietPage, dismissedRecently } = await import("@/components/store/get-app-prompt");
 
 const android = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36";
@@ -57,5 +57,31 @@ describe("the get-the-app prompt", () => {
     expect(dismissedRecently(String(now - 6 * 24 * 3600 * 1000), now)).toBe(true);
     expect(dismissedRecently(String(now - 8 * 24 * 3600 * 1000), now)).toBe(false);
     expect(dismissedRecently(null, now)).toBe(false);
+  });
+});
+
+// A gift's claim page: "You too can send gifts on BitoCard" leads claimers back into the app's Send a gift.
+describe("the claim page's send-a-gift backlink", () => {
+  test("opens the app on Android (Play when it is not installed), the App Store on iPhones, else the web", () => {
+    expect(sendGiftHref("android", env)).toBe(
+      "intent://account/gifts/new#Intent;scheme=bitocard;package=com.golojan.bitocard.android;S.browser_fallback_url=https%3A%2F%2Fplay.google.com%2Fstore%2Fapps%2Fdetails%3Fid%3Dcom.golojan.bitocard.android;end",
+    );
+    expect(sendGiftHref("ios", env)).toBe("https://apps.apple.com/app/bitocard/id6700000000");
+    expect(sendGiftHref(null, env)).toBe("/account/gifts/new");
+    // Not listed in that store yet: bitocard.com's own Send a gift.
+    expect(sendGiftHref("android", {})).toBe("/account/gifts/new");
+    expect(sendGiftHref("ios", {})).toBe("/account/gifts/new");
+  });
+
+  test("only on bitocard.com itself, never a reseller's store", async () => {
+    vi.stubEnv("BITOCARD_ANDROID_PACKAGE", env.BITOCARD_ANDROID_PACKAGE);
+    setRequest({ host: "bitocard.com", "user-agent": android });
+    expect(await currentSendGiftHref()).toMatch(/^intent:\/\/account\/gifts\/new#Intent;scheme=bitocard;/);
+    setRequest({ host: "bitocard.com", "user-agent": desktop });
+    expect(await currentSendGiftHref()).toBe("/account/gifts/new");
+    setRequest({ host: "adastore.bitocard.com", "user-agent": android });
+    expect(await currentSendGiftHref()).toBeNull();
+    setRequest({ host: "ada-digital.com", "user-agent": android });
+    expect(await currentSendGiftHref()).toBeNull();
   });
 });
