@@ -58,7 +58,7 @@ beforeEach(() => {
       return ok(thread);
     }
     if (url.pathname === "/v1/admin/helen/index")
-      return ok({ object: "helen_index", embedding_model: "text-embedding-3-small", running: false, sources: [{ kind: "guide", label: "Guides (AGENTS.md, PLANS.md, docs)", roles: [], records: 120, pieces: 400, embedded: 400, indexed_to: null, last_run_at: "2026-12-04T09:50:00.000Z", swept_at: null, last_error: null }] });
+      return ok({ object: "helen_index", embedding_model: "text-embedding-3-small", running: false, sources: [{ kind: "guide", label: "Guides (AGENTS.md, PLANS.md, docs)", roles: [], records: 120, pieces: 400, embedded: 400, indexed_to: null, last_run_at: "2026-12-04T09:50:00.000Z", swept_at: null, last_error: null }], coverage: { tables: 4, indexed: [{ model: "Order", kind: "order" }], left_out: [{ reason: "secret", label: "holds secrets or hashes", models: ["StockCode", "Session"] }], unclassified: ["NewTable"] } });
     return Response.json({ error: { type: "not_found_error", code: "resource_missing", message: "Not found." } }, { status: 404 });
   });
 });
@@ -80,6 +80,10 @@ describe("Support > Helen", () => {
     expect(await screen.findByText(/120 records and guide sections in 400 pieces/, undefined, slow)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Update now" })).toBeTruthy();
     expect(screen.queryByLabelText("Your question")).toBeNull();
+    // Every table: read, left out with why, or (a new migration) not yet decided.
+    expect(screen.getByText("4 tables: 1 read by Helen, 2 left out on purpose, 1 not yet decided.")).toBeTruthy();
+    expect(screen.getByText(/Not yet decided: NewTable/)).toBeTruthy();
+    expect(screen.getByText("Left out: holds secrets or hashes (2)")).toBeTruthy();
   });
 
   test("asking starts a conversation, shown with what Helen read and links into the admin app", async () => {

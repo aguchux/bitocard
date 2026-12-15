@@ -201,6 +201,35 @@ describe('the index', () => {
     assert.equal(leaks[0].n, 0);
   });
 
+  test('the newer tables are indexed: fraud controls, sandbox tests, account number requests and email domains; numbers stay masked', async () => {
+    const phone = `+234803${String(Date.now()).slice(-7)}`;
+    await prisma.blockedRecipient.create({ data: { phone, reason: 'Farming spins to one number' } });
+    const requestId = `20261215${String(Date.now()).slice(-8)}BCVT`;
+    await prisma.vtpassSandboxTest.create({ data: { serviceId: 'mtn', service: 'MTN airtime', scenario: 'success', requestId, status: 'DELIVERED', responseCode: '000', details: {} } });
+    const domain = `throwaway${Date.now()}.example`;
+    await prisma.emailDomain.create({ data: { domain, source: 'admin', blocked: true, blockedAt: new Date(), note: 'Used by a spin farm' } });
+    const allowed = `allowed${Date.now()}.example`;
+    await prisma.emailDomain.create({ data: { domain: allowed, source: 'list', blocked: false } });
+    await index.run();
+
+    const blocked = await admin.get(`/v1/admin/helen/search?q=${encodeURIComponent(phone)}`);
+    const hit = blocked.json.data.find(item => item.source === 'blocked_number');
+    assert.ok(hit, JSON.stringify(blocked.json));
+    const body = (await prisma.helenChunk.findFirst({ where: { source: 'blocked_number', sourceId: phone } })).body;
+    assert.ok(body.includes(`ending ${phone.slice(-4)}`) && !body.includes(phone.slice(1)), 'the whole number is a ref, never in the text');
+    assert.equal((await admin.get(`/v1/admin/helen/search?q=${requestId}`)).json.data[0]?.source, 'vtpass_sandbox_test');
+    assert.ok(!(await support.get(`/v1/admin/helen/search?q=${requestId}`)).json.data.some(item => item.source === 'vtpass_sandbox_test'), 'sandbox tests are for operations and finance');
+    assert.equal(await prisma.helenChunk.count({ where: { source: 'email_domain', sourceId: domain } }), 1);
+    assert.equal(await prisma.helenChunk.count({ where: { source: 'email_domain', sourceId: allowed } }), 0, 'the thousands allowed by default are left out');
+
+    // Her index page says what she reads and what she leaves out, and every table is one or the other.
+    const status = (await admin.get('/v1/admin/helen/index')).json;
+    assert.deepEqual(status.coverage.unclassified, []);
+    assert.ok(status.coverage.indexed.some(item => item.model === 'FraudReserveCredit' && item.kind === 'fraud_reserve'));
+    assert.ok(status.coverage.left_out.some(group => group.reason === 'secret' && group.models.includes('StockCode')));
+    assert.ok(status.sources.some(source => source.kind === 'suspect'));
+  });
+
   test('only operations and super admins run or rebuild the index', async () => {
     assert.equal((await support.post('/v1/admin/helen/index/run')).status, 403);
     const rebuilt = await admin.post('/v1/admin/helen/index/rebuild', { kind: 'ticket' });

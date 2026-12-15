@@ -4,6 +4,7 @@ import { PrismaService } from '../database/prisma.service.js';
 import { IntegrationsService } from '../integrations/integrations.service.js';
 import { AiService } from '../support/ai/ai.service.js';
 import { fingerprint, refsInQuery } from './chunk.js';
+import { coverage } from './coverage.js';
 import { guideSource, readGuides, recordSources, sourceFor, type HelenDoc, type HelenSource } from './sources.js';
 
 /** One run of the `helen` job takes at most this long (the scheduler allows a few minutes). */
@@ -314,6 +315,8 @@ export class HelenIndexService {
           last_error: state?.lastError ?? null,
         };
       }),
+      /** Every table of the database: the ones she reads, and the ones left out with why (none should be unclassified). */
+      coverage: coverage(Object.values(Prisma.ModelName)),
     };
   }
 }

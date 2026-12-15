@@ -21,6 +21,8 @@ export type Cursor = { at: Date | null; id: string | null };
 export type HelenSource = {
   kind: string;
   label: string;
+  /** The Prisma model it reads (records only; the guides have none). */
+  model?: string;
   roles: readonly AdminRole[];
   /** Records changed after the cursor, oldest change first. */
   changed(prisma: PrismaService, after: Cursor, limit: number): Promise<{ docs: HelenDoc[]; last: Cursor | null }>;
@@ -53,6 +55,9 @@ const lines = (pairs: Array<[string, unknown]>) =>
   pairs
     .filter(([, value]) => value !== null && value !== undefined && value !== '' && !(Array.isArray(value) && !value.length))
     .map(([label, value]) => `${label}: ${Array.isArray(value) ? value.join(', ') : typeof value === 'boolean' ? (value ? 'yes' : 'no') : String(value)}`);
+/** A mobile number in words: its last four digits only (the whole number is a ref, matched as typed, never sent to an AI). */
+const masked = (phone: string | null | undefined) => (phone ? `ending ${phone.slice(-4)}` : null);
+const bps = (value: number | null | undefined) => (value === null || value === undefined ? null : `${(value / 100).toFixed(2).replace(/\.?0+$/, '')}%`);
 const ref = (prefix: string, number: number | null | undefined) => (number === null || number === undefined ? null : `${prefix}-${String(number).padStart(6, '0')}`);
 const phoneRef = (phone: string | null | undefined) => (phone ? phone.replace(/^\+/, '') : null);
 /** Words people wrote, with secrets masked, cut to a length worth reading. */
@@ -67,8 +72,8 @@ type RecordSpec = {
   model: string;
   /** The primary key (most tables: id). */
   idField?: string;
-  /** The column that moves when the record changes. */
-  changed: 'updatedAt' | 'createdAt';
+  /** The column that moves when the record changes (a date: updatedAt, createdAt, or the table's own such as lastAt). */
+  changed: string;
   /** Rows without `updatedAt` whose state still changes: built again while younger than this. */
   recheckDays?: number;
   where?: Record<string, unknown>;
@@ -84,10 +89,12 @@ function toDoc(spec: RecordSpec, row: Record<string, unknown>): HelenDoc {
 
 function recordSource(spec: RecordSpec): HelenSource {
   const id = spec.idField ?? 'id';
-  const find = (prisma: PrismaService, args: Record<string, unknown>) => delegate(prisma, spec.model).findMany({ ...args, where: { ...(spec.where ?? {}), ...((args.where as object) ?? {}) }, ...(spec.include ? { include: spec.include } : {}) });
+  // Both filters apply (AND): spreading them would let the cursor's OR replace a source's own OR.
+  const find = (prisma: PrismaService, args: Record<string, unknown>) => delegate(prisma, spec.model).findMany({ ...args, where: { AND: [spec.where ?? {}, (args.where as object) ?? {}] }, ...(spec.include ? { include: spec.include } : {}) });
   return {
     kind: spec.kind,
     label: spec.label,
+    model: spec.model,
     roles: spec.roles,
     table: spec.table,
     async changed(prisma, after, limit) {
@@ -219,7 +226,7 @@ export const recordSources: HelenSource[] = [
     model: 'customer',
     changed: 'updatedAt',
     table: { status: 'status', date: 'createdAt' },
-    include: { store: { select: { name: true, subdomain: true, resellerId: true, reseller: { select: { house: true, name: true } } } } },
+    include: { store: { select: { name: true, subdomain: true, resellerId: true, reseller: { select: { house: true, name: true } } } }, phones: { select: { phone: true } } },
     build: (c: Row) => ({
       title: `Customer ${c.name} <${c.email}>`,
       link: customerLink(c),
@@ -238,7 +245,7 @@ export const recordSources: HelenSource[] = [
         ['Closed', day(c.deletedAt)],
         ['Signed up', day(c.createdAt)],
       ]),
-      refs: [c.email, phoneRef(c.phone), c.referralCode],
+      refs: [c.email, phoneRef(c.phone), c.referralCode, ...(c.phones ?? []).map((p: Row) => phoneRef(p.phone))],
       updatedAt: c.updatedAt,
     }),
   }),
@@ -892,6 +899,626 @@ export const recordSources: HelenSource[] = [
       updatedAt: a.createdAt,
     }),
   }),
+  // -- Added 15 December 2026: tables from after Helen was built, and older ones worth asking about. -----------------
+  // Every table is classified in `coverage.ts`: indexed here, or left out with why (its test checks the schema).
+  recordSource({
+    kind: 'vpn_subscription',
+    label: 'VPN access',
+    roles: everyone,
+    model: 'vpnSubscription',
+    changed: 'updatedAt',
+    table: { status: 'status', date: 'createdAt' },
+    build: (v: Row) => ({
+      title: `VPN access for order ${v.orderId} (${v.status})`,
+      link: `/orders/${v.orderId}`,
+      header: lines([
+        ['Mode', v.mode],
+        ['Status', v.status],
+        ['Status at the supplier', v.supplierStatus],
+        ['Starts', day(v.startsAt)],
+        ['Expires', day(v.expiresAt)],
+        ['Disabled', day(v.disabledAt)],
+        ['Last checked with the supplier', day(v.lastSyncedAt)],
+        ['Checks that failed in a row', v.syncFailures || null],
+        ['Last problem', said(v.lastError, 300)],
+        ['Password changed', day(v.passwordChangedAt)],
+        ['Created', day(v.createdAt)],
+      ]),
+      refs: [v.orderId, v.username, v.resellerId],
+      updatedAt: v.updatedAt,
+    }),
+  }),
+  recordSource({
+    kind: 'gift_claim',
+    label: 'Gift and giveaway claims',
+    roles: everyone,
+    model: 'giftClaim',
+    changed: 'createdAt',
+    recheckDays: 3,
+    table: { status: 'outcome', date: 'createdAt' },
+    build: (c: Row) => ({
+      title: `Claim of gift ${c.giftId} (${c.outcome})`,
+      link: null,
+      header: lines([
+        ['Gift', c.giftId],
+        ['Outcome', c.outcome],
+        ['Claimed by a signed-in customer', c.customerId],
+        ['Claimed with a number (kept only as a fingerprint)', Boolean(c.numberHash || c.phoneHash) || null],
+        ['Checkout', c.checkoutId],
+        ['When', day(c.createdAt)],
+      ]),
+      refs: [c.giftId, c.customerId, c.checkoutId],
+      updatedAt: c.createdAt,
+    }),
+  }),
+  recordSource({
+    kind: 'reserved_account_request',
+    label: 'Bank account number requests',
+    roles: everyone,
+    model: 'reservedAccountRequest',
+    changed: 'updatedAt',
+    table: { status: 'status', date: 'createdAt' },
+    build: (r: Row) => ({
+      title: `Account number request ${r.reference} with ${r.provider} (${r.status})`,
+      link: '/orders/reserved-accounts',
+      header: lines([
+        ['Mode', r.mode],
+        ['Status', r.status],
+        ['Provider', r.provider],
+        ['Currency', r.currency],
+        ['For', r.customerId ? `customer ${r.customerId}` : `reseller ${r.resellerId}`],
+        ['Attempts', r.attempts],
+        ['Provider’s last error', said(r.lastError, 400)],
+        ['Asked', day(r.createdAt)],
+        ['Changed', day(r.updatedAt)],
+      ]),
+      refs: [r.reference, r.customerId, r.resellerId, r.providerCustomerId],
+      updatedAt: r.updatedAt,
+    }),
+  }),
+  recordSource({
+    kind: 'static_account_nudge',
+    label: 'Emails asking to retry an account number',
+    roles: everyone,
+    model: 'staticAccountNudge',
+    changed: 'createdAt',
+    table: { date: 'createdAt' },
+    build: (n: Row) => ({
+      title: `Retry email for account number request ${n.requestId}`,
+      link: '/orders/reserved-accounts',
+      header: lines([
+        ['Mode', n.mode],
+        ['Sent by', n.sentBy === 'helen' ? 'Helen' : `admin ${n.actorId ?? ''}`.trim()],
+        ['To', n.customerId ? `customer ${n.customerId}` : `reseller ${n.resellerId}`],
+        ['Sent', day(n.createdAt)],
+      ]),
+      refs: [n.requestId, n.email, n.customerId, n.resellerId],
+      updatedAt: n.createdAt,
+    }),
+  }),
+  recordSource({
+    kind: 'vtpass_sandbox_test',
+    label: 'VTpass sandbox tests',
+    roles: money,
+    model: 'vtpassSandboxTest',
+    changed: 'updatedAt',
+    table: { status: 'status', date: 'createdAt' },
+    build: (t: Row) => ({
+      title: `VTpass sandbox test: ${t.service} (${t.scenario}) ${t.status}`,
+      link: '/orders/vtpass-sandbox',
+      header: lines([
+        ['Service', `${t.service} (${t.serviceId})`],
+        ['Scenario', t.scenario],
+        ['Status', t.status],
+        ['VTpass code', t.responseCode ? `${t.responseCode}${t.responseDescription ? ` ${t.responseDescription}` : ''}` : null],
+        ['VTpass transaction', t.transactionId],
+        ['Problem', said(t.lastError, 300)],
+        ['Sent', day(t.createdAt)],
+        ['Checked again', day(t.checkedAt)],
+      ]),
+      refs: [t.requestId, t.transactionId],
+      updatedAt: t.updatedAt,
+    }),
+  }),
+  recordSource({
+    kind: 'prestmit_sandbox_test',
+    label: 'Prestmit sandbox tests',
+    roles: money,
+    model: 'prestmitSandboxTest',
+    changed: 'updatedAt',
+    table: { status: 'status', date: 'createdAt' },
+    build: (t: Row) => ({
+      title: `Prestmit sandbox test: ${t.kind} ${t.status}`,
+      link: '/orders/prestmit-sandbox',
+      header: lines([
+        ['Flow', t.kind],
+        ['Status', t.status],
+        ['Prestmit’s reference', t.providerReference],
+        ['Webhooks received', Array.isArray(t.webhooks) ? t.webhooks.length : null],
+        ['Problem', said(t.lastError, 300)],
+        ['Sent', day(t.createdAt)],
+        ['Checked again', day(t.checkedAt)],
+      ]),
+      refs: [t.uniqueIdentifier, t.providerReference],
+      updatedAt: t.updatedAt,
+    }),
+  }),
+  recordSource({
+    kind: 'suspect',
+    label: 'Suspicious accounts (Helen’s watch)',
+    roles: checks,
+    model: 'helenSuspect',
+    changed: 'updatedAt',
+    table: { status: 'status', date: 'firstSeenAt' },
+    build: (h: Row) => ({
+      title: `Suspicious ${h.kind} ${h.subjectId} (${h.status}, score ${h.score})`,
+      link: '/helen/suspects',
+      header: lines([
+        ['Account', `${h.kind} ${h.subjectId}`],
+        ['Status', h.status],
+        ['Score from the rules', h.score],
+        ['Helen’s verdict', h.aiVerdict ? `${h.aiVerdict}${h.aiScore !== null && h.aiScore !== undefined ? ` (${h.aiScore})` : ''}` : null],
+        ['Helen’s reasons', said(h.aiReason, 600)],
+        ['Signals', Array.isArray(h.signals) ? (h.signals as Row[]).map(sig => sig.label ?? sig.key ?? sig.kind).filter(Boolean) : null],
+        ['What was done', h.action],
+        ['Note', said(h.note, 300)],
+        ['Decided', day(h.decidedAt)],
+        ['First seen', day(h.firstSeenAt)],
+        ['Last seen', day(h.lastSeenAt)],
+      ]),
+      refs: [h.subjectId],
+      updatedAt: h.updatedAt,
+    }),
+  }),
+  recordSource({
+    kind: 'fraud_reserve',
+    label: 'Fraud reserve (money withheld)',
+    roles: money,
+    model: 'fraudReserveCredit',
+    changed: 'createdAt',
+    recheckDays: 60,
+    table: { date: 'createdAt' },
+    build: (f: Row) => ({
+      title: `Fraud reserve: ${amount(f.amountMinor, f.currency)} withheld from ${f.kind} ${f.accountName}`,
+      link: '/helen/reserve',
+      header: lines([
+        ['Mode', f.mode],
+        ['Account', `${f.kind} ${f.subjectId} (${f.accountName})`],
+        ['Withheld', amount(f.amountMinor, f.currency)],
+        ['Why', said(f.reason, 300)],
+        ['Taken', day(f.createdAt)],
+        ['Given back', f.returnedAt ? `${day(f.returnedAt)}${f.returnReason ? `: ${said(f.returnReason, 200)}` : ''}` : null],
+      ]),
+      refs: [f.reference, f.subjectId, f.email, f.suspectId],
+      updatedAt: f.returnedAt ?? f.createdAt,
+    }),
+  }),
+  recordSource({
+    kind: 'recipient_flag',
+    label: 'Numbers sent to from many accounts',
+    roles: checks,
+    model: 'recipientFlag',
+    changed: 'lastAt',
+    table: { status: 'reason', date: 'lastAt' },
+    build: (r: Row) => ({
+      title: `Number ${masked(r.phone)} refused for customer ${r.customerId} (${r.reason})`,
+      link: '/settings/fraud',
+      header: lines([
+        ['Number', masked(r.phone)],
+        ['Why', r.reason],
+        ['Accounts already sending to it', r.accounts],
+        ['Times refused', r.attempts],
+        ['First', day(r.firstAt)],
+        ['Last', day(r.lastAt)],
+      ]),
+      refs: [phoneRef(r.phone), r.customerId],
+      updatedAt: r.lastAt,
+    }),
+  }),
+  recordSource({
+    kind: 'blocked_number',
+    label: 'Blocked numbers',
+    roles: checks,
+    model: 'blockedRecipient',
+    idField: 'phone',
+    changed: 'createdAt',
+    table: { date: 'createdAt' },
+    build: (b: Row) => ({
+      title: `Blocked number ${masked(b.phone)}`,
+      link: '/settings/fraud',
+      header: lines([
+        ['Number', masked(b.phone)],
+        ['Why', said(b.reason, 300)],
+        ['Blocked by', b.blockedById ?? 'Helen or the system'],
+        ['Blocked', day(b.createdAt)],
+      ]),
+      refs: [phoneRef(b.phone)],
+      updatedAt: b.createdAt,
+    }),
+  }),
+  recordSource({
+    kind: 'email_domain',
+    label: 'Email domains blocked or added by BitoCard',
+    roles: everyone,
+    model: 'emailDomain',
+    idField: 'domain',
+    changed: 'updatedAt',
+    // Only the domains someone decided about (blocked, popular or added by an admin), not the 10,000 allowed by default.
+    where: { OR: [{ blocked: true }, { popular: true }, { source: 'admin' }] },
+    table: { date: 'updatedAt' },
+    build: (d: Row) => ({
+      title: `Email domain ${d.domain} (${d.blocked ? 'blocked' : 'allowed'})`,
+      link: `/settings/email-domains?q=${encodeURIComponent(d.domain)}`,
+      header: lines([
+        ['Blocked', d.blocked],
+        ['Popular throwaway domain', d.popular || null],
+        ['Added by', d.source === 'admin' ? 'an admin' : 'the public list'],
+        ['Blocked since', day(d.blockedAt)],
+        ['Note', said(d.note, 300)],
+      ]),
+      refs: [d.domain],
+      updatedAt: d.updatedAt,
+    }),
+  }),
+  recordSource({
+    kind: 'account_closure',
+    label: 'Accounts being closed (blocked domains and fraud)',
+    roles: checks,
+    model: 'emailDomainClosure',
+    changed: 'updatedAt',
+    table: { date: 'createdAt' },
+    build: (c: Row) => {
+      const state = c.closedAt ? 'deleted' : c.sparedAt ? 'spared' : c.clearedAt ? 'cleared' : c.keptReason ? 'kept' : 'waiting';
+      return {
+        title: `Closing ${c.kind} ${c.subjectId} (${state})`,
+        link: c.source === 'admin' ? '/helen/suspects' : '/settings/email-domains',
+        header: lines([
+          ['Account', `${c.kind} ${c.subjectId}`],
+          ['State', state],
+          ['Why', c.source === 'admin' ? `marked for deletion${c.reason ? `: ${said(c.reason, 200)}` : ''}` : `email on the blocked domain ${c.domain}`],
+          ['Closes after', day(c.closeAfter)],
+          ['Kept because', c.keptReason],
+          ['Cleared', c.clearedAt ? `${day(c.clearedAt)}${c.clearedReason ? ` (${c.clearedReason})` : ''}` : null],
+          ['Spared', day(c.sparedAt)],
+          ['Deleted', day(c.closedAt)],
+          ['Found', day(c.foundAt)],
+        ]),
+        refs: [c.subjectId, c.domain],
+        updatedAt: c.updatedAt,
+      };
+    },
+  }),
+  recordSource({
+    kind: 'supplier_funding',
+    label: 'Supplier funding',
+    roles: money,
+    model: 'supplierFundingMovement',
+    changed: 'updatedAt',
+    table: { status: 'status', date: 'createdAt' },
+    build: (f: Row) => ({
+      title: `Supplier funding ${ref('SF', f.number)}: ${amount(f.amount, f.currency)} to ${f.supplierCode} (${f.status})`,
+      link: '/reports/suppliers',
+      header: lines([
+        ['Mode', f.mode],
+        ['Supplier', f.supplierCode],
+        ['Amount', amount(f.amount, f.currency)],
+        ['Status', f.status],
+        ['Why', said(f.reason, 300)],
+        ['Asked by', f.requestedBy],
+        ['Cancelled by', f.cancelledBy],
+        ['Asked', day(f.createdAt)],
+        ['Completed', day(f.completedAt)],
+      ]),
+      refs: [ref('SF', f.number), f.entryId],
+      updatedAt: f.updatedAt,
+    }),
+  }),
+  recordSource({
+    kind: 'supplier_sync',
+    label: 'Supplier catalogue syncs',
+    roles: everyone,
+    model: 'supplierSyncRun',
+    changed: 'updatedAt',
+    table: { status: 'status', date: 'startedAt' },
+    build: (r: Row) => ({
+      title: `Catalogue sync of ${r.supplierCode} (${r.status})`,
+      link: '/catalog/suppliers',
+      header: lines([
+        ['Supplier', r.supplierCode],
+        ['Status', r.status],
+        ['Pages', `${r.pagesDone}${r.pagesTotal ? ` of ${r.pagesTotal}` : ''}`],
+        ['Offers saved', r.offersSaved],
+        ['Products created', r.productsCreated || null],
+        ['Offers withdrawn', r.offersWithdrawn || null],
+        ['Chunks failed in a row', r.failures || null],
+        ['Last problem', said(r.lastError, 300)],
+        ['Started', day(r.startedAt)],
+        ['Finished', day(r.finishedAt)],
+      ]),
+      refs: [r.supplierCode],
+      updatedAt: r.updatedAt,
+    }),
+  }),
+  recordSource({
+    kind: 'spin_allowance',
+    label: 'Spin and win progress',
+    roles: everyone,
+    model: 'spinAllowance',
+    changed: 'updatedAt',
+    table: { date: 'createdAt' },
+    include: { customer: customerInclude },
+    build: (a: Row) => ({
+      title: `Spin and win: ${a.customer?.name ?? 'a customer'} won ${amount(a.wonCents, a.currency)} of ${amount(a.totalCents, a.currency)}`,
+      link: customerLink(a.customer),
+      header: lines([
+        ['Mode', a.mode],
+        ['Customer', customerText(a.customer)],
+        ['Won so far', amount(a.wonCents, a.currency)],
+        ['Most they can win', amount(a.totalCents, a.currency)],
+        ['Spins used', a.spinsUsed],
+        ['Market', a.country],
+        ['First spun with a number', masked(a.phone)],
+        ['Started', day(a.createdAt)],
+        ['Last spin', day(a.updatedAt)],
+      ]),
+      refs: [a.customerId, a.customer?.email, phoneRef(a.phone)],
+      updatedAt: a.updatedAt,
+    }),
+  }),
+  recordSource({
+    kind: 'promotion_grant',
+    label: 'Bonuses paid (welcome, top-up, referral)',
+    roles: everyone,
+    model: 'promotionGrant',
+    changed: 'createdAt',
+    table: { status: 'kind', date: 'createdAt' },
+    include: { customer: customerInclude },
+    build: (g: Row) => ({
+      title: `${String(g.kind).replace(/_/g, ' ')} of ${amount(g.amountMinor, g.currency)} to ${g.customer?.name ?? 'a customer'}`,
+      link: customerLink(g.customer),
+      header: lines([
+        ['Mode', g.mode],
+        ['Kind', g.kind],
+        ['Amount', amount(g.amountMinor, g.currency)],
+        ['Customer', customerText(g.customer)],
+        ['Signed up on', g.channel],
+        ['For', g.sourceId],
+        ['Paid', day(g.createdAt)],
+      ]),
+      refs: [g.customerId, g.customer?.email, g.sourceId],
+      updatedAt: g.createdAt,
+    }),
+  }),
+  recordSource({
+    kind: 'airtime_line',
+    label: 'Airtime exchange collector lines and networks',
+    roles: money,
+    model: 'airtimeCollectorLine',
+    changed: 'updatedAt',
+    table: { date: 'createdAt' },
+    include: { networkRef: true },
+    build: (l: Row) => {
+      const n = (l.networkRef ?? {}) as Row;
+      return {
+        title: `Collector line ${l.label ?? masked(l.number)} on ${n.name ?? l.network} ${l.country} (${l.active ? 'active' : 'off'})`,
+        link: '/orders/airtime',
+        header: lines([
+          ['Network', `${n.name ?? l.network} (${l.country})`],
+          ['Active', l.active],
+          ['Airtime believed on it', amount(l.balanceMinor, n.currency)],
+          ['Received today', `${amount(l.receivedTodayMinor, n.currency)} of ${amount(l.dailyReceiveMinor, n.currency)}`],
+          ['Sent today', `${amount(l.sentTodayMinor, n.currency)} of ${amount(l.dailySendMinor, n.currency)}`],
+          ['Network rates', n.sellRateBps !== undefined ? `sellers get ${bps(n.sellRateBps)}, buyers pay ${bps(n.buyRateBps)}, resellers’ cut capped at ${bps(n.resellerCapBps)}` : null],
+          ['Network limits', n.minAmountMinor !== undefined ? `${amount(n.minAmountMinor, n.currency)} to ${amount(n.maxAmountMinor, n.currency)} a trade, ${amount(n.sellerDailyMinor, n.currency)} a seller a day, sellers paid after ${n.creditHoldHours} hours` : null],
+          ['Network on', n.enabled],
+        ]),
+        refs: [phoneRef(l.number), l.network],
+        updatedAt: l.updatedAt,
+      };
+    },
+  }),
+  recordSource({
+    kind: 'gift_card_sell_offer',
+    label: 'Gift cards Prestmit buys (sell rates)',
+    roles: everyone,
+    model: 'giftCardSellOffer',
+    changed: 'updatedAt',
+    table: { date: 'updatedAt' },
+    build: (o: Row) => ({
+      title: `Sell offer: ${o.name} (${o.countryLabel}, ${o.form})${o.enabled && o.available ? '' : ', off'}`,
+      link: null,
+      header: lines([
+        ['Mode', o.mode],
+        ['Card', `${o.name}, ${o.categoryName}`],
+        ['Brand', o.brand],
+        ['Country', o.countryLabel],
+        ['Form', o.form],
+        ['Prestmit’s rate', String(o.rate)],
+        ['Least value', o.minimum],
+        ['BitoCard’s own margin on it', bps(o.marginBps)],
+        ['On', o.enabled && o.available],
+        ['Last seen at Prestmit', day(o.seenAt)],
+      ]),
+      refs: [o.providerCardId, o.brand],
+      updatedAt: o.updatedAt,
+    }),
+  }),
+  recordSource({
+    kind: 'api_key',
+    label: 'Resellers’ API keys',
+    roles: everyone,
+    model: 'apiKey',
+    changed: 'createdAt',
+    recheckDays: 30,
+    table: { date: 'createdAt' },
+    include: { reseller: { select: { name: true } }, store: { select: { name: true, subdomain: true } } },
+    build: (k: Row) => ({
+      title: `API key ${k.name} (${k.prefix}…) of ${k.reseller?.name ?? 'a reseller'}${k.revokedAt ? ', revoked' : ''}`,
+      link: `/resellers/${k.resellerId}`,
+      header: lines([
+        ['Reseller', k.reseller?.name],
+        ['Store', k.store ? `${k.store.name} (${k.store.subdomain})` : null],
+        ['Mode', k.mode],
+        ['Starts with', `${k.prefix}…`],
+        ['Scopes', k.scopes],
+        ['Last used', day(k.lastUsedAt)],
+        ['Expires', day(k.expiresAt)],
+        ['Revoked', day(k.revokedAt)],
+        ['Created', day(k.createdAt)],
+      ]),
+      refs: [k.prefix, k.resellerId],
+      updatedAt: k.revokedAt ?? k.createdAt,
+    }),
+  }),
+  recordSource({
+    kind: 'webhook_endpoint',
+    label: 'Resellers’ webhook endpoints',
+    roles: everyone,
+    model: 'webhookEndpoint',
+    changed: 'createdAt',
+    recheckDays: 30,
+    table: { status: 'status', date: 'createdAt' },
+    include: { reseller: { select: { name: true } }, store: { select: { name: true, subdomain: true } } },
+    build: (w: Row) => ({
+      title: `Webhook endpoint ${w.url} of ${w.reseller?.name ?? 'a reseller'} (${w.status})`,
+      link: `/resellers/${w.resellerId}`,
+      header: lines([
+        ['Reseller', w.reseller?.name],
+        ['Store', w.store ? `${w.store.name} (${w.store.subdomain})` : null],
+        ['Mode', w.mode],
+        ['Status', w.status],
+        ['Events', w.events],
+        ['Failing since', day(w.failingSince)],
+        ['Switched off', w.disabledAt ? `${day(w.disabledAt)}${w.disabledReason ? ` (${w.disabledReason})` : ''}` : null],
+        ['Description', said(w.description, 200)],
+        ['Created', day(w.createdAt)],
+      ]),
+      refs: [w.url, w.resellerId],
+      updatedAt: w.disabledAt ?? w.createdAt,
+    }),
+  }),
+  recordSource({
+    kind: 'pricing_rule',
+    label: 'Pricing rules',
+    roles: money,
+    model: 'pricingRule',
+    changed: 'updatedAt',
+    table: { status: 'kind', date: 'updatedAt' },
+    build: (r: Row) => {
+      const scope = [r.countryCode ?? 'every market', r.category ?? 'every category', r.supplierCode ? `supplier ${r.supplierCode}` : null, r.productId ? `product ${r.productId}` : null].filter(Boolean).join(', ');
+      return {
+        title: `Pricing rule: ${scope} (${r.kind})`,
+        link: '/catalog/pricing',
+        header: lines([
+          ['Applies to', scope],
+          ['Scheme', r.kind],
+          ['BitoCard’s markup', bps(r.marginBps)],
+          ['Resellers’ share of the supplier’s discount', bps(r.resellerShareBps)],
+          ['Fixed discount to resellers (older rules)', r.resellerDiscountBps ? bps(r.resellerDiscountBps) : null],
+          ['Fixed price', amount(r.fixedMinor, r.fixedCurrency)],
+          ['Changed', day(r.updatedAt)],
+        ]),
+        refs: [r.supplierCode, r.productId],
+        updatedAt: r.updatedAt,
+      };
+    },
+  }),
+  recordSource({
+    kind: 'fee_rule',
+    label: 'Platform fee rules',
+    roles: money,
+    model: 'feeRule',
+    changed: 'updatedAt',
+    table: { status: 'kind', date: 'updatedAt' },
+    build: (r: Row) => ({
+      title: `Fee rule: ${r.kind} for ${r.countryCode ?? 'every market'}${r.category ? `, ${r.category}` : ''}`,
+      link: '/settings/fees',
+      header: lines([
+        ['Fee', r.kind],
+        ['Market', r.countryCode ?? 'every market'],
+        ['Category', r.category ?? 'every category'],
+        ['Rate', `${(Number(r.ratePpb) / 10_000_000).toFixed(7).replace(/\.?0+$/, '')}%`],
+        ['Least fee (minor units)', r.minFeeMinor !== null && r.minFeeMinor !== undefined ? String(r.minFeeMinor) : null],
+        ['Changed', day(r.updatedAt)],
+      ]),
+      refs: [r.scopeKey],
+      updatedAt: r.updatedAt,
+    }),
+  }),
+  recordSource({
+    kind: 'tax_rate',
+    label: 'Tax rates',
+    roles: money,
+    model: 'taxRate',
+    idField: 'countryCode',
+    changed: 'updatedAt',
+    table: { date: 'updatedAt' },
+    build: (t: Row) => ({
+      title: `Tax in ${t.countryCode}: ${t.name} ${bps(t.rateBps)}${t.confirmed ? '' : ' (not confirmed)'}`,
+      link: `/settings/markets?country=${t.countryCode}`,
+      header: lines([
+        ['Tax', t.name],
+        ['Rate', bps(t.rateBps)],
+        ['Prices include it', t.pricesIncludeTax],
+        ['Confirmed by finance', t.confirmed],
+        ['Changed', day(t.updatedAt)],
+      ]),
+      refs: [t.countryCode],
+      updatedAt: t.updatedAt,
+    }),
+  }),
+  recordSource({
+    kind: 'brand',
+    label: 'Brands',
+    roles: everyone,
+    model: 'brand',
+    idField: 'slug',
+    changed: 'updatedAt',
+    table: { date: 'updatedAt' },
+    build: (b: Row) => ({
+      title: `Brand ${b.name} (${b.slug})${b.visible ? '' : ', hidden'}`,
+      link: '/catalog/brands',
+      header: lines([
+        ['Company', b.company],
+        ['Shown on the stores', b.visible],
+        ['Featured', b.featured || null],
+        ['Tags', b.tags],
+        ['Also searched as', b.aliases],
+        ['Has a logo', Boolean(b.logoUrl)],
+        ['Has card art', Boolean(b.imageUrl)],
+        ['Description', said(b.description, 400)],
+      ]),
+      refs: [b.slug],
+      updatedAt: b.updatedAt,
+    }),
+  }),
+  recordSource({
+    kind: 'implementation_guide',
+    label: 'Implementation guides (published in SHQ)',
+    roles: everyone,
+    model: 'implementationGuide',
+    idField: 'key',
+    changed: 'publishedAt',
+    // Only what resellers see; BitoCard's default text (before anything is published) Helen reads with read_guide.
+    where: { publishedAt: { not: null } },
+    build: (g: Row) => {
+      const content = (g.published ?? {}) as Row;
+      const steps = Array.isArray(content.steps) ? (content.steps as Row[]) : [];
+      return {
+        title: `Implementation guide: ${content.title ?? g.key} (version ${g.version})`,
+        link: `/helen/guides/${g.key}`,
+        header: lines([
+          ['Guide', g.key],
+          ['Version', g.version],
+          ['Published', day(g.publishedAt)],
+          ['Draft waiting', g.draftUpdatedAt ? `${day(g.draftUpdatedAt)} by ${g.draftBy ?? 'an admin'}` : null],
+        ]),
+        body: [said(content.intro, 600), ...steps.map((step, n) => `Step ${n + 1}, ${step.title}: ${said(step.summary, 200)} ${said(step.body, 1500)}${Array.isArray(step.shows) && step.shows.length ? ` On screen: ${said(step.shows.join(' '), 800)}` : ''}`)],
+        refs: [g.key],
+        updatedAt: g.publishedAt,
+      };
+    },
+  }),
 ];
 
 // -- The guides ------------------------------------------------------------------------------------------------------
@@ -913,6 +1540,12 @@ export function guideFiles(root = guidesRoot()) {
     for (const name of readdirSync(join(root, 'docs')).sort()) if (name.endsWith('.md')) files.push(join(root, 'docs', name));
   } catch {
     // No docs folder here.
+  }
+  // The public reseller documentation (docs.bitocard.com's guides), as resellers read it.
+  try {
+    for (const name of readdirSync(join(root, 'apps', 'docs', 'content')).sort()) if (name.endsWith('.md')) files.push(join(root, 'apps', 'docs', 'content', name));
+  } catch {
+    // Not in this copy.
   }
   return files;
 }
@@ -960,7 +1593,7 @@ export function readGuides(root = guidesRoot()) {
   return { hash: fingerprint(...files.map((file, n) => `${relative(root, file)}\n${texts[n]}`)), docs: files.flatMap((file, n) => guideSections(file, texts[n], root)) };
 }
 
-export const guideSource = { kind: 'guide', label: 'Guides (AGENTS.md, PLANS.md, docs)', roles: everyone } as const;
+export const guideSource = { kind: 'guide', label: 'Guides (AGENTS.md, PLANS.md, docs, the reseller docs)', roles: everyone } as const;
 
 export const allSourceKinds = [guideSource.kind, ...recordSources.map(source => source.kind)];
 export const sourceFor = (kind: string) => recordSources.find(source => source.kind === kind);

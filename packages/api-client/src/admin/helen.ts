@@ -10,7 +10,9 @@ export type HelenThreadSummary = { id: string; title: string; created_at: string
 export type HelenThread = HelenThreadSummary & { object: 'helen_thread'; messages: HelenMessage[] };
 export type HelenSearchHit = { source: string; source_id: string; part: number; title: string; body: string; link: string | null; updated_at: string | null; score: number };
 export type HelenIndexSource = { kind: string; label: string; roles: string[]; records: number; pieces: number; embedded: number; indexed_to: string | null; last_run_at: string | null; swept_at: string | null; last_error: string | null };
-export type HelenIndex = { object: 'helen_index'; embedding_model: string | null; running: boolean; sources: HelenIndexSource[] };
+/** Every table of the database: those Helen reads (by source kind), those left out grouped by why, and any nobody classified. */
+export type HelenCoverage = { tables: number; indexed: Array<{ model: string; kind: string }>; left_out: Array<{ reason: string; label: string; models: string[] }>; unclassified: string[] };
+export type HelenIndex = { object: 'helen_index'; embedding_model: string | null; running: boolean; sources: HelenIndexSource[]; coverage?: HelenCoverage };
 
 /** Helen's watch: suspicious accounts and her settings (Helen > Suspicious accounts, Helen > Settings). */
 export type HelenSignal = { code: string; label: string; count: number; points: number };
