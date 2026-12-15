@@ -452,3 +452,38 @@ export type StoreNavigation = {
   object: 'store_navigation';
   groups: { key: string; label: string; on_sale: boolean; categories: { category: string; label: string; on_sale: boolean }[] }[];
 };
+
+/** A period of the customer's report: since they joined, or the last 30 or 90 days or 12 months. */
+export type ReportPeriod = 'all' | '30d' | '90d' | '12m';
+
+/** The customer's own report (`GET /v1/store/account/report?period=`), as on bitocard.com's /account/report. Amounts in minor units. */
+export type CustomerReport = {
+  object: 'customer_report';
+  period: { key: ReportPeriod; label: string; from: string; to: string; bucket: 'day' | 'month' };
+  generated_at: string;
+  mode: 'live' | 'test';
+  customer: { name: string; email: string; country: string | null; currency: string; member_since: string };
+  store: string;
+  currency: string;
+  orders: { total: number; successful: number; in_progress: number; refunded: number; failed: number };
+  success_rate_bps: number | null;
+  spent: Array<{ currency: string; amount: number }>;
+  refunded: Array<{ currency: string; amount: number }>;
+  average_order: { currency: string; amount: number } | null;
+  first_order_at: string | null;
+  last_order_at: string | null;
+  wallet: {
+    in: Array<{ currency: string; amount: number }>;
+    out: Array<{ currency: string; amount: number }>;
+    balances: Array<{ currency: string; amount: number }>;
+    by_type: Array<{ label: string; direction: 'in' | 'out'; currency: string; amount: number; count: number }>;
+  };
+  categories: Array<{ category: string; label: string; count: number; amount: number; currency: string }>;
+  top_products: Array<{ name: string; category: string; brand: string; count: number; amount: number; currency: string }>;
+  series: Array<{ key: string; orders: number; successful: number; failed: number; refunded: number; spent: number }>;
+  order_list: {
+    total: number;
+    data: Array<{ id: string; product: string; category: string; recipient: string | null; amount: number; currency: string; status: string; outcome: 'successful' | 'in_progress' | 'refunded' | 'failed'; created_at: string }>;
+  };
+  wallet_list: { total: number; data: Array<{ id: string; type: string; label: string; description: string; amount: number; currency: string; created_at: string }> };
+};

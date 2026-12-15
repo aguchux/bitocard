@@ -647,6 +647,58 @@ describe('checkout on bitocard.com (sandbox)', () => {
     assert.deepEqual(inbox.map(row => row.type), ['customer.order.completed']);
   });
 
+  test('the customer report: orders by how they ended, spend, a chart, categories, the lists, and its PDF on the web and from the app', async () => {
+    const shopper = await customer();
+    const buy = async simulate => {
+      const started = await shopper.post('/v1/store/checkouts', { product_id: product.id, face_value: 2500, country: 'NG', return_url: returnUrl });
+      assert.equal(started.status, 201, JSON.stringify(started.json));
+      return (await shopper.post(`/v1/store/checkouts/${started.json.id}/simulate`, simulate)).json;
+    };
+    const delivered = await buy({ outcome: 'succeeded' });
+    const refunded = await buy({ outcome: 'succeeded', order: 'failed' });
+    await buy({ outcome: 'failed' });
+
+    const res = await shopper.get('/v1/store/account/report');
+    assert.equal(res.status, 200, JSON.stringify(res.json));
+    const report = res.json;
+    assert.deepEqual([report.object, report.period.key, report.period.bucket, report.currency, report.store], ['customer_report', 'all', 'month', 'NGN', 'BitoCard']);
+    assert.deepEqual(report.orders, { total: 3, successful: 1, in_progress: 0, refunded: 1, failed: 1 });
+    assert.equal(report.success_rate_bps, 3333);
+    assert.deepEqual(report.spent, [{ currency: 'NGN', amount: delivered.amount }]);
+    assert.deepEqual(report.refunded, [{ currency: 'NGN', amount: refunded.amount }]);
+    assert.deepEqual(report.average_order, { currency: 'NGN', amount: delivered.amount });
+    assert.deepEqual(report.categories.map(c => [c.category, c.label, c.count]), [['gift_cards', 'Gift cards', 1]]);
+    assert.deepEqual(report.top_products.map(p => [p.name, p.count]), [['Amazon Sandbox Card', 1]]);
+    const month = new Date().toISOString().slice(0, 7);
+    assert.deepEqual(report.series.at(-1), { key: month, orders: 3, successful: 1, failed: 1, refunded: 1, spent: delivered.amount });
+    assert.deepEqual(report.order_list.data.map(o => o.outcome).sort(), ['failed', 'refunded', 'successful']);
+    assert.ok(!/wholesale|supplier|profit/i.test(JSON.stringify(report)), 'never costs or sources');
+
+    const recent = (await shopper.get('/v1/store/account/report?period=30d')).json;
+    assert.deepEqual([recent.period.bucket, recent.series.length, recent.series.at(-1).orders], ['day', 30, 3]);
+    assert.equal((await shopper.get('/v1/store/account/report?period=weekly')).status, 400);
+    assert.equal((await store().get('/v1/store/account/report')).status, 401);
+    // Somebody else sees only their own (nothing).
+    assert.equal((await (await customer()).get('/v1/store/account/report')).json.orders.total, 0);
+
+    const pdf = await fetch(`${server.base}/v1/store/account/report/pdf?period=12m`, { headers: { 'bitocard-customer-session': shopper.token } });
+    assert.equal(pdf.status, 200);
+    assert.equal(pdf.headers.get('content-type'), 'application/pdf');
+    assert.match(pdf.headers.get('content-disposition'), /attachment; filename="bitocard-report-12m-/);
+    assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0, 4).toString(), '%PDF');
+
+    // The app opens it in the phone's browser through a five-minute link tied to the session.
+    const link = await shopper.post('/v1/store/account/report/links', { period: '90d' });
+    assert.equal(link.status, 200, JSON.stringify(link.json));
+    assert.match(link.json.path, /^\/v1\/store\/account\/report\/files\/bcrp_90d\./);
+    const opened = await fetch(`${server.base}${link.json.path}`);
+    assert.deepEqual([opened.status, opened.headers.get('content-type')], [200, 'application/pdf']);
+    const forged = link.json.path.replace('bcrp_90d', 'bcrp_all');
+    assert.equal((await fetch(`${server.base}${forged}`)).status, 404, 'the period is signed');
+    assert.equal((await shopper.post('/v1/store/account/signout')).status < 300, true);
+    assert.equal((await fetch(`${server.base}${link.json.path}`)).status, 404, 'signing out ends the link');
+  });
+
   test('an order that fails after payment refunds the customer in full; an unpaid checkout just closes', async () => {
     const shopper = await customer();
     const started = await shopper.post('/v1/store/checkouts', { product_id: product.id, face_value: 2500, country: 'NG', return_url: returnUrl });

@@ -1,4 +1,4 @@
-import { Banknote, CircleCheck, DollarSign, Gift, HandCoins, LayoutGrid, ListOrdered, MessageSquareWarning, ReceiptText, RotateCcw, Truck, Wallet, type LucideIcon } from "lucide-react";
+import { Banknote, ChartColumn, CircleCheck, DollarSign, Gift, HandCoins, LayoutGrid, ListOrdered, MessageSquareWarning, ReceiptText, RotateCcw, Truck, Wallet, type LucideIcon } from "lucide-react";
 import { groupIcon } from "@/components/store/theme";
 import { accountSectionsFor, activeAccountSection } from "./account-sections";
 
@@ -40,6 +40,7 @@ export const orderSections: SubMenuItem[] = [
   { href: "/account/orders?show=refunded", label: "Refunded", icon: RotateCcw },
   { href: "/account/disputes", label: "Your disputes", icon: MessageSquareWarning },
   { href: "/account/sold", label: "Sold gift cards", icon: HandCoins },
+  { href: "/account/report", label: "Your report", icon: ChartColumn },
 ];
 
 /** The Catalog tab: everything, then each menu group on sale (as the page's chips). */
@@ -68,7 +69,7 @@ export const walletSections = (currency: string | null, wallets?: string[]): Sub
 export function subMenusFor(context: SubMenuContext): SubMenu[] {
   return [
     { key: "catalog", label: "Catalog", href: "/account/catalog", param: "group", owns: ["/account/catalog", "/account/p"], items: catalogSections(context.groups) },
-    { key: "orders", label: "Orders", href: "/account/orders", param: "show", owns: ["/account/orders", "/account/disputes", "/account/sold"], items: orderSections },
+    { key: "orders", label: "Orders", href: "/account/orders", param: "show", owns: ["/account/orders", "/account/disputes", "/account/sold", "/account/report"], items: orderSections },
     { key: "wallet", label: "Wallet", href: "/account/wallet", param: "wallet", owns: ["/account/wallet"], items: walletSections(context.currency, context.wallets) },
     // Shown only on its screens (activeAccountSection), not on the Account page, whose rows are its menu.
     { key: "account", label: "Account", href: "/account/profile", owns: [], items: accountSectionsFor(context.house !== false).map(({ href, label, icon, soon }) => ({ href, label, icon, soon })) },

@@ -81,6 +81,7 @@ function ThemedApp() {
         <Stack.Screen name="account" options={{ title: 'Your account' }} />
         <Stack.Screen name="pay" options={{ title: 'Confirm payment', presentation: 'modal' }} />
         <Stack.Screen name="order/[id]" options={{ title: 'Order' }} />
+        <Stack.Screen name="report" options={{ title: 'Your report' }} />
         <Stack.Screen name="add-funds" options={{ title: 'Add funds' }} />
         <Stack.Screen name="move-money" options={{ title: 'Move money' }} />
         <Stack.Screen name="account-number" options={{ title: 'Your account number' }} />

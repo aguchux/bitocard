@@ -18,6 +18,7 @@ import { StoresModule } from '../stores/stores.module.js';
 import { StorefrontModule } from '../storefront/storefront.module.js';
 import { CheckoutController, CustomerAccountController } from './checkout.controller.js';
 import { CheckoutService } from './checkout.service.js';
+import { CustomerReportController, CustomerReportService } from './customer-report.js';
 import { CustomerWalletController, CustomerWalletsService } from './customer-wallets.js';
 import { HouseService } from './house.service.js';
 import { AdminStoreCustomersController, StoreCustomersService, StoreCustomersController } from './store-customers.js';
@@ -26,8 +27,8 @@ import { StoreSellers } from './store-sellers.js';
 /** Store customers (accounts and sign-in) and checkout on hosted stores: bitocard.com and resellers' stores. */
 @Module({
   imports: [AuthModule, CatalogueModule, FeesModule, FxModule, IdentityModule, OrdersModule, PaymentsModule, ResellerIntegrationsModule, SettingsModule, StoresModule, StorefrontModule],
-  controllers: [CustomerNotificationsController, CustomerAccountController, AccountDeletionController, CheckoutController, CustomerWalletController, StoreCustomersController, AdminStoreCustomersController],
-  providers: [CustomersService, AccountDeletionService, HandoffService, CustomerGuard, TransactionPinService, TransactionPinGuard, CheckoutService, CustomerWalletsService, HouseService, StoreSellers, StoreCustomersService],
+  controllers: [CustomerNotificationsController, CustomerAccountController, AccountDeletionController, CheckoutController, CustomerWalletController, CustomerReportController, StoreCustomersController, AdminStoreCustomersController],
+  providers: [CustomersService, AccountDeletionService, HandoffService, CustomerGuard, TransactionPinService, TransactionPinGuard, CheckoutService, CustomerWalletsService, HouseService, StoreSellers, StoreCustomersService, CustomerReportService],
   exports: [CheckoutService, HouseService, CustomersService, AccountDeletionService, StoreSellers, CustomerWalletsService, TransactionPinService, TransactionPinGuard],
 })
 export class CheckoutModule {}

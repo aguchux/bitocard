@@ -4,13 +4,13 @@ import { ArrowUpRight, Bell, CreditCard, Gift, KeyRound, LayoutGrid, RefreshCw, 
 import { Image, Pressable, StyleSheet, useColorScheme, View } from 'react-native';
 
 import { InviteButton, InviteCard } from '@/components/invite';
-import { SkeletonText } from '@/components/skeleton';
+import { OrdersCard } from '@/components/orders-card';
 import { Card, inter, Notice, Page, T, useTheme } from '@/components/ui';
 import { WalletCards } from '@/components/wallet-cards';
 import { useAccount } from '@/lib/account';
 import { api } from '@/lib/api';
 import type { GiftOptions } from '@/lib/gifts';
-import type { AccountSummary, SpinRewards, Wallet } from '@/lib/types';
+import type { SpinRewards, Wallet } from '@/lib/types';
 
 /**
  * What the "I want to" tiles open: every product BitoCard sells, always shown (as bitocard.com's menu lists every
@@ -70,7 +70,6 @@ export default function Home() {
   const tileTints = useColorScheme() === 'dark' ? darkTints : tints;
   const { customer } = useAccount();
   const wallet = useQuery({ queryKey: ['wallet'], queryFn: () => api<Wallet>('/v1/store/wallet') });
-  const summary = useQuery({ queryKey: ['account-summary'], queryFn: () => api<AccountSummary>('/v1/store/account/summary') });
   const unread = useQuery({ queryKey: ['notices-unread'], queryFn: () => api<{ unread_count: number }>('/v1/store/account/notifications/unread-count'), refetchInterval: 60_000 });
   const spins = useQuery({ queryKey: ['spins'], queryFn: () => api<SpinRewards>('/v1/store/spins') });
   // Bitocard Gift: offered where gifts are open in the customer's market.
@@ -170,21 +169,7 @@ export default function Home() {
 
       <InviteCard country={customer?.country} />
 
-      <Card>
-        <T kind="heading" accessibilityRole="header">
-          Your orders
-        </T>
-        {summary.data ? (
-          <>
-            <T>
-              {summary.data.orders.total} in all · {summary.data.orders.in_progress} on the way
-            </T>
-            <T muted>{summary.data.delivered_this_month} delivered this month</T>
-          </>
-        ) : (
-          summary.isError ? <T muted>Could not be read just now.</T> : <SkeletonText lines={2} label="Loading your orders" />
-        )}
-      </Card>
+      <OrdersCard />
     </Page>
   );
 }

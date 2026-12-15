@@ -82,13 +82,19 @@ export default async function AccountHome({ searchParams }: { searchParams: Prom
             </li>
           ) : null}
           <li className={statItem}>
-            <StatCard icon={ShoppingBag} tone="pink" label="Orders total" value={total.value} note={total.note} />
+            <Link href="/account/report" className="block h-full rounded-3xl">
+              <StatCard icon={ShoppingBag} tone="pink" label="Orders total" value={total.value} note={total.note === "On delivered orders" ? "See your report" : total.note} />
+            </Link>
           </li>
           <li className={statItem}>
-            <StatCard icon={ReceiptText} tone="blue" label="Orders" value={String(figures?.orders.total ?? 0)} note={figures?.orders.in_progress ? `${figures.orders.in_progress} on the way` : "None on the way"} />
+            <Link href="/account/report" className="block h-full rounded-3xl">
+              <StatCard icon={ReceiptText} tone="blue" label="Orders" value={String(figures?.orders.total ?? 0)} note={figures?.orders.in_progress ? `${figures.orders.in_progress} on the way` : "None on the way"} />
+            </Link>
           </li>
           <li className={statItem}>
-            <StatCard icon={PackageCheck} tone="green" label="Delivered this month" value={String(figures?.delivered_this_month ?? 0)} />
+            <Link href="/account/report" className="block h-full rounded-3xl">
+              <StatCard icon={PackageCheck} tone="green" label="Delivered this month" value={String(figures?.delivered_this_month ?? 0)} />
+            </Link>
           </li>
         </StatsSlider>
       </section>
