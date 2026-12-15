@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { SkeletonText } from '@/components/skeleton';
 import { Button, Chip, Field, Notice, T, useTheme } from '@/components/ui';
 import { api, ApiError } from '@/lib/api';
 import { birthDateProblem } from '@/lib/birth-date';
@@ -98,7 +99,7 @@ export function AccountNumberForm({ wallet, onOpened }: { wallet: Wallet | undef
           ) : (
             <>
               <Field label="Bank of an account linked to your BVN" value={bankWords} onChangeText={setBankWords} placeholder="GTBank, Access, OPay…" autoCorrect={false} hint="Paystack checks your BVN with an account in your name. Nothing is taken from it." />
-              {banks.isPending ? <T muted>Loading banks…</T> : null}
+              {banks.isPending ? <SkeletonText lines={1} label="Loading banks" /> : null}
               {banks.isError ? <Notice tone="bad">The banks could not be loaded. Check your connection.</Notice> : null}
               <View style={local.wrap} accessibilityRole="radiogroup" accessibilityLabel="Bank">
                 {bankMatches.map(item => (
