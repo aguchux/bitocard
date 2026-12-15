@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { BookUser } from 'lucide-react-native';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import { ContactPicker } from '@/components/contact-picker';
 import { SkeletonChips } from '@/components/skeleton';
@@ -10,6 +10,7 @@ import { BrandTile } from '@/components/brand-tile';
 import { Button, Chip, Field, Notice, Page, Segmented, T, useTheme } from '@/components/ui';
 import { useAccount } from '@/lib/account';
 import { api } from '@/lib/api';
+import { groupPlans, type PlanGroupKey } from '@/lib/data-plans';
 import type { GiftOptions } from '@/lib/gifts';
 import { formatMoney, toMinor } from '@/lib/money';
 import { allPages, cataloguePath } from '@/lib/products';
@@ -40,6 +41,8 @@ export default function MobileTab() {
   const [chosenBrand, setBrand] = useState<string | null>(null);
   const [amount, setAmount] = useState('');
   const [plan, setPlan] = useState<{ id: string; value: number; name: string } | null>(null);
+  // The duration group the customer opened (Daily, Weekly, Monthly…); its plans are the only ones listed.
+  const [openGroup, setOpenGroup] = useState<PlanGroupKey | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const gifts = useQuery({ queryKey: ['gift-options'], queryFn: () => api<GiftOptions>('/v1/store/gifts/options') });
@@ -70,6 +73,9 @@ export default function MobileTab() {
 
   const forBrand = (products.data?.data ?? []).filter(product => product.brand.slug === brand && product.country === country);
   const airtime = kind === 'airtime' ? forBrand[0] : undefined;
+  const groups = kind === 'data' ? groupPlans(forBrand) : [];
+  // One group opens by itself; otherwise the one chosen, if this network has it.
+  const group = groups.length === 1 ? groups[0] : groups.find(item => item.key === openGroup);
   const detail = useQuery({
     queryKey: ['product', airtime?.key],
     enabled: Boolean(airtime),
@@ -82,6 +88,7 @@ export default function MobileTab() {
   const switchKind = (next: Kind) => {
     setKind(next);
     setPlan(null);
+    setOpenGroup(null);
     setAmount('');
     setError(null);
   };
@@ -132,6 +139,7 @@ export default function MobileTab() {
           setPhone(text);
           setBrand(null);
           setPlan(null);
+          setOpenGroup(null);
         }}
         action={{ label: 'Choose from your contacts', icon: BookUser, onPress: () => setPicking(true) }}
         keyboardType="phone-pad"
@@ -149,6 +157,7 @@ export default function MobileTab() {
           setPhone(contact.national);
           setBrand(null);
           setPlan(null);
+          setOpenGroup(null);
         }}
       />
       {detected && brand === detected && detectedBrand ? (
@@ -176,6 +185,7 @@ export default function MobileTab() {
               onPress={() => {
                 setBrand(item.slug);
                 setPlan(null);
+                setOpenGroup(null);
               }}
             />
           ))}
@@ -196,16 +206,48 @@ export default function MobileTab() {
       ) : null}
 
       {kind === 'data' && brand ? (
-        <View style={{ gap: 8 }} accessibilityRole="radiogroup" accessibilityLabel="Data plan">
-          <T kind="label">Plan</T>
+        <View style={{ gap: 8 }}>
           {forBrand.length === 0 ? <Notice>This network has no data plans on sale right now.</Notice> : null}
-          {forBrand.map(product => {
-            const value = product.from;
-            const on = plan?.id === product.id;
-            return (
-              <Chip key={product.id} ring selected={on} label={`${product.name} · ${formatMoney(value, product.face_currency, { cents: false })}`} onPress={() => setPlan({ id: product.id, value, name: product.name })} />
-            );
-          })}
+          {groups.length > 1 ? (
+            <View style={{ gap: 8 }} accessibilityRole="radiogroup" accessibilityLabel="How long the plan lasts">
+              <T kind="label">How long</T>
+              <View style={styles.groups}>
+                {groups.map(item => {
+                  const on = group?.key === item.key;
+                  const count = `${item.plans.length} ${item.plans.length === 1 ? 'plan' : 'plans'}`;
+                  return (
+                    <Pressable
+                      key={item.key}
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: on }}
+                      accessibilityLabel={`${item.label}, ${count}`}
+                      onPress={() => {
+                        setOpenGroup(item.key);
+                        if (plan && !item.plans.some(each => each.id === plan.id)) setPlan(null);
+                      }}
+                      style={[styles.group, { backgroundColor: theme.card, borderColor: on ? theme.pink : theme.line, borderWidth: on ? 2 : 1 }]}>
+                      <T kind="heading">{item.label}</T>
+                      <T kind="small" muted>
+                        {count} · from {formatMoney(item.from, item.plans[0].face_currency, { cents: false })}
+                      </T>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          ) : null}
+          {group ? (
+            <View style={{ gap: 8 }} accessibilityRole="radiogroup" accessibilityLabel="Data plan">
+              <T kind="label">{groups.length > 1 ? group.label : 'Plan'}</T>
+              {group.plans.map(product => {
+                const value = product.from;
+                const on = plan?.id === product.id;
+                return (
+                  <Chip key={product.id} ring selected={on} label={`${product.name} · ${formatMoney(value, product.face_currency, { cents: false })}`} onPress={() => setPlan({ id: product.id, value, name: product.name })} />
+                );
+              })}
+            </View>
+          ) : null}
         </View>
       ) : null}
 
@@ -230,4 +272,6 @@ export default function MobileTab() {
 const styles = StyleSheet.create({
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   detected: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  groups: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  group: { flexGrow: 1, flexBasis: '45%', borderRadius: 14, paddingVertical: 12, paddingHorizontal: 14, gap: 2 },
 });

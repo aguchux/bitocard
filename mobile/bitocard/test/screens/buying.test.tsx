@@ -52,6 +52,33 @@ test('the number picks its network, the amount is checked, then Continue goes to
   expect(router.push).toHaveBeenCalledWith({ pathname: '/pay', params: { product: 'p-mtn', face: '100000', phone: '0806 857 3376', name: 'MTN airtime' } });
 });
 
+test('data plans are grouped by how long they last; opening a group lists only its plans, cheapest first', async () => {
+  (useLocalSearchParams as jest.Mock).mockReturnValue({ kind: 'data' });
+  const plan = (id: string, name: string, from: number) => product(id, 'mtn', name, { key: `data:NG:mtn:${id}`, category: 'data', denomination_type: 'fixed', from, to: from });
+  answers({
+    'GET /v1/store/products': {
+      object: 'list',
+      data: [plan('d30b', 'MTN 12.5GB data, 30 days', 550000), plan('d1a', 'MTN 110MB data, 1 day', 10000), plan('d7', 'MTN 1.5GB data, 7 days', 100000), plan('d30a', 'MTN 1.8GB data, 30 days', 150000), plan('d1b', 'MTN 500MB data, 1 day', 35000)],
+      has_more: false,
+    },
+  });
+  await renderScreen(<MobileTab />);
+  await fireEvent.press(await screen.findByRole('radio', { name: 'MTN' }));
+  expect(screen.getByRole('radio', { name: 'Daily plans, 2 plans' })).toBeTruthy();
+  expect(screen.getByRole('radio', { name: 'Weekly plans, 1 plan' })).toBeTruthy();
+  expect(screen.queryByText(/12\.5GB/)).toBeNull();
+  await fireEvent.press(screen.getByRole('radio', { name: 'Monthly plans, 2 plans' }));
+  const monthly = screen.getAllByRole('radio').map(item => item.props.accessibilityLabel).filter((label: string) => label.startsWith('MTN '));
+  expect(monthly).toEqual(['MTN 1.8GB data, 30 days · ₦1,500', 'MTN 12.5GB data, 30 days · ₦5,500']);
+  expect(screen.queryByText(/110MB/)).toBeNull();
+  await fireEvent.changeText(screen.getByLabelText('Mobile number'), '0806 857 3376');
+  await fireEvent.press(await screen.findByRole('radio', { name: 'MTN' }));
+  await fireEvent.press(screen.getByRole('radio', { name: 'Monthly plans, 2 plans' }));
+  await fireEvent.press(screen.getByRole('radio', { name: 'MTN 12.5GB data, 30 days · ₦5,500' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Continue' }));
+  expect(router.push).toHaveBeenCalledWith({ pathname: '/pay', params: { product: 'd30b', face: '550000', phone: '0806 857 3376', name: 'MTN 12.5GB data, 30 days' } });
+});
+
 test('Send as a gift, where gifts are open, opens Send a gift on the network chosen', async () => {
   answers({
     'GET /v1/store/gifts/options': { object: 'gift_options', available: true, kinds: ['airtime', 'data', 'gift_card'], visibilities: ['public', 'private'], terms_version: '2026-12-01', default_expiry_days: 30, max_expiry_days: 90 },
