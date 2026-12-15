@@ -16,12 +16,13 @@ import { ProductOnly } from '../products/product.js';
 import { IntegrationsService } from '../integrations/integrations.service.js';
 import { AiService } from '../support/ai/ai.service.js';
 import { redact } from '../support/redact.js';
+import { FraudReserveService, fraudReason } from './fraud-reserve.js';
 import { helenModel } from './model.js';
 import { createHash } from 'node:crypto';
 
 export type SuspectKind = 'customer' | 'reseller';
 export type SuspectStatus = 'watching' | 'open' | 'dismissed' | 'actioned';
-export type SuspectAction = 'block' | 'delete';
+export type SuspectAction = 'block' | 'delete' | 'fraud';
 export type Signal = { code: string; label: string; count: number; points: number };
 
 const day = 24 * 60 * 60 * 1000;
@@ -150,6 +151,12 @@ export function actionEmail(to: string, input: { action: SuspectAction | 'restor
         'If your wallet still holds money, or an order, trade or payout is still open, the account is not deleted until that is settled.',
         `If you think this is a mistake, contact ${support} before then.`,
       ]);
+    case 'fraud':
+      return message(to, `Your ${account} account is closed`, [
+        `We found activity on your ${account} account (${to}) that we believe is fraud. The account is blocked, the balance it held is withheld under our terms while the matter is reviewed, and the account will be deleted with its personal details removed. Orders already made stay on record.`,
+        'This address cannot be used to sign up again, and the account\'s mobile numbers cannot be topped up.',
+        `If you think this is a mistake, contact ${support}.`,
+      ]);
     default:
       return message(to, `Your ${account} account is unblocked`, [`We have reviewed your ${account} account (${to}) and it is unblocked. You can sign in and use it as before.`]);
   }
@@ -175,6 +182,7 @@ export class HelenWatchService {
     private readonly audit: AuditService,
     private readonly integrations: IntegrationsService,
     private readonly ai: AiService,
+    private readonly reserve: FraudReserveService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
@@ -186,13 +194,15 @@ export class HelenWatchService {
       min_score: row.minScore,
       ai_review: row.aiReview,
       ai_min_score: row.aiMinScore,
+      /** Accounts flagged for fraud that hold money are blocked, their money moved to the fraud reserve, and deleted. */
+      fraud_sweep: row.fraudSweep,
       /** Whether Helen's model is set, so she can read accounts herself (else only the rules score them). */
       ai_available: Boolean(helenModel(this.integrations, this.ai)),
       updated_at: row.updatedAt.toISOString(),
     };
   }
 
-  async updateSettings(actorId: string | null, input: { watch_enabled?: boolean; min_score?: number; ai_review?: boolean; ai_min_score?: number }) {
+  async updateSettings(actorId: string | null, input: { watch_enabled?: boolean; min_score?: number; ai_review?: boolean; ai_min_score?: number; fraud_sweep?: boolean }) {
     const before = await this.prisma.helenSettings.upsert({ where: { id: 1 }, create: { id: 1 }, update: {} });
     const after = await this.prisma.helenSettings.update({
       where: { id: 1 },
@@ -201,6 +211,7 @@ export class HelenWatchService {
         ...(input.min_score !== undefined ? { minScore: input.min_score } : {}),
         ...(input.ai_review !== undefined ? { aiReview: input.ai_review } : {}),
         ...(input.ai_min_score !== undefined ? { aiMinScore: input.ai_min_score } : {}),
+        ...(input.fraud_sweep !== undefined ? { fraudSweep: input.fraud_sweep } : {}),
         updatedById: actorId,
       },
     });
@@ -240,28 +251,57 @@ export class HelenWatchService {
     const reviewed = settings.aiReview ? await this.review(now) : 0;
     // Helen blocks at once every account either score lists (one an admin unblocked only when a score rose since),
     // and the person is emailed; admins then review her reasons and unblock it or mark it for deletion.
+    // An account flagged for fraud (her verdict, or a link to fraud already found) that holds money is never only
+    // watched: it is blocked, its money moved to the fraud reserve, and it is deleted at the next deletion run.
     let blocked = 0;
-    const rows = await this.prisma.helenSuspect.findMany({ where: { status: { in: ['watching', 'dismissed'] } } });
+    let swept = 0;
+    const rows = await this.prisma.helenSuspect.findMany({ where: { status: { in: ['watching', 'dismissed', 'open'] } } });
     for (const row of rows) {
-      const listed = row.score >= settings.minScore || (row.aiScore ?? 0) >= settings.aiMinScore;
-      if (!listed) continue;
-      if (row.status === 'dismissed' && !(row.score > (row.dismissedScore ?? 0) || (row.aiScore ?? 0) > (row.dismissedAiScore ?? 100))) continue;
       try {
-        if (await this.block(row, now)) blocked += 1;
+        const fraud = settings.fraudSweep ? fraudReason(row) : null;
+        const rose = row.score > (row.dismissedScore ?? 0) || (row.aiScore ?? 0) > (row.dismissedAiScore ?? 100);
+        const money = fraud && (row.status !== 'dismissed' || rose) ? await this.reserve.holdsMoney(row.kind as SuspectKind, row.subjectId) : false;
+        if (row.status === 'open') {
+          if (fraud && money && (await this.sweepAndDelete(row, fraud, now))) swept += 1;
+          continue;
+        }
+        const listed = row.score >= settings.minScore || (row.aiScore ?? 0) >= settings.aiMinScore;
+        if (!listed && !money) continue;
+        if (row.status === 'dismissed' && !rose) continue;
+        if (!(await this.block(row, now))) continue;
+        blocked += 1;
+        if (fraud && money) {
+          const fresh = await this.prisma.helenSuspect.findUniqueOrThrow({ where: { id: row.id } });
+          if (await this.sweepAndDelete(fresh, fraud, now)) swept += 1;
+        }
       } catch (error) {
         this.logger.warn({ err: error, suspectId: row.id }, 'Helen could not block an account');
       }
     }
-    if (blocked) {
+    // Money that reached a fraud account after it was swept (a top-up confirmed late) follows it into the reserve.
+    const deleting = await this.prisma.helenSuspect.findMany({ where: { status: 'actioned', action: 'deletion' } });
+    for (const row of deleting) {
+      const detail = (row.actionDetail ?? {}) as ActionDetail;
+      if (!detail.fraud) continue;
+      try {
+        const credits = await this.reserve.sweep(row, detail.fraud);
+        if (credits.length) await this.prisma.helenSuspect.update({ where: { id: row.id }, data: { actionDetail: { ...detail, reserve_credit_ids: [...(detail.reserve_credit_ids ?? []), ...credits.map(item => item.id)] } as Prisma.InputJsonValue } });
+      } catch (error) {
+        this.logger.warn({ err: error, suspectId: row.id }, 'Helen could not move late money to the fraud reserve');
+      }
+    }
+    if (blocked || swept) {
       await this.inbox.admins('admin.helen.suspects', {
         subject: `helen-blocked:${now.toISOString().slice(0, 13)}`,
-        title: `Helen blocked ${blocked} account${blocked === 1 ? '' : 's'}`,
-        body: 'Review her reasons, then unblock each one or mark it for deletion.',
-        link: '/helen/suspects',
+        title: swept ? `Helen closed ${swept} fraud account${swept === 1 ? '' : 's'} holding money` : `Helen blocked ${blocked} account${blocked === 1 ? '' : 's'}`,
+        body: swept
+          ? 'Their money is in the fraud reserve (Helen > Fraud reserve) and they are deleted at the next deletion run. Unblocking one gives its money back.'
+          : 'Review her reasons, then unblock each one or mark it for deletion.',
+        link: swept ? '/helen/reserve' : '/helen/suspects',
       });
     }
     const open = await this.prisma.helenSuspect.count({ where: { status: 'open' } });
-    return { candidates, reviewed, blocked, open, dropped: dropped.count };
+    return { candidates, reviewed, blocked, swept, open, dropped: dropped.count };
   }
 
   /**
@@ -485,17 +525,19 @@ export class HelenWatchService {
     });
     const counts = await this.prisma.helenSuspect.groupBy({ by: ['status'], _count: { _all: true } });
     const subjects = await this.subjects(rows);
+    const withheld = await this.reserve.bySuspect(rows.map(row => row.id));
     return {
       object: 'list' as const,
       counts: { watching: 0, open: 0, dismissed: 0, actioned: 0, ...Object.fromEntries(counts.map(row => [row.status, row._count._all])) },
-      data: rows.map(row => this.present(row, subjects.get(`${row.kind}:${row.subjectId}`) ?? null)),
+      data: rows.map(row => this.present(row, subjects.get(`${row.kind}:${row.subjectId}`) ?? null, withheld.get(row.id) ?? [])),
     };
   }
 
   async get(id: string) {
     const row = await this.row(id);
     const subjects = await this.subjects([row]);
-    return this.present(row, subjects.get(`${row.kind}:${row.subjectId}`) ?? null);
+    const withheld = await this.reserve.bySuspect([row.id]);
+    return this.present(row, subjects.get(`${row.kind}:${row.subjectId}`) ?? null, withheld.get(row.id) ?? []);
   }
 
   private async subjects(rows: HelenSuspect[]) {
@@ -544,7 +586,7 @@ export class HelenWatchService {
     return map;
   }
 
-  private present(row: HelenSuspect, subject: Subject | null) {
+  private present(row: HelenSuspect, subject: Subject | null, withheld: Withheld = []) {
     return {
       object: 'helen_suspect' as const,
       id: row.id,
@@ -560,6 +602,10 @@ export class HelenWatchService {
       first_seen_at: row.firstSeenAt.toISOString(),
       last_seen_at: row.lastSeenAt.toISOString(),
       decided_at: row.decidedAt?.toISOString() ?? null,
+      /** Why it counts as fraud, when Helen closed it for fraud. */
+      fraud: ((row.actionDetail ?? {}) as ActionDetail).fraud ?? null,
+      /** Money moved from it into the fraud reserve, each mode and currency (returned once an admin unblocked it). */
+      withheld,
       account: subject,
     };
   }
@@ -642,14 +688,54 @@ export class HelenWatchService {
     const claimed = await this.prisma.helenSuspect.updateMany({ where: { id, status: 'open', action: 'blocked' }, data: { status: 'actioned', action: 'deletion', decidedAt: now, decidedById: actorId } });
     if (!claimed.count) throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'suspect_changed', 'Another admin has just changed this account. Reload and try again.');
     const closeAt = new Date(now.getTime() + closeAfterMs);
-    const kind = row.kind === 'customer' ? 'customer' : 'user';
-    const fields = { source: 'admin', reason: input.reason.trim(), requestedById: actorId, domain: '', foundAt: now, closeAfter: closeAt, warnedAt: now, closedAt: null, clearedAt: null, clearedReason: null, keptReason: null, sparedAt: null, sparedById: null };
-    const closure = await this.prisma.emailDomainClosure.upsert({ where: { kind_subjectId: { kind, subjectId } }, create: { kind, subjectId, ...fields }, update: fields });
-    const detail = { ...((row.actionDetail ?? {}) as ActionDetail), closure_id: closure.id };
+    const closureId = await this.scheduleDeletion(row.kind, subjectId, actorId, input.reason.trim(), now, closeAt);
+    const detail = { ...((row.actionDetail ?? {}) as ActionDetail), closure_id: closureId };
     await this.prisma.helenSuspect.update({ where: { id }, data: { actionDetail: detail as Prisma.InputJsonValue } });
     await this.audit.record({ actorId, action: 'helen.account_marked_for_deletion', targetType: row.kind, targetId: row.subjectId, after: { reason: input.reason.trim(), deletes_at: closeAt.toISOString() } });
     await this.tell(people, 'delete', closeAt);
     return this.get(id);
+  }
+
+  /** Queues the account for the closures job (`email-domain-accounts`), which deletes it once `closeAt` has passed. */
+  private async scheduleDeletion(suspectKind: string, subjectId: string, actorId: string | null, reason: string, now: Date, closeAt: Date) {
+    const kind = suspectKind === 'customer' ? 'customer' : 'user';
+    const fields = { source: 'admin', reason, requestedById: actorId, domain: '', foundAt: now, closeAfter: closeAt, warnedAt: now, closedAt: null, clearedAt: null, clearedReason: null, keptReason: null, sparedAt: null, sparedById: null };
+    const closure = await this.prisma.emailDomainClosure.upsert({ where: { kind_subjectId: { kind, subjectId } }, create: { kind, subjectId, ...fields }, update: fields });
+    return closure.id;
+  }
+
+  /**
+   * A blocked account flagged for fraud that holds money: its money moved to the fraud reserve (logged with its email,
+   * name and details), then the account marked for deletion at the next deletion run (no 24-hour wait) and the person
+   * told. Claimed on the row, so a run twice does it once. True when this call did it.
+   */
+  private async sweepAndDelete(row: HelenSuspect, fraud: string, now: Date) {
+    if (row.status !== 'open' || row.action !== 'blocked') return false;
+    const people = row.kind === 'customer' ? await this.customerPeople(row.subjectId) : await this.resellerPeople(row.subjectId);
+    const subjectId = row.kind === 'customer' ? row.subjectId : people?.ownerId;
+    if (!people || !subjectId) return false;
+    // The fraud is recorded with the claim and the deletion queued before any money moves, so a sweep that fails part
+    // way is finished by the next run (the deletion waits while the account still holds money).
+    const prior = (row.actionDetail ?? {}) as ActionDetail;
+    const claimed = await this.prisma.helenSuspect.updateMany({
+      where: { id: row.id, status: 'open', action: 'blocked' },
+      data: { status: 'actioned', action: 'deletion', note: `${fraud}. ${row.note ?? ''}`.trim().slice(0, 500), decidedAt: now, decidedById: null, actionDetail: { ...prior, fraud } as Prisma.InputJsonValue },
+    });
+    if (!claimed.count) return false;
+    const closureId = await this.scheduleDeletion(row.kind, subjectId, null, `Fraud: ${fraud}`, now, now);
+    await this.prisma.helenSuspect.update({ where: { id: row.id }, data: { actionDetail: { ...prior, fraud, closure_id: closureId } as Prisma.InputJsonValue } });
+    const credits = await this.reserve.sweep(row, fraud);
+    const detail: ActionDetail = { ...prior, fraud, closure_id: closureId, reserve_credit_ids: credits.map(item => item.id) };
+    await this.prisma.helenSuspect.update({ where: { id: row.id }, data: { actionDetail: detail as Prisma.InputJsonValue } });
+    await this.audit.record({
+      actorId: null,
+      action: 'helen.fraud_funds_reserved',
+      targetType: row.kind,
+      targetId: row.subjectId,
+      after: { reason: fraud, credits: credits.map(item => ({ id: item.id, mode: item.mode, currency: item.currency, amount: Number(item.amountMinor) })), deletes_at: now.toISOString() },
+    });
+    await this.tell(people, 'fraud');
+    return true;
   }
 
   /**
@@ -671,6 +757,7 @@ export class HelenWatchService {
       data: { status: 'dismissed', action: null, actionDetail: Prisma.DbNull, dismissedScore: row.score, dismissedAiScore: row.aiScore, note: input.reason.trim(), decidedAt: new Date(), decidedById: actorId },
     });
     if (!claimed.count) throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'suspect_changed', 'Another admin has just changed this account. Reload and try again.');
+    const returned = await this.reserve.giveBack(id, actorId, input.reason.trim());
     if (detail.emails?.length) await this.prisma.blockedEmail.deleteMany({ where: { emailHash: { in: detail.emails } } });
     if (detail.phones?.length) await this.prisma.blockedRecipient.deleteMany({ where: { phone: { in: detail.phones } } });
     if (row.kind === 'customer') {
@@ -689,7 +776,7 @@ export class HelenWatchService {
         });
       }
     }
-    await this.audit.record({ actorId, action: 'helen.account_unblocked', targetType: row.kind, targetId: row.subjectId, after: { reason: input.reason.trim(), was: row.action } });
+    await this.audit.record({ actorId, action: 'helen.account_unblocked', targetType: row.kind, targetId: row.subjectId, after: { reason: input.reason.trim(), was: row.action, reserve_credits_returned: returned } });
     const people = row.kind === 'customer' ? await this.customerPeople(row.subjectId) : await this.resellerPeople(row.subjectId);
     if (people) await this.tell(people, 'restored');
     return this.get(id);
@@ -731,7 +818,8 @@ export class HelenWatchService {
   }
 }
 
-type ActionDetail = { emails?: string[]; phones?: string[]; closure_id?: string; reseller_status?: string };
+type ActionDetail = { emails?: string[]; phones?: string[]; closure_id?: string; reseller_status?: string; fraud?: string; reserve_credit_ids?: string[] };
+type Withheld = Array<{ id: string; mode: string; currency: string; amount: number; returned: boolean; created_at: string }>;
 type People = { emails: string[]; phones: string[]; account: string; support: string; ownerId: string | null };
 type Subject = {
   name: string;
@@ -754,6 +842,14 @@ class ListDto {
   kind?: SuspectKind;
 }
 
+class ReserveListDto {
+  @IsOptional() @IsIn(['live', 'test'])
+  mode?: 'live' | 'test';
+
+  @IsOptional() @IsString() @Length(1, 200)
+  q?: string;
+}
+
 class ReasonDto {
   @IsString() @Length(3, 500)
   reason: string;
@@ -771,6 +867,9 @@ class SettingsDto {
 
   @IsOptional() @IsInt() @Min(1) @Max(100)
   ai_min_score?: number;
+
+  @IsOptional() @IsBoolean()
+  fraud_sweep?: boolean;
 }
 
 /** Helen > Suspicious accounts and her watch's settings: every role reads, operations act and change them. */
@@ -781,7 +880,24 @@ class SettingsDto {
 @AdminRoles('operations', 'finance', 'support')
 @Controller('admin/helen')
 export class AdminHelenWatchController {
-  constructor(private readonly watch: HelenWatchService) {}
+  constructor(
+    private readonly watch: HelenWatchService,
+    private readonly reserve: FraudReserveService,
+  ) {}
+
+  /** The fraud reserve's balances and its credit log (operations and finance: it names the people). */
+  @Get('reserve')
+  @AdminRoles('operations', 'finance')
+  reserveList(@Query() query: ReserveListDto) {
+    return this.reserve.list(query);
+  }
+
+  /** One credit with the account's details as they were when the money was taken. */
+  @Get('reserve/:id')
+  @AdminRoles('operations', 'finance')
+  reserveCredit(@Param('id', ParseUUIDPipe) id: string) {
+    return this.reserve.get(id);
+  }
 
   @Get('suspects')
   list(@Query() query: ListDto) {

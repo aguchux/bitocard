@@ -66,6 +66,13 @@ export default function HelenSettingsPage() {
               </li>
               <li className="flex items-center justify-between gap-4 py-3">
                 <div>
+                  <p className="font-medium text-ink">Take fraud accounts’ money into the reserve</p>
+                  <p className="text-xs text-muted">An account flagged for fraud that holds money is blocked, its money moved to the fraud reserve, and deleted at the next deletion run.</p>
+                </div>
+                <Toggle label="Take fraud accounts’ money into the reserve" checked={data.fraud_sweep} disabled={!operations} onChange={value => void update({ fraud_sweep: value })} />
+              </li>
+              <li className="flex items-center justify-between gap-4 py-3">
+                <div>
                   <p className="font-medium text-ink">Helen’s score to block an account</p>
                   <p className="text-xs text-muted">Blocked when she scores it this or more, whatever the rules say.</p>
                 </div>

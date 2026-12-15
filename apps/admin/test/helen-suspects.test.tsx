@@ -13,6 +13,7 @@ vi.mock("next/navigation", () => ({
 
 const { default: SuspectsPage } = await import("@/app/(console)/helen/suspects/page");
 const { default: SettingsPage } = await import("@/app/(console)/helen/settings/page");
+const { default: ReservePage } = await import("@/app/(console)/helen/reserve/page");
 
 const slow = { timeout: 15000 };
 let roles: string[];
@@ -36,6 +37,8 @@ const suspect = (status: string, action: string | null = null) => ({
   first_seen_at: "2026-12-05T08:00:00.000Z",
   last_seen_at: "2026-12-05T09:00:00.000Z",
   decided_at: null,
+  fraud: null as string | null,
+  withheld: [] as Array<Record<string, unknown>>,
   account: { name: "Qwerty Xxxx", email: "qwerty@example.com", status: action ? "suspended" : "active", country: "NG", joined_at: "2026-12-01T08:00:00.000Z", store: { name: "BitoCard", house: true }, reseller: null, link: "/storefront/customers/c1", deletes_at: null, deletion_kept: null },
 });
 
@@ -48,7 +51,7 @@ beforeEach(() => {
   };
   roles = ["operations"];
   calls = [];
-  watch = { object: "helen_watch_settings", watch_enabled: true, min_score: 5, ai_review: true, ai_min_score: 70, ai_available: true, updated_at: "2026-12-05T08:00:00.000Z" };
+  watch = { object: "helen_watch_settings", watch_enabled: true, min_score: 5, ai_review: true, ai_min_score: 70, fraud_sweep: true, ai_available: true, updated_at: "2026-12-05T08:00:00.000Z" };
   process.env.NEXT_PUBLIC_API_URL = "http://api.test";
   vi.stubGlobal("fetch", async (input: Request) => {
     const url = new URL(input.url);
@@ -59,8 +62,18 @@ beforeEach(() => {
     if (url.pathname.startsWith("/v1/admin/helen")) calls.push({ method: input.method, path: url.pathname + url.search, body });
     if (url.pathname === "/v1/admin/helen/suspects") {
       const status = url.searchParams.get("status") ?? "open";
-      return ok({ object: "list", counts: { watching: 4, open: 1, dismissed: 0, actioned: 0 }, data: status === "open" ? [suspect("open", "blocked")] : [] });
+      const deleting = { ...suspect("actioned", "deletion"), fraud: "Helen’s verdict: fraud", withheld: [{ id: "f1", mode: "live", currency: "NGN", amount: 500000, returned: false, created_at: "2026-12-05T09:00:00.000Z" }] };
+      return ok({ object: "list", counts: { watching: 4, open: 1, dismissed: 0, actioned: 1 }, data: status === "open" ? [suspect("open", "blocked")] : status === "actioned" ? [deleting] : [] });
     }
+    if (url.pathname === "/v1/admin/helen/reserve") {
+      return ok({
+        object: "fraud_reserve",
+        mode: "live",
+        balances: [{ currency: "NGN", balance: 500000 }],
+        data: [{ object: "fraud_reserve_credit", id: "f1", suspect_id: "s1", kind: "customer", subject_id: "c1", mode: "live", currency: "NGN", amount: 500000, sources: [{ kind: "customer_wallet", amount: 500000 }], email: "qwerty@example.com", account_name: "Qwerty Xxxx", reason: "Helen’s verdict: fraud", reference: "fraud_reserve:f1", created_at: "2026-12-05T09:00:00.000Z", returned_at: null, return_reason: null, link: "/storefront/customers/c1" }],
+      });
+    }
+    if (url.pathname === "/v1/admin/helen/reserve/f1") return ok({ object: "fraud_reserve_credit", id: "f1", metadata: { kind: "customer", customer: { email: "qwerty@example.com", name: "Qwerty Xxxx" } } });
     if (url.pathname === "/v1/admin/helen/suspects/s1/delete") return ok(suspect("actioned", "deletion"));
     if (url.pathname === "/v1/admin/helen/suspects/s1/unblock") return ok(suspect("dismissed"));
     if (url.pathname === "/v1/admin/helen/watch/settings") {
@@ -110,6 +123,14 @@ describe("Helen > Suspicious accounts", () => {
     await waitFor(() => expect(calls.filter(call => call.method === "POST").at(-1)).toEqual({ method: "POST", path: "/v1/admin/helen/suspects/s1/unblock", body: { reason: "A family phone, checked" } }));
   });
 
+  test("a fraud account shows the money moved to the fraud reserve", slow, async () => {
+    show(<SuspectsPage />);
+    await screen.findByText("Qwerty Xxxx");
+    fireEvent.click(screen.getByRole("tab", { name: /Deleting/ }));
+    expect(await screen.findByText(/Moved to the fraud reserve: .*5,000/)).toBeTruthy();
+    expect(screen.getAllByRole("link", { name: "Fraud reserve" }).every(link => link.getAttribute("href") === "/helen/reserve")).toBe(true);
+  });
+
   test("support reads without acting", slow, async () => {
     roles = ["support"];
     show(<SuspectsPage />);
@@ -129,5 +150,33 @@ describe("Helen > Settings", () => {
     await waitFor(() => expect(calls.find(call => call.method === "PUT")?.body).toEqual({ ai_review: false }));
     fireEvent.change(screen.getByRole("combobox", { name: "Helen’s score to block an account" }), { target: { value: "80" } });
     await waitFor(() => expect(calls.filter(call => call.method === "PUT").at(-1)?.body).toEqual({ ai_min_score: 80 }));
+  });
+});
+
+describe("Helen > Fraud reserve", () => {
+  test("operations and finance see the balances and the credit log with each account's details", slow, async () => {
+    roles = ["finance"];
+    show(<ReservePage />);
+    expect(await screen.findByText("Held in NGN")).toBeTruthy();
+    expect((await screen.findAllByText("qwerty@example.com · Customer")).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("link", { name: "Qwerty Xxxx" })[0].getAttribute("href")).toBe("/storefront/customers/c1");
+    fireEvent.click(screen.getAllByRole("button", { name: "Details" })[0]);
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() => expect(within(dialog).getByText(/"email": "qwerty@example.com"/)).toBeTruthy());
+  });
+
+  test("support is told it cannot see the log, and nothing is fetched", slow, async () => {
+    roles = ["support"];
+    show(<ReservePage />);
+    expect(await screen.findByText(/Only operations and finance can see the fraud reserve/)).toBeTruthy();
+    expect(calls.some(call => call.path.startsWith("/v1/admin/helen/reserve"))).toBe(false);
+  });
+});
+
+describe("Helen > Settings: the fraud reserve switch", () => {
+  test("operations turn taking fraud accounts' money off", slow, async () => {
+    show(<SettingsPage />);
+    fireEvent.click(await screen.findByRole("switch", { name: "Take fraud accounts’ money into the reserve" }));
+    await waitFor(() => expect(calls.find(call => call.method === "PUT")?.body).toEqual({ fraud_sweep: false }));
   });
 });

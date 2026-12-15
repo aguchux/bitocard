@@ -955,6 +955,9 @@ enum AccountKind {
   airtime_inventory
   /// What BitoCard owes sellers for airtime received but still inside its hold, before it reaches their wallet.
   airtime_payable
+  /// BitoCard's fraud reserve, one per mode and currency: money Helen took from accounts she flagged for fraud (or
+  /// linked to fraud) before they were deleted, each move in `fraud_reserve_credits`. Given back if an admin unblocks.
+  fraud_reserve
 }
 
 /// Each time BitoCard asks a provider to open reserved accounts: written (and claimed) before the call, so a reply that
@@ -5790,6 +5793,9 @@ model HelenSettings {
   aiReview     Boolean  @default(true) @map("ai_review")
   /// Listed when her score reaches this, whatever the rules' score.
   aiMinScore   Int      @default(70) @map("ai_min_score")
+  /// An account flagged for fraud (Helen's verdict, or a blocked number) that holds money is blocked, its money moved to
+  /// the fraud reserve and the account deleted at the next deletion run.
+  fraudSweep   Boolean  @default(true) @map("fraud_sweep")
   updatedAt    DateTime @default(now()) @updatedAt @map("updated_at")
   updatedById  String?  @map("updated_by_id") @db.Uuid
 
@@ -5830,6 +5836,39 @@ model HelenSuspect {
   @@unique([kind, subjectId])
   @@index([status, score])
   @@map("helen_suspects")
+}
+
+/// Money Helen moved from an account flagged for fraud into BitoCard's fraud reserve (`FraudReserveService`): one row per
+/// account, mode and currency, with who it was (the email and name as they were) and a JSON snapshot of the account.
+model FraudReserveCredit {
+  id           String     @id @default(uuid()) @db.Uuid
+  suspectId    String?    @map("suspect_id") @db.Uuid
+  /// `customer` or `reseller`.
+  kind         String
+  subjectId    String     @map("subject_id") @db.Uuid
+  mode         LedgerMode
+  currency     String     @db.Char(3)
+  amountMinor  BigInt     @map("amount_minor")
+  /// [{ kind, amount }]: each wallet account it was taken from.
+  sources      Json
+  email        String
+  accountName  String     @map("account_name")
+  /// The account's details when the money was taken (no passwords, PINs, secrets or hashes).
+  metadata     Json
+  /// Why: Helen's verdict or the fraud link.
+  reason       String
+  /// The ledger entry's reference (`fraud_reserve:<id>`).
+  reference    String     @unique
+  createdAt    DateTime   @default(now()) @map("created_at")
+  /// Given back to the account when an admin unblocked it.
+  returnedAt   DateTime?  @map("returned_at")
+  returnedById String?    @map("returned_by_id") @db.Uuid
+  returnReason String?    @map("return_reason")
+
+  @@index([subjectId])
+  @@index([suspectId])
+  @@index([createdAt])
+  @@map("fraud_reserve_credits")
 }
 
 /// Email addresses blocked by admins (only an HMAC of the address): they can never sign up, sign in or be added to an account again.

@@ -30,6 +30,10 @@ export type HelenSuspect = {
   first_seen_at: string;
   last_seen_at: string;
   decided_at: string | null;
+  /** Why it counts as fraud, when Helen closed it for fraud (her verdict, or a link to fraud already found). */
+  fraud: string | null;
+  /** Money moved from it into the fraud reserve, per mode and currency (`returned` once an admin unblocked it). */
+  withheld: HelenWithheld[];
   account: {
     name: string;
     email: string | null;
@@ -43,8 +47,32 @@ export type HelenSuspect = {
     deletion_kept: string | null;
   } | null;
 };
+export type HelenWithheld = { id: string; mode: 'live' | 'test'; currency: string; amount: number; returned: boolean; created_at: string };
 export type HelenSuspectList = { object: 'list'; counts: Record<HelenSuspectStatus, number>; data: HelenSuspect[] };
-export type HelenWatchSettings = { object: 'helen_watch_settings'; watch_enabled: boolean; min_score: number; ai_review: boolean; ai_min_score: number; ai_available: boolean; updated_at: string };
+export type HelenWatchSettings = { object: 'helen_watch_settings'; watch_enabled: boolean; min_score: number; ai_review: boolean; ai_min_score: number; fraud_sweep: boolean; ai_available: boolean; updated_at: string };
+/** One move into the fraud reserve: who it was (as they were), how much and from which wallets. */
+export type FraudReserveCredit = {
+  object: 'fraud_reserve_credit';
+  id: string;
+  suspect_id: string | null;
+  kind: 'customer' | 'reseller';
+  subject_id: string;
+  mode: 'live' | 'test';
+  currency: string;
+  amount: number;
+  sources: Array<{ kind: string; amount: number }>;
+  email: string;
+  account_name: string;
+  reason: string;
+  reference: string;
+  created_at: string;
+  returned_at: string | null;
+  return_reason: string | null;
+  link: string;
+  /** The account's details when the money was taken (only on the single credit). */
+  metadata?: Record<string, unknown>;
+};
+export type FraudReserve = { object: 'fraud_reserve'; mode: 'live' | 'test'; balances: Array<{ currency: string; balance: number }>; data: FraudReserveCredit[] };
 
 /** Admin Support > Helen: each admin's conversations with BitoCard's internal assistant, and her index. */
 export const helenApi = bitocardApi.injectEndpoints({
@@ -78,21 +106,26 @@ export const helenApi = bitocardApi.injectEndpoints({
     }),
     unblockSuspect: build.mutation<HelenSuspect, { id: string; reason: string }>({
       query: ({ id, ...body }) => ({ url: `/v1/admin/helen/suspects/${id}/unblock`, method: 'POST', body }),
-      invalidatesTags: [{ type: 'Helen', id: 'SUSPECTS' }],
+      invalidatesTags: [{ type: 'Helen', id: 'SUSPECTS' }, { type: 'Helen', id: 'RESERVE' }],
     }),
     runHelenWatch: build.mutation<{ object: 'helen_watch_run'; report: Record<string, unknown> }, void>({
       query: () => ({ url: '/v1/admin/helen/watch/run', method: 'POST', body: {} }),
-      invalidatesTags: [{ type: 'Helen', id: 'SUSPECTS' }],
+      invalidatesTags: [{ type: 'Helen', id: 'SUSPECTS' }, { type: 'Helen', id: 'RESERVE' }],
     }),
     helenWatchSettings: build.query<HelenWatchSettings, void>({ query: () => '/v1/admin/helen/watch/settings', providesTags: [{ type: 'Helen', id: 'WATCH' }] }),
-    updateHelenWatchSettings: build.mutation<HelenWatchSettings, Partial<Pick<HelenWatchSettings, 'watch_enabled' | 'min_score' | 'ai_review' | 'ai_min_score'>>>({
+    updateHelenWatchSettings: build.mutation<HelenWatchSettings, Partial<Pick<HelenWatchSettings, 'watch_enabled' | 'min_score' | 'ai_review' | 'ai_min_score' | 'fraud_sweep'>>>({
       query: body => ({ url: '/v1/admin/helen/watch/settings', method: 'PUT', body }),
       invalidatesTags: [{ type: 'Helen', id: 'WATCH' }, { type: 'Helen', id: 'SUSPECTS' }],
     }),
+    fraudReserve: build.query<FraudReserve, { mode?: 'live' | 'test'; q?: string }>({
+      query: params => ({ url: '/v1/admin/helen/reserve', params }),
+      providesTags: [{ type: 'Helen', id: 'RESERVE' }],
+    }),
+    fraudReserveCredit: build.query<FraudReserveCredit, string>({ query: id => `/v1/admin/helen/reserve/${id}`, providesTags: (_result, _error, id) => [{ type: 'Helen', id: `RESERVE:${id}` }] }),
   }),
 });
 
-export const { useHelenSuspectsQuery, useMarkSuspectForDeletionMutation, useUnblockSuspectMutation, useRunHelenWatchMutation, useHelenWatchSettingsQuery, useUpdateHelenWatchSettingsMutation } = helenApi;
+export const { useHelenSuspectsQuery, useMarkSuspectForDeletionMutation, useUnblockSuspectMutation, useRunHelenWatchMutation, useHelenWatchSettingsQuery, useUpdateHelenWatchSettingsMutation, useFraudReserveQuery, useFraudReserveCreditQuery } = helenApi;
 
 export const { useHelenSettingsQuery, useHelenThreadsQuery, useHelenThreadQuery, useAskHelenMutation, useDeleteHelenThreadMutation, useLazyHelenSearchQuery, useHelenIndexQuery, useRunHelenIndexMutation, useRebuildHelenIndexMutation } = helenApi;
 

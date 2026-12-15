@@ -43,6 +43,7 @@ export const menus: Record<SectionKey, { title: string; items: SubNavItem[] }> =
     items: [
       { label: 'Ask Helen', href: '/helen', icon: Sparkles, roles: everyone },
       { label: 'Suspicious accounts', href: '/helen/suspects', icon: UserX, roles: everyone },
+      { label: 'Fraud reserve', href: '/helen/reserve', icon: Landmark, roles: ['operations', 'finance'] },
       { label: 'Her index', href: '/helen/sources', icon: Database, roles: everyone },
       { label: 'Implementation guides', href: '/helen/guides', icon: GraduationCap, roles: everyone },
       { label: 'Settings', href: '/helen/settings', icon: Settings, roles: everyone },

@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Clock, LockOpen, Play, Sparkles, Trash2, UserX } from "lucide-react";
-import { ActionDialog, Badge, Button, Card, errorMessage, FilterSelect, formatRelative, Notice, PageHeader, Skeleton, Tabs, type Tone } from "@bitocard/admin-ui";
+import { Clock, Landmark, LockOpen, Play, Sparkles, Trash2, UserX } from "lucide-react";
+import { ActionDialog, Badge, Button, Card, errorMessage, FilterSelect, formatMoney, formatRelative, Notice, PageHeader, Skeleton, Tabs, type Tone } from "@bitocard/admin-ui";
 import { AdminShell, AppLink, can, useAdmin } from "@bitocard/admin-ui/shell";
 import {
   type HelenSuspect,
@@ -73,6 +73,20 @@ function SuspectCard({ suspect, editable, onAct }: { suspect: HelenSuspect; edit
             </li>
           ))}
         </ul>
+        {suspect.fraud ? (
+          <p className="mt-3 flex flex-wrap items-center gap-2 rounded-xl bg-red-50 px-3 py-2 text-sm text-red-800">
+            <Landmark className="size-4 shrink-0" aria-hidden />
+            <span>{suspect.fraud}.</span>
+            {suspect.withheld.length ? (
+              <span>
+                {`${suspect.withheld.some(item => !item.returned) ? "Moved to the fraud reserve" : "Given back"}: ${suspect.withheld.map(item => formatMoney(item.amount, item.currency) + (item.mode === "test" ? " (sandbox)" : "")).join(", ")}`}
+              </span>
+            ) : null}
+            <AppLink href="/helen/reserve" className="font-semibold underline">
+              Fraud reserve
+            </AppLink>
+          </p>
+        ) : null}
         {account?.deletes_at ? (
           <p className="mt-3 flex items-center gap-2 text-sm text-red-700">
             <Clock className="size-4" aria-hidden />
@@ -182,7 +196,7 @@ export default function SuspectsPage() {
           title={pending.decision === "unblock" ? `Unblock ${name}?` : `Delete ${name} in 24 hours?`}
           description={
             pending.decision === "unblock"
-              ? "The account opens again, its address and numbers are freed and any deletion is cancelled. They are emailed that it is unblocked. Helen blocks it again only if it looks worse than now."
+              ? `The account opens again, its address and numbers are freed and any deletion is cancelled.${pending.suspect.withheld.some(item => !item.returned) ? " The money Helen moved to the fraud reserve goes back to its wallets." : ""} They are emailed that it is unblocked. Helen blocks it again only if it looks worse than now.`
               : "It stays blocked and is deleted in 24 hours: personal details removed, orders and the ledger kept. It waits while money or open orders remain. They are emailed with the time. You can still unblock it until then."
           }
           confirmLabel={pending.decision === "unblock" ? "Unblock" : "Mark for deletion"}

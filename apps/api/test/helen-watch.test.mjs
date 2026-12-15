@@ -154,6 +154,84 @@ describe("Helen's watch", () => {
     assert.equal((await operations.post(`/v1/admin/helen/suspects/${row.id}/unblock`, { reason: 'Too late' })).json.error.code, 'account_closed');
   });
 
+  test('an account flagged for fraud that holds money is blocked, its money moved to the fraud reserve and logged, and deleted at the next run', async () => {
+    const ledger = server.app.get((await import('../dist/ledger/ledger.service.js')).LedgerService);
+    const fund = (shopper, kind, currency, amount) =>
+      ledger.post({
+        mode: 'live',
+        type: 'adjustment',
+        reference: `test-fund:${shopper.id}:${kind}:${currency}`,
+        description: 'Test funds',
+        lines: [
+          { account: { kind: 'adjustments', currency }, debit: amount },
+          { account: { kind, currency, customerId: shopper.id }, credit: amount },
+        ],
+      });
+    const balance = async (shopper, kind, currency) => (await prisma.ledgerAccount.findFirst({ where: { customerId: shopper.id, kind, currency, mode: 'live' } }))?.balanceMinor ?? 0n;
+    // Scores alone would only watch these accounts: the money and the fraud flag decide.
+    await prisma.helenSettings.update({ where: { id: 1 }, data: { minScore: 50, aiMinScore: 95, watchEnabled: true } });
+    await prisma.helenSuspect.deleteMany({});
+
+    const thief = await customer('Zzzz Qqqq');
+    const linked = await customer('Amaka Eze');
+    const poor = await customer('Xxxx Wwww');
+    await fund(thief, 'customer_wallet', 'NGN', 500000n);
+    await fund(thief, 'customer_wallet_held', 'USD', 2500n);
+    await fund(linked, 'customer_wallet', 'NGN', 120000n);
+    // Linked to fraud: it tops up a number already on the blocked list. Helen herself finds nothing wrong.
+    await prisma.blockedRecipient.create({ data: { phone: '+2348039990077', reason: 'Fraud ring' } });
+    await topsUp(linked, '+2348039990077');
+    ai.state.respond = body =>
+      /Zzzz Qqqq|Xxxx Wwww/.test(JSON.stringify(body)) ? { text: '{"score": 82, "verdict": "fraud", "reasons": ["A keyboard-mash name"]}' } : { text: '{"score": 10, "verdict": "clear", "reasons": ["Looks ordinary"]}' };
+
+    const report = await watch.run();
+    assert.equal(report.swept, 2, JSON.stringify(report));
+    const rows = (await support.get('/v1/admin/helen/suspects?status=actioned')).json.data;
+    const thiefRow = rows.find(item => item.subject_id === thief.id);
+    const linkedRow = rows.find(item => item.subject_id === linked.id);
+    assert.deepEqual([thiefRow.action, thiefRow.fraud], ['deletion', 'Helen’s verdict: fraud']);
+    assert.match(linkedRow.fraud, /^Linked to fraud: Has or tops up a blocked number/);
+    assert.deepEqual(thiefRow.withheld.map(item => [item.currency, item.amount, item.returned]).sort(), [['NGN', 500000, false], ['USD', 2500, false]]);
+    // A fraud flag with nothing to take keeps the scores' rule: watched, not blocked.
+    const poorRow = await prisma.helenSuspect.findFirst({ where: { subjectId: poor.id } });
+    assert.equal(poorRow.status, 'watching');
+
+    // The wallets are empty; the reserve holds it, one credit per currency with the email, name and details.
+    assert.deepEqual([await balance(thief, 'customer_wallet', 'NGN'), await balance(thief, 'customer_wallet_held', 'USD')], [0n, 0n]);
+    assert.equal((await prisma.ledgerAccount.findFirst({ where: { kind: 'fraud_reserve', mode: 'live', currency: 'NGN' } })).balanceMinor, 620000n);
+    assert.equal((await support.get('/v1/admin/helen/reserve')).status, 403, 'support cannot read the log: it names people');
+    const reserve = await operations.get('/v1/admin/helen/reserve');
+    assert.equal(reserve.status, 200, JSON.stringify(reserve.json));
+    assert.deepEqual(reserve.json.balances, [{ currency: 'NGN', balance: 620000 }, { currency: 'USD', balance: 2500 }]);
+    const credit = reserve.json.data.find(item => item.subject_id === thief.id && item.currency === 'NGN');
+    assert.deepEqual([credit.email, credit.account_name, credit.amount, credit.sources], [thief.email, 'Zzzz Qqqq', 500000, [{ kind: 'customer_wallet', amount: 500000 }]]);
+    const full = await operations.get(`/v1/admin/helen/reserve/${credit.id}`);
+    assert.equal(full.json.metadata.customer.email, thief.email);
+    assert.ok(!JSON.stringify(full.json.metadata).match(/password|pin_hash|pinHash|passwordHash/i), 'no secrets in the snapshot');
+    assert.equal((await operations.get(`/v1/admin/helen/reserve?q=${encodeURIComponent(thief.email)}`)).json.data.length, 2);
+    assert.ok(await prisma.auditLog.findFirst({ where: { action: 'helen.fraud_funds_reserved', targetId: thief.id } }));
+    assert.ok((await outbox()).some(item => item.to === thief.email && /is closed/.test(item.subject)));
+    assert.ok(await prisma.blockedEmail.count());
+    // Running again moves nothing twice.
+    assert.equal((await watch.run()).swept, 0);
+
+    // Unblocked by an admin: the money comes back (a hold's money released to the wallet), the credits marked returned.
+    const unblocked = await operations.post(`/v1/admin/helen/suspects/${linkedRow.id}/unblock`, { reason: 'Shared phone in a family' });
+    assert.equal(unblocked.status, 200, JSON.stringify(unblocked.json));
+    assert.equal(await balance(linked, 'customer_wallet', 'NGN'), 120000n);
+    assert.ok(unblocked.json.withheld.every(item => item.returned));
+    assert.equal((await prisma.ledgerAccount.findFirst({ where: { kind: 'fraud_reserve', mode: 'live', currency: 'NGN' } })).balanceMinor, 500000n);
+    assert.equal((await ledger.check()).ok, true, 'the books still balance');
+
+    // The next deletion run deletes the fraud account (no 24-hour wait: its money is already out).
+    const closures = server.app.get((await import('../dist/email-domains/accounts.js')).EmailDomainAccountsService);
+    await closures.run(new Date(Date.now() + 60 * 1000));
+    assert.ok((await prisma.customer.findUniqueOrThrow({ where: { id: thief.id } })).deletedAt);
+    // The log keeps who it was after the account is gone.
+    assert.equal((await operations.get(`/v1/admin/helen/reserve/${credit.id}`)).json.email, thief.email);
+    await prisma.helenSettings.update({ where: { id: 1 }, data: { minScore: 5, aiMinScore: 70 } });
+  });
+
   test('the settings are operations’, and the watch off finds and blocks nothing', async () => {
     const settings = await support.get('/v1/admin/helen/watch/settings');
     assert.deepEqual([settings.json.watch_enabled, settings.json.min_score, settings.json.ai_review, settings.json.ai_min_score, settings.json.ai_available], [true, 5, true, 70, true]);

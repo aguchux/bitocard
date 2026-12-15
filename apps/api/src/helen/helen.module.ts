@@ -5,6 +5,7 @@ import { GuidesModule } from '../guides/guides.controller.js';
 import { SettingsModule } from '../settings/settings.module.js';
 import { SupportModule } from '../support/support.module.js';
 import { AdminHelenController } from './helen.controller.js';
+import { FraudReserveService } from './fraud-reserve.js';
 import { HelenService } from './helen.service.js';
 import { HelenIndexService } from './index.service.js';
 import { AdminHelenWatchController, HelenWatchService } from './watch.js';
@@ -19,7 +20,7 @@ import { ResellerHelenService } from './reseller/reseller-helen.service.js';
 @Module({
   imports: [SupportModule, GuidesModule, DevelopersModule, ResellerInsightsModule, SettingsModule],
   controllers: [AdminHelenController, AdminHelenWatchController, ResellerHelenController],
-  providers: [HelenIndexService, HelenService, HelenWatchService, HelenAccountIndex, ResellerHelenService],
+  providers: [HelenIndexService, HelenService, HelenWatchService, FraudReserveService, HelenAccountIndex, ResellerHelenService],
   exports: [HelenIndexService, HelenService, HelenWatchService],
 })
 export class HelenModule {}
