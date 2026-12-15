@@ -153,6 +153,7 @@ export const notificationTypes = {
   'admin.airtime.purchase_paid': { realm: 'admin', roles: ['operations'], severity: 'warning', label: 'Airtime to send to a buyer' },
   'admin.airtime.overdue': { realm: 'admin', roles: ['operations'], severity: 'warning', label: 'Airtime trade past its hour' },
   'admin.airtime.seller_paused': { realm: 'admin', roles: ['operations'], severity: 'warning', label: 'An airtime seller was paused after strikes' },
+  'admin.catalogue.sync_attention': { realm: 'admin', roles: ['operations'], severity: 'warning', label: 'Nightly catalogue sync needs a look' },
   'admin.supplier.funded': { realm: 'admin', roles: ['finance', 'operations'], severity: 'info', label: 'Supplier funded by hand' },
 
   // Storefront customers (baselined: sent once customer accounts exist) -----------------------------------------------

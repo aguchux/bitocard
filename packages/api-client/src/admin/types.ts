@@ -390,6 +390,9 @@ export type AdminProduct = {
   /** Shown on BitoCard's own store (bitocard.com). Resellers' catalogues are not affected. */
   listed: boolean;
   listed_at: string | null;
+  /** An enabled supplier offered it at the last nightly sync, and since when that holds. */
+  supplied: boolean;
+  supplied_changed_at: string | null;
   /** The brand's gift card design (uploaded, registry or bundled), shown when the product has no image of its own. */
   card_url: string | null;
   offers: SupplierOffer[];
@@ -398,7 +401,7 @@ export type AdminProduct = {
 export type GiftCardCategory = 'online_marketplaces' | 'travel' | 'food_groceries' | 'restaurants_delivery' | 'gaming' | 'gasoline_automotive' | 'transportation' | 'electronics' | 'fashion' | 'privacy_tools' | 'ai' | 'department_stores' | 'multi_brand' | 'entertainment' | 'music_streaming' | 'home_diy' | 'health_beauty' | 'sports_outdoors' | 'gifts_experiences' | 'kids' | 'crypto_payments' | 'app_stores_mobile' | 'books_learning';
 export type GiftCardRedemptionChannel = 'online' | 'in_store' | 'app' | 'phone';
 export type GiftCardFacets = { object: 'gift_card_facets'; categories: Array<{ code: GiftCardCategory; name: string; products: number }>; redemption_channels: Array<{ code: GiftCardRedemptionChannel; name: string; products: number }>; ratings: Array<{ minimum: number; products: number }>; unclassified: number };
-export type AdminProductFilter = { category?: ProductCategory; country?: string; gift_category?: GiftCardCategory; redeemable?: GiftCardRedemptionChannel; rating_min?: number; q?: string; supplier?: string; listed?: boolean };
+export type AdminProductFilter = { category?: ProductCategory; country?: string; gift_category?: GiftCardCategory; redeemable?: GiftCardRedemptionChannel; rating_min?: number; q?: string; supplier?: string; listed?: boolean; /** An enabled supplier offers it now (read live), or none does. */ supplied?: boolean };
 export type ProductCountry = { code: string; name: string };
 /** Products, with how many match the filters and how many of those are listed. */
 export type AdminProductList = List<AdminProduct> & { total: number; listed: number };

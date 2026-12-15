@@ -1410,6 +1410,7 @@ model Supplier {
   products             SupplierProduct[]
   fundingMovements     SupplierFundingMovement[]
   syncRuns             SupplierSyncRun[]
+  catalogueRunSteps    CatalogueRunSupplier[]
 
   @@map("suppliers")
 }
@@ -1445,6 +1446,54 @@ model SupplierSyncRun {
 
   @@index([supplierCode, startedAt])
   @@map("supplier_sync_runs")
+}
+
+/// A catalogue sync of every enabled supplier: the nightly one (one a day) or an admin's Run now. Each supplier is a
+/// step taken one at a time (leased), so a restart or deploy carries on; the end records what changed for listings.
+model CatalogueRun {
+  id          String                 @id @default(uuid()) @db.Uuid
+  /// nightly or admin.
+  trigger     String
+  /// The UTC day of a nightly run (one per day).
+  runDate     DateTime?              @unique @map("run_date") @db.Date
+  /// running, finishing or done.
+  status      String                 @default("running")
+  startedById String?                @map("started_by_id") @db.Uuid
+  /// Resellers' own supplier syncs (nightly runs only).
+  own         Json?
+  /// Product counts after the run: listed and unlisted, supplied or not, and what changed.
+  summary     Json?
+  /// Products that changed (at most 200 of each): went off supply, came back, new and not listed.
+  changes     Json?
+  claimedAt   DateTime?              @map("claimed_at")
+  startedAt   DateTime               @default(now()) @map("started_at")
+  finishedAt  DateTime?              @map("finished_at")
+  steps       CatalogueRunSupplier[]
+
+  @@index([startedAt])
+  @@index([status])
+  @@map("catalogue_runs")
+}
+
+/// One supplier's part of a catalogue run.
+model CatalogueRunSupplier {
+  id           String       @id @default(uuid()) @db.Uuid
+  runId        String       @map("run_id") @db.Uuid
+  supplierCode String       @map("supplier_code")
+  /// pending, running, waiting (a chunked sync the supplier-sync job takes), done, failed or skipped.
+  status       String       @default("pending")
+  /// The chunked sync started for it.
+  syncRunId    String?      @map("sync_run_id") @db.Uuid
+  result       Json?
+  error        String?
+  claimedAt    DateTime?    @map("claimed_at")
+  startedAt    DateTime?    @map("started_at")
+  finishedAt   DateTime?    @map("finished_at")
+  run          CatalogueRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  supplier     Supplier     @relation(fields: [supplierCode], references: [code], onDelete: Cascade)
+
+  @@unique([runId, supplierCode])
+  @@map("catalogue_run_suppliers")
 }
 
 /// Which supplier BitoCard uses for which category in which market (the reseller's country). Configuration, not code.
@@ -1554,6 +1603,10 @@ model Product {
   imageUrl                     String?                       @map("image_url")
   /// Admin switch; inactive products are hidden and cannot be quoted.
   active                       Boolean                       @default(true)
+  /// Whether an enabled supplier had an available offer for it at the last nightly sync, and when that last changed
+  /// (so a listed product the suppliers stopped offering, or a new one nobody listed yet, is tracked).
+  supplied                     Boolean                       @default(false)
+  suppliedChangedAt            DateTime?                     @map("supplied_changed_at")
   createdAt                    DateTime                      @default(now()) @map("created_at")
   updatedAt                    DateTime                      @updatedAt @map("updated_at")
   supplierProducts             SupplierProduct[]

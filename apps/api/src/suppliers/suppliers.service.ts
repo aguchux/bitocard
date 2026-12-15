@@ -24,6 +24,8 @@ const maxChunkFailures = 5;
 /** How long one `supplier-sync` job run keeps taking chunks before returning (the next run carries on). */
 const jobBudgetMs = 4 * 60 * 1000;
 const batchSize = 500;
+/** A product an enabled supplier offers now. */
+const liveSupplied: Prisma.ProductWhereInput = { supplierProducts: { some: { available: true, supplier: { enabled: true } } } };
 /** The latest chunked sync, shown with the supplier. */
 const latestRun = { orderBy: { startedAt: 'desc' as const }, take: 1 };
 
@@ -115,7 +117,7 @@ export function offerChanged(
 }
 
 /** The admin's product filters (Catalog > Products). */
-export type ProductFilter = { category?: ProductCategory; country?: string; gift_category?: GiftCardCategory; redeemable?: GiftCardRedemptionChannel; rating_min?: number; q?: string; supplier?: string; listed?: boolean };
+export type ProductFilter = { category?: ProductCategory; country?: string; gift_category?: GiftCardCategory; redeemable?: GiftCardRedemptionChannel; rating_min?: number; q?: string; supplier?: string; listed?: boolean; supplied?: boolean };
 
 export type SupplierUpdate = Partial<{
   enabled: boolean;
@@ -407,6 +409,35 @@ export class SuppliersService {
     return results;
   }
 
+  /**
+   * One supplier's step in a catalogue run: a whole catalogue is synced here and its result returned; a chunked one is
+   * only started (the supplier-sync job takes it a chunk at a time) and its run named. Not set up, in its sandbox or
+   * without markets is `skipped` with why, never a failure.
+   */
+  async catalogueStep(code: string): Promise<{ status: 'done'; result: unknown } | { status: 'waiting'; syncRunId: string } | { status: 'skipped'; reason: string }> {
+    let adapter: SupplierAdapter;
+    try {
+      ({ adapter } = await this.syncable(code));
+    } catch (error) {
+      if (error instanceof ApiError && error.code !== 'resource_missing') return { status: 'skipped', reason: error.message };
+      throw error;
+    }
+    if (adapter.catalogueChunk) {
+      const run = await this.startRun(code);
+      return { status: 'waiting', syncRunId: run.id };
+    }
+    return { status: 'done', result: await this.sync(code) };
+  }
+
+  /** A chunked sync started by a catalogue run: still going, or how it ended. */
+  async chunkedOutcome(id: string): Promise<{ status: 'running' } | { status: 'done'; result: unknown } | { status: 'failed'; error: string }> {
+    const run = await this.prisma.supplierSyncRun.findUnique({ where: { id } });
+    if (!run) return { status: 'failed', error: 'The sync run is gone.' };
+    if (run.status === 'running') return { status: 'running' };
+    if (run.status === 'failed') return { status: 'failed', error: run.lastError ?? 'The supplier catalogue could not be fetched.' };
+    return { status: 'done', result: await this.runResult(id) };
+  }
+
   // -- Chunked syncs (Prestmit) ---------------------------------------------------------------------------------
 
   /** The running chunked sync of a supplier, or a new one. Offers saved from `startedAt` on count as seen. */
@@ -661,6 +692,8 @@ export class SuppliersService {
       ...(filter.supplier ? { supplierProducts: { some: { supplierCode: filter.supplier } } } : {}),
       ...(filter.listed === undefined ? {} : { listed: filter.listed }),
       AND: [
+        // Read live, not from the nightly record, so a list made after a sync is exact.
+        ...(filter.supplied === undefined ? [] : [filter.supplied ? liveSupplied : { NOT: liveSupplied }]),
         ...(filter.country ? [{ OR: filter.category === 'gift_cards' || filter.gift_category || filter.redeemable
           ? [{ giftCardCountries: { has: filter.country.toUpperCase() } }, { country: filter.country.toUpperCase() }]
           : [{ country: filter.country.toUpperCase() }] }] : []),
@@ -714,6 +747,9 @@ export class SuppliersService {
         /** Shown on BitoCard's own store. */
         listed: product.listed,
         listed_at: product.listedAt?.toISOString() ?? null,
+        /** At the last nightly sync: an enabled supplier offered it, and since when that holds. */
+        supplied: product.supplied,
+        supplied_changed_at: product.suppliedChangedAt?.toISOString() ?? null,
         offers: product.supplierProducts.map(offer => ({
           id: offer.id,
           supplier: offer.supplierCode,

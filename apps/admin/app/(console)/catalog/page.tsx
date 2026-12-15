@@ -164,6 +164,8 @@ function ListingButton({ product, editable, onPrice }: { product: AdminProduct; 
 }
 
 type Listing = "" | "listed" | "unlisted";
+/** Whether an enabled supplier offers the product now. */
+type Supply = "" | "supplied" | "unsupplied";
 
 export default function ProductsPage() {
   // useSearchParams needs a Suspense boundary (a supplier's card links here with ?supplier=<code>).
@@ -176,14 +178,19 @@ export default function ProductsPage() {
 
 function Products() {
   const admin = useAdmin();
-  const linkedSupplier = useSearchParams().get("supplier") ?? "";
+  const params = useSearchParams();
+  const linkedSupplier = params.get("supplier") ?? "";
+  // The nightly sync's card links here with ?listed= and ?supplied=.
+  const linkedListing: Listing = params.get("listed") === "true" ? "listed" : params.get("listed") === "false" ? "unlisted" : "";
+  const linkedSupply: Supply = params.get("supplied") === "true" ? "supplied" : params.get("supplied") === "false" ? "unsupplied" : "";
   const [country, setCountry] = useState("");
   const [category, setCategory] = useState<"" | ProductCategory>("");
   const [giftCategory, setGiftCategory] = useState<GiftCardCategory | "">("");
   const [redeemable, setRedeemable] = useState<GiftCardRedemptionChannel | "">("");
   const [rating, setRating] = useState("");
   const [supplier, setSupplier] = useState(linkedSupplier);
-  const [listing, setListing] = useState<Listing>("");
+  const [listing, setListing] = useState<Listing>(linkedListing);
+  const [supply, setSupply] = useState<Supply>(linkedSupply);
   const [search, setSearch] = useState("");
   const q = useDebouncedValue(search.trim());
   const [open, setOpen] = useState<AdminProduct | null>(null);
@@ -200,6 +207,7 @@ function Products() {
     rating_min: rating ? Number(rating) : undefined,
     supplier: supplier || undefined,
     listed: listing === "" ? undefined : listing === "listed",
+    supplied: supply === "" ? undefined : supply === "supplied",
     q: q.length >= 2 ? q : undefined,
   };
   const products = useProductsInfiniteQuery(filter);
@@ -275,6 +283,17 @@ function Products() {
                 { value: "", label: "Listed or not" },
                 { value: "listed", label: "Listed" },
                 { value: "unlisted", label: "Not listed" },
+              ]}
+            />
+            <FilterSelect
+              id="supply"
+              label="Supplied"
+              value={supply}
+              onChange={value => setSupply(value as Supply)}
+              options={[
+                { value: "", label: "Supplied or not" },
+                { value: "supplied", label: "A supplier offers it" },
+                { value: "unsupplied", label: "No supplier offers it" },
               ]}
             />
             <label className="relative flex min-w-56 flex-1 items-center">

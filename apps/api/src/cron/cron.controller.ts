@@ -33,7 +33,7 @@ import { WebhookDeliveryService } from '../webhooks/delivery.service.js';
 import { RequestLogsService } from '../developers/request-logs.js';
 import { IdentityService } from '../identity/identity.service.js';
 import { KycService } from '../kyc/kyc.service.js';
-import { OwnSuppliersService } from '../reseller-integrations/own-suppliers.service.js';
+import { CatalogueRunsService } from '../suppliers/catalogue-runs.js';
 import { InboxService } from '../notifications/inbox.service.js';
 import { PushService } from '../notifications/push.service.js';
 import { MediaService } from '../media/media.service.js';
@@ -73,7 +73,7 @@ export class CronController {
     identity: IdentityService,
     kyc: KycService,
     supplierWebhooks: SupplierWebhooksService,
-    ownSuppliers: OwnSuppliersService,
+    catalogueRuns: CatalogueRunsService,
     inbox: InboxService,
     push: PushService,
     media: MediaService,
@@ -165,10 +165,13 @@ export class CronController {
       domains: async () => ({ store_addresses: await storeHosts.job(), store_visits: await storeVisits.cleanup(), live_without_domain: await domains.liveStoresWithoutDomain(), ...(await domains.run()) }),
       /** Every 2 minutes: check orders the suppliers have not confirmed, and repair interrupted completions. */
       orders: () => orders.checkDue(),
-      /** Daily: refresh supplier catalogues and costs, BitoCard's and resellers' own. */
-      catalogue: async () => ({ suppliers: await suppliers.syncAll(), own: await ownSuppliers.syncAll() }),
-      /** Every minute: carry on catalogue syncs done a chunk at a time (Prestmit's) from where they stopped. */
-      'supplier-sync': () => suppliers.continueRuns(),
+      /**
+       * Nightly: every enabled supplier's catalogue synced (a tracked run, a supplier at a time), then resellers' own,
+       * then each product's supply recorded so listed products no supplier offers and new unlisted ones are tracked.
+       */
+      catalogue: () => catalogueRuns.nightly(),
+      /** Every minute: carry on catalogue syncs done a chunk at a time (Prestmit's), and any catalogue run left part done. */
+      'supplier-sync': async () => ({ ...(await suppliers.continueRuns()), catalogue: await catalogueRuns.continueRuns() }),
       /** Every minute: send the outbox and due webhook retries (runs also start right after each change). */
       webhooks: () => webhooks.run(),
       /**

@@ -79,6 +79,8 @@ export const notIndexed: Record<string, { reason: LeftOutReason; note?: string }
   OrderAccess: { reason: 'secret' },
   OrderAccessCode: { reason: 'secret' },
   VpnReconciliation: { reason: 'log', note: 'Orders > VPN access' },
+  CatalogueRun: { reason: 'log', note: 'the nightly catalogue sync, Catalog > Suppliers' },
+  CatalogueRunSupplier: { reason: 'part_of', note: 'catalogue run' },
   Event: { reason: 'log', note: 'webhook events, 30 days' },
   WebhookDelivery: { reason: 'log' },
   WebhookAttempt: { reason: 'log' },

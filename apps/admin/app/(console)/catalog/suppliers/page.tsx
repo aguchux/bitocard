@@ -6,6 +6,7 @@ import { Badge, Button, Card, CardHeader, categoryName, EmptyState, ErrorState, 
 import { AdminShell, AppLink, can, useAdmin } from "@bitocard/admin-ui/shell";
 import { type ProductCategory, type Supplier, useCountriesQuery, useSetSupplierMarketMutation, useSuppliersQuery, useSyncSupplierMutation, useUpdateSupplierMutation } from "@bitocard/api-client/admin";
 import { healthOf } from "../supplier-health";
+import { CatalogueRunsCard } from "@/components/catalogue-runs";
 
 type Filter = "live" | "all";
 
@@ -216,6 +217,7 @@ function SupplierCard({ supplier }: { supplier: Supplier }) {
 }
 
 export default function SuppliersPage() {
+  const admin = useAdmin();
   const [polling, setPolling] = useState(false);
   // While a chunked sync runs, its progress is read again every 10 seconds.
   const { data, error, isFetching, refetch } = useSuppliersQuery(undefined, { pollingInterval: polling ? 10_000 : 0, skipPollingIfUnfocused: true });
@@ -230,6 +232,7 @@ export default function SuppliersPage() {
   return (
     <AdminShell section="catalog" current="/catalog/suppliers" crumbs={[{ label: "Catalog", href: "/catalog" }, { label: "Suppliers" }]}>
       <PageHeader title="Suppliers" description="Every supplier in the registry, its funding profile, and whether BitoCard uses it. Which suppliers are live is configuration, not code." />
+      <CatalogueRunsCard operator={can(admin, "operations")} />
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div className="min-w-0 sm:flex-1">
           <Tabs

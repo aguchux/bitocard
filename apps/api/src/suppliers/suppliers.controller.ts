@@ -52,6 +52,8 @@ class ProductFilterFields {
   @IsOptional() @Matches(/^[a-z0-9_]{2,40}$/) supplier?: string;
   /** Listed on BitoCard's store, or not. */
   @IsOptional() @Transform(toBoolean) @IsBoolean() listed?: boolean;
+  /** An enabled supplier offers it now, or none does. */
+  @IsOptional() @Transform(toBoolean) @IsBoolean() supplied?: boolean;
 }
 
 class ProductFilterDto extends PageDto {
@@ -63,6 +65,7 @@ class ProductFilterDto extends PageDto {
   @IsOptional() @IsString() @Length(1, 60) q?: string;
   @IsOptional() @Matches(/^[a-z0-9_]{2,40}$/) supplier?: string;
   @IsOptional() @Transform(toBoolean) @IsBoolean() listed?: boolean;
+  @IsOptional() @Transform(toBoolean) @IsBoolean() supplied?: boolean;
 }
 
 class ListingDto {
