@@ -25,6 +25,13 @@ jest.mock('@/lib/api', () => {
 // Icons draw nothing in tests (their package is ES modules only).
 jest.mock('lucide-react-native', () => new Proxy({ __esModule: true }, { get: (target, name) => (name === '__esModule' ? true : () => null) }));
 
+// Lottie animations draw nothing in tests (native views); the stand-in keeps the props, so tests can read them.
+jest.mock('lottie-react-native', () => {
+  const { View } = jest.requireActual('react-native');
+  const { createElement } = jest.requireActual('react');
+  return { __esModule: true, default: (props: Record<string, unknown>) => createElement(View, { testID: 'lottie', autoPlay: props.autoPlay, progress: props.progress }) };
+});
+
 // Money steps: Face ID or the fingerprint says yes unless a test says otherwise.
 jest.mock('expo-local-authentication', () => ({
   SecurityLevel: { NONE: 0, SECRET: 1, BIOMETRIC_WEAK: 2, BIOMETRIC_STRONG: 3 },

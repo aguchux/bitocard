@@ -1,15 +1,41 @@
 import { Redirect, router } from 'expo-router';
+import { useEffect, useState } from 'react';
 import { Image, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button, inter, T, useTheme } from '@/components/ui';
+import { WelcomeSlides } from '@/components/welcome-slides';
 import { useAccount } from '@/lib/account';
+import { markWelcomeSlidesSeen, welcomeSlidesSeen } from '@/lib/onboarding';
 
-/** Signed out: what BitoCard is, then Create an account or Sign in. */
+/**
+ * Signed out: on this phone's first launch, the three welcome slides; after them (or skipping them), what BitoCard is,
+ * then Create an account or Sign in.
+ */
 export default function Welcome() {
   const theme = useTheme();
   const { customer } = useAccount();
+  const [slides, setSlides] = useState<boolean | undefined>(undefined);
+
+  useEffect(() => {
+    let live = true;
+    void welcomeSlidesSeen().then(seen => live && setSlides(!seen));
+    return () => {
+      live = false;
+    };
+  }, []);
+
   if (customer) return <Redirect href="/" />;
+  // The navy page while the phone says whether the slides were seen (a moment), so nothing flashes.
+  if (slides === undefined) return <View style={{ flex: 1, backgroundColor: theme.navy }} />;
+  if (slides) {
+    const leave = (then?: () => void) => {
+      void markWelcomeSlidesSeen();
+      setSlides(false);
+      then?.();
+    };
+    return <WelcomeSlides onSkip={() => leave()} onCreate={() => leave(() => router.push('/signup'))} onSignIn={() => leave(() => router.push('/signin'))} />;
+  }
   return (
     <SafeAreaView style={[styles.page, { backgroundColor: theme.navy }]}>
       <View style={styles.brand}>
