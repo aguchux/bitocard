@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 
+import { AddRewardCard } from '@/components/reward-card';
 import { inter, T, useTheme } from '@/components/ui';
 import { formatMoney } from '@/lib/money';
 import type { SpinRewards, Wallet } from '@/lib/types';
@@ -41,8 +42,10 @@ export function WalletCards({ wallet, spins, loading }: { wallet?: Wallet; spins
   const { width } = useWindowDimensions();
   const [current, setCurrent] = useState(0);
   const cards = balanceCards(wallet, spins);
+  // The blank card with a plus (cash out) always ends the row, so there is always one to slide to.
+  const count = cards.length + 1;
   // The page has 20 points each side; the row runs to the screen's edges.
-  const cardWidth = cards.length > 1 ? width - 40 - peek : width - 40;
+  const cardWidth = width - 40 - peek;
   const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => setCurrent(Math.round(event.nativeEvent.contentOffset.x / (cardWidth + gap)));
 
   if (!cards.length) {
@@ -86,14 +89,13 @@ export function WalletCards({ wallet, spins, loading }: { wallet?: Wallet; spins
             </Pressable>
           </View>
         ))}
+        <AddRewardCard width={cardWidth} compact onPress={() => router.push('/cash-out')} />
       </ScrollView>
-      {cards.length > 1 ? (
-        <View style={styles.dots} accessible accessibilityLabel={`Card ${Math.min(current, cards.length - 1) + 1} of ${cards.length}`}>
-          {cards.map((card, index) => (
-            <View key={card.key} style={[styles.dot, { backgroundColor: index === current ? theme.pink : theme.line, width: index === current ? 18 : 7 }]} />
-          ))}
-        </View>
-      ) : null}
+      <View style={styles.dots} accessible accessibilityLabel={`Card ${Math.min(current, count - 1) + 1} of ${count}`}>
+        {[...cards.map(card => card.key), 'cash-out'].map((key, index) => (
+          <View key={key} style={[styles.dot, { backgroundColor: index === current ? theme.pink : theme.line, width: index === current ? 18 : 7 }]} />
+        ))}
+      </View>
     </View>
   );
 }

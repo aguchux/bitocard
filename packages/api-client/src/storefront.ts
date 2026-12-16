@@ -519,6 +519,11 @@ export type StoreWithdrawal = {
   currency: string;
   account: { kind: string; name: string; detail: string } | null;
   failure_reason: string | null;
+  /** The reward's email once paid: SCHEDULED, PENDING, SUCCEEDED, FAILED, or CANCELED (the money returned). */
+  delivery_status?: 'SCHEDULED' | 'PENDING' | 'SUCCEEDED' | 'FAILED' | 'CANCELED' | null;
+  delivery_label?: string | null;
+  /** The email bounced: it can be sent again. */
+  can_resend?: boolean;
   created_at: string;
   completed_at: string | null;
 };

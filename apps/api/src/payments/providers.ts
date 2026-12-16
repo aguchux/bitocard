@@ -108,7 +108,16 @@ export interface ReservedAccountProvider {
   createReservedAccount(input: ReservedAccountInput): Promise<ReservedAccountDetails[]>;
 }
 
-export type TransferResult = { status: 'paid' | 'failed' | 'pending'; providerTransferId: string; fee: bigint; failureReason?: string; reference?: string };
+export type TransferResult = {
+  status: 'paid' | 'failed' | 'pending';
+  providerTransferId: string;
+  fee: bigint;
+  failureReason?: string;
+  reference?: string;
+  /** Tremendous only: the reward the order made and how its delivery stands (`SCHEDULED`, `PENDING`, `SUCCEEDED`, `FAILED`). */
+  rewardId?: string;
+  deliveryStatus?: string;
+};
 
 /** Bank payouts. */
 export interface TransferProvider {

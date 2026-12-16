@@ -5,7 +5,7 @@ import { ChevronLeft, Gift, ShieldCheck } from "lucide-react";
 import { formatCurrency } from "@bitocard/api-client/money";
 import { AddTremendousForm, WithdrawForm } from "@/components/app/withdraw-forms";
 import { currentCustomer } from "@/lib/customer";
-import { myWithdrawals, removeWithdrawalAccount, simulateWithdrawal, withdrawalAccounts, withdrawals } from "@/lib/withdrawals";
+import { myWithdrawals, removeWithdrawalAccount, resendWithdrawal, simulateWithdrawal, withdrawalAccounts, withdrawals } from "@/lib/withdrawals";
 
 export const metadata: Metadata = { title: "Withdraw", robots: { index: false, follow: false } };
 
@@ -141,9 +141,18 @@ export default async function WithdrawPage() {
                       <p className="font-semibold">{formatCurrency(item.amount, item.currency)}</p>
                       <p className="text-slate-500">{new Date(item.created_at).toUTCString().replace(":00 GMT", " UTC")}</p>
                       {item.failure_reason ? <p className="text-red-700">{item.failure_reason}</p> : null}
+                      {item.status === "paid" && item.delivery_label ? <p className={item.delivery_status === "FAILED" ? "text-red-700" : "text-slate-500"}>{item.delivery_label}</p> : null}
                     </div>
                     <div className="flex items-center gap-2">
                       <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold">{statusLabel[item.status]}</span>
+                      {item.can_resend ? (
+                        <form action={resendWithdrawal}>
+                          <input type="hidden" name="id" value={item.id} />
+                          <button type="submit" className="rounded-full bg-pink-600 px-3 py-1 text-xs font-semibold text-white hover:bg-pink-700">
+                            Send the email again
+                          </button>
+                        </form>
+                      ) : null}
                       {sandbox && (item.status === "pending" || item.status === "processing") ? (
                         <form action={simulateWithdrawal} className="flex gap-1">
                           <input type="hidden" name="id" value={item.id} />

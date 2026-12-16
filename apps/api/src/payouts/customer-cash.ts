@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Injectable, Module, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
-import { IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, Min } from 'class-validator';
+import { IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, Min } from 'class-validator';
 import { AdminRoles, Public, RealmOnly } from '../auth/caller.js';
 import { CheckoutModule } from '../checkout/checkout.module.js';
 import { StoreSellers } from '../checkout/store-sellers.js';
@@ -145,6 +145,22 @@ export class CustomerCashController {
   }
 }
 
+class WalletSimulateDto {
+  @IsIn(['paid', 'failed', 'delivery_failed'])
+  outcome: 'paid' | 'failed' | 'delivery_failed';
+}
+
+class WalletPayoutListDto {
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  hidden?: string;
+}
+
+class WalletPayoutHideDto {
+  @IsBoolean()
+  hidden: boolean;
+}
+
 class WalletPayoutDto {
   /** Minor units of the wallet's currency. */
   @IsInt() @Min(1) @Max(1_000_000_000_000_00)
@@ -206,9 +222,31 @@ export class CustomerWalletWithdrawalsController {
   }
 
   @Get('payouts')
-  async list(@CurrentCustomer() caller: CustomerCaller) {
+  async list(@CurrentCustomer() caller: CustomerCaller, @Query() query: WalletPayoutListDto) {
     const { mode } = await this.cash.context(caller.customer);
-    return this.payouts.list(caller.customer.id, mode);
+    return this.payouts.list(caller.customer.id, mode, { hidden: query.hidden === 'true' });
+  }
+
+  @Get('payouts/:id')
+  async get(@CurrentCustomer() caller: CustomerCaller, @Param('id', ParseUUIDPipe) id: string) {
+    const { mode } = await this.cash.context(caller.customer);
+    return this.payouts.get(caller.customer.id, mode, id);
+  }
+
+  /** The reward's email bounced: Tremendous sends it again (no money moves). */
+  @Post('payouts/:id/resend')
+  @HttpCode(HttpStatus.OK)
+  async resend(@CurrentCustomer() caller: CustomerCaller, @Param('id', ParseUUIDPipe) id: string) {
+    const { mode } = await this.cash.context(caller.customer);
+    return this.payouts.resend(caller.customer.id, mode, id);
+  }
+
+  /** Hides a finished withdrawal from the list, or shows it again. */
+  @Post('payouts/:id/hide')
+  @HttpCode(HttpStatus.OK)
+  async hide(@CurrentCustomer() caller: CustomerCaller, @Param('id', ParseUUIDPipe) id: string, @Body() body: WalletPayoutHideDto) {
+    const { mode } = await this.cash.context(caller.customer);
+    return this.payouts.hide(caller.customer.id, mode, id, body.hidden);
   }
 
   /** Money leaving the wallet: the customer's transaction PIN, as for purchases. */
@@ -221,7 +259,7 @@ export class CustomerWalletWithdrawalsController {
   /** Sandbox stores only. */
   @Post('payouts/:id/simulate')
   @HttpCode(HttpStatus.OK)
-  async simulate(@CurrentCustomer() caller: CustomerCaller, @Param('id', ParseUUIDPipe) id: string, @Body() body: SimulatePayoutDto) {
+  async simulate(@CurrentCustomer() caller: CustomerCaller, @Param('id', ParseUUIDPipe) id: string, @Body() body: WalletSimulateDto) {
     const { mode } = await this.cash.context(caller.customer);
     return this.payouts.simulate(caller.customer.id, mode, id, body.outcome);
   }

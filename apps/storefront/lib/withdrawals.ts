@@ -62,6 +62,12 @@ export async function withdraw(_state: FormState, form: FormData): Promise<FormS
   };
 }
 
+/** The reward's email bounced: Tremendous sends it again to the same address. */
+export async function resendWithdrawal(form: FormData) {
+  await customerApi("POST", `/v1/store/wallet/withdrawals/payouts/${encodeURIComponent(text(form, "id"))}/resend`, {});
+  revalidatePath(page);
+}
+
 /** Sandbox stores only: settle a withdrawal as paid or failed. */
 export async function simulateWithdrawal(form: FormData) {
   await customerApi("POST", `/v1/store/wallet/withdrawals/payouts/${encodeURIComponent(text(form, "id"))}/simulate`, { outcome: text(form, "outcome") === "failed" ? "failed" : "paid" });

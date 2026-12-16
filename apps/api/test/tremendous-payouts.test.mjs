@@ -4,19 +4,40 @@
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
-import { fakeService, lastEmailCode, resellerClient, startApp } from './helpers.mjs';
+import { adminClient, adminCode, fakeService, lastEmailCode, resellerClient, startApp } from './helpers.mjs';
 
 let server;
 let tremendous;
 let prisma;
 let wallets;
 
-const state = { orders: {}, reply: 'EXECUTED', refuse: null, timeout: false };
+const state = { orders: {}, reply: 'EXECUTED', refuse: null, timeout: false, rewards: {}, resent: [], cancelled: [], redeemed: new Set() };
 
 before(async () => {
   tremendous = await fakeService(({ method, url, headers, body }) => {
     if (headers.authorization !== 'Bearer tremendous-key') return { status: 401, body: { errors: { message: 'Unauthorized', payload: {} } } };
     const path = url.replace(/^\/api\/v2/, '');
+    if (method === 'GET' && path === '/funding_sources/BALANCE') {
+      return { body: { funding_source: { method: 'balance', id: 'GCTHLCMFVYMD', status: 'active', meta: { available_amount: 6000, pending_amount: 125.5, currency_code: 'USD' } } } };
+    }
+    const reward = path.match(/^\/rewards\/([^/]+)(\/(resend|cancel))?$/);
+    if (reward) {
+      const [, id, , action] = reward;
+      if (!(id in state.rewards)) return { status: 404, body: { errors: { message: 'No resource could be found for the provided ID.' } } };
+      if (method === 'GET' && !action) return { body: { reward: { id, delivery: { method: 'EMAIL', status: state.rewards[id] } } } };
+      if (method === 'POST' && action === 'resend') {
+        if (state.rewards[id] !== 'FAILED') return { status: 422, body: { errors: { message: 'Only rewards with a previous delivery failure can be resent.' } } };
+        state.resent.push(id);
+        state.rewards[id] = 'SCHEDULED';
+        return { body: {} };
+      }
+      if (method === 'POST' && action === 'cancel') {
+        if (state.redeemed.has(id) || state.rewards[id] !== 'FAILED') return { status: 422, body: { errors: { message: 'Reward cannot be canceled.' } } };
+        state.cancelled.push(id);
+        state.rewards[id] = 'CANCELED';
+        return { body: {} };
+      }
+    }
     if (method === 'GET' && path === '/funding_sources') {
       return { body: { funding_sources: [{ method: 'balance', id: 'GCTHLCMFVYMD', usage_permissions: ['api_orders'], status: 'active', meta: { available_cents: 600000, pending_cents: 0 } }] } };
     }
@@ -24,7 +45,16 @@ before(async () => {
       if (state.refuse) return { status: state.refuse, body: { errors: { message: 'Order failed: validation failure', payload: { reward: { value: 'too large' } } } } };
       const existing = state.orders[body.external_id];
       if (existing) return { status: 201, body: { order: existing.order } };
-      const order = { id: `ORD${Object.keys(state.orders).length + 1}`.padEnd(12, 'X'), external_id: body.external_id, status: state.reply, created_at: new Date().toISOString(), payment: { subtotal: body.reward.value.denomination, total: body.reward.value.denomination, fees: 0, currency_code: body.reward.value.currency_code } };
+      const rewardId = `RWD${Object.keys(state.orders).length + 1}`.padEnd(12, 'X');
+      state.rewards[rewardId] = 'SCHEDULED';
+      const order = {
+        id: `ORD${Object.keys(state.orders).length + 1}`.padEnd(12, 'X'),
+        external_id: body.external_id,
+        status: state.reply,
+        created_at: new Date().toISOString(),
+        payment: { subtotal: body.reward.value.denomination, total: body.reward.value.denomination, fees: 0, currency_code: body.reward.value.currency_code },
+        rewards: [{ id: rewardId, delivery: { method: 'EMAIL', status: 'SCHEDULED' } }],
+      };
       state.orders[body.external_id] = { body, order };
       if (state.timeout) return { status: 504, body: { errors: { message: 'Gateway timeout' } } };
       return { body: { order } };
@@ -326,6 +356,133 @@ describe('customers withdrawing through Tremendous', () => {
     assert.equal((await browser.get('/v1/store/wallet/withdrawals/payouts')).json.data.find(item => item.id === waiting.id).status, 'paid');
     assert.equal((await nairaWallet(browser)).balance, 3_000_000);
     state.reply = 'EXECUTED';
+  });
+});
+
+describe('reward delivery, resending and cancelling', () => {
+  const runPayments = () => fetch(`${server.base}/v1/cron/payments`, { headers: { authorization: 'Bearer cron-secret' } });
+
+  test('a customer’s bounced email is tracked, resent by the customer, then cancelled by finance with the money returned once', async () => {
+    const { browser, id } = await shopper();
+    verified.add(id);
+    await walletEntry(id, 'customer_top_up', 5_000_000);
+    const account = (await browser.post('/v1/store/wallet/withdrawals/accounts/tremendous')).json;
+    await prisma.customerBankAccount.update({ where: { id: account.id }, data: { payoutsFrom: new Date(Date.now() - 1000) } });
+    browser.pin('246802');
+    state.reply = 'EXECUTED';
+    const paid = (await browser.post('/v1/store/wallet/withdrawals/payouts', { amount: 2_000_000, currency: 'NGN', account_id: account.id })).json;
+    assert.deepEqual([paid.status, paid.delivery_status, paid.can_resend], ['paid', 'SCHEDULED', false], JSON.stringify(paid));
+    const stored = await prisma.customerPayout.findUniqueOrThrow({ where: { id: paid.id } });
+    assert.match(stored.rewardId, /^RWD/);
+
+    // The email bounces; the payments job reads it (once its last read is 10 minutes old).
+    state.rewards[stored.rewardId] = 'FAILED';
+    await prisma.customerPayout.update({ where: { id: paid.id }, data: { deliveryCheckedAt: new Date(Date.now() - 11 * 60_000) } });
+    assert.equal((await runPayments()).status, 200);
+    let view = (await browser.get(`/v1/store/wallet/withdrawals/payouts/${paid.id}`)).json;
+    assert.deepEqual([view.delivery_status, view.delivery_label, view.can_resend], ['FAILED', 'Email not delivered', true]);
+    const told = await prisma.notification.findFirst({ where: { customerId: id, type: 'customer.payout.delivery_failed' } });
+    assert.ok(told, 'the customer is told');
+
+    // The customer resends it; Tremendous sends it again.
+    const resent = await browser.post(`/v1/store/wallet/withdrawals/payouts/${paid.id}/resend`);
+    assert.deepEqual([resent.status, resent.json.delivery_status], [200, 'PENDING'], JSON.stringify(resent.json));
+    assert.ok(state.resent.includes(stored.rewardId));
+    assert.equal((await browser.post(`/v1/store/wallet/withdrawals/payouts/${paid.id}/resend`)).json.error.code, 'resend_unavailable');
+
+    // It bounces again: finance sees it needing attention and cancels it after step-up.
+    state.rewards[stored.rewardId] = 'FAILED';
+    await prisma.customerPayout.update({ where: { id: paid.id }, data: { deliveryStatus: 'FAILED' } });
+    const support = await adminClient(server, ['support']);
+    const finance = await adminClient(server, ['finance']);
+    const list = (await support.get('/v1/admin/tremendous/payouts?delivery=attention&holder=customer')).json;
+    const row = list.data.find(item => item.id === paid.id);
+    assert.deepEqual([row.kind, row.delivery_status, row.actions.cancel, row.holder.id], ['customer', 'FAILED', true, id], JSON.stringify(row));
+    assert.equal((await support.post(`/v1/admin/tremendous/payouts/customer/${paid.id}/cancel`, { reason: 'Bounced twice' })).status, 403, 'support cannot cancel');
+    const before = (await nairaWallet(browser)).balance;
+    const cancelled = await finance.post(`/v1/admin/tremendous/payouts/customer/${paid.id}/cancel`, { reason: 'Bounced twice' });
+    assert.deepEqual([cancelled.status, cancelled.json.status, cancelled.json.delivery_status], [200, 'failed', 'CANCELED'], JSON.stringify(cancelled.json));
+    assert.ok(state.cancelled.includes(stored.rewardId));
+    const wallet = await nairaWallet(browser);
+    assert.equal(wallet.balance, before + 2_000_000, 'the money is back in the wallet');
+    assert.equal(wallet.available, 5_000_000, 'and withdrawable again');
+    assert.equal((await finance.post(`/v1/admin/tremendous/payouts/customer/${paid.id}/cancel`, { reason: 'again' })).json.error.code, 'cancel_unavailable');
+    const detail = (await finance.get(`/v1/admin/tremendous/payouts/customer/${paid.id}`)).json;
+    assert.ok(detail.entries.some(entry => entry.reference === `customer_wallet_payout_cancelled:${paid.id}`));
+    assert.equal(detail.history[0].action, 'tremendous.reward_cancelled');
+    view = (await browser.get(`/v1/store/wallet/withdrawals/payouts/${paid.id}`)).json;
+    assert.deepEqual([view.status, view.delivery_status, view.can_resend], ['failed', 'CANCELED', false]);
+  });
+
+  test('a redeemed reward cannot be cancelled and nothing moves', async () => {
+    const { browser, resellerId } = await earner({ mode: 'live' });
+    const account = await readyAccount(browser);
+    state.reply = 'EXECUTED';
+    const payout = (await browser.post('/v1/payouts', { amount: 2_000_000, bank_account_id: account.id })).json;
+    const stored = await prisma.payout.findUniqueOrThrow({ where: { id: payout.id } });
+    state.rewards[stored.rewardId] = 'FAILED';
+    const finance = await adminClient(server, ['finance']);
+    const checked = (await finance.post(`/v1/admin/tremendous/payouts/reseller/${payout.id}/check`, {})).json;
+    assert.deepEqual([checked.delivery_status, checked.actions.resend], ['FAILED', true], JSON.stringify(checked));
+    state.redeemed.add(stored.rewardId);
+    const refused = await finance.post(`/v1/admin/tremendous/payouts/reseller/${payout.id}/cancel`, { reason: 'Bounced' });
+    assert.equal(refused.json.error.code, 'reward_not_cancellable');
+    assert.equal(await earnings(resellerId, 'live'), 3_000_000n);
+    assert.equal((await prisma.payout.findUniqueOrThrow({ where: { id: payout.id } })).cancelledAt, null, 'the claim is released');
+
+    // Not redeemed after all: cancelled, earnings returned, and the reseller gets payout.failed.
+    state.redeemed.delete(stored.rewardId);
+    const cancelled = (await finance.post(`/v1/admin/tremendous/payouts/reseller/${payout.id}/cancel`, { reason: 'Bounced' })).json;
+    assert.equal(cancelled.status, 'failed');
+    assert.equal(await earnings(resellerId, 'live'), 5_000_000n);
+  });
+
+  test('the overview reads the live balance and counts by status, holder and day; the report is CSV', async () => {
+    const admin = await adminClient(server, ['operations']);
+    const overview = (await admin.get('/v1/admin/tremendous/overview?days=30')).json;
+    assert.deepEqual(overview.account.balance, { available: 6000, pending: 125.5, currency: 'USD' });
+    assert.equal(overview.account.configured, true);
+    assert.ok(overview.totals.paid_count >= 2, JSON.stringify(overview.totals));
+    const naira = overview.currencies.find(item => item.currency === 'NGN');
+    assert.ok(naira.paid > 0 && naira.returned_count >= 2, JSON.stringify(naira));
+    assert.deepEqual(overview.holders.map(item => item.kind), ['customer', 'reseller']);
+    assert.equal(overview.daily.length, 30);
+    assert.ok(overview.delivery.cancelled >= 2);
+
+    const report = await fetch(`${server.base}/v1/admin/tremendous/report.csv`, { headers: { cookie: [...admin.jar].map(([k, v]) => `${k}=${v}`).join('; ') } });
+    assert.equal(report.status, 200);
+    assert.match(report.headers.get('content-disposition'), /tremendous-payouts-live-/);
+    const text = await report.text();
+    assert.match(text, /^created_at,completed_at,holder/);
+    assert.match(text, /bc_cwp_/);
+    assert.match(text, /CANCELED/);
+  });
+
+  test('customers hide finished rewards (never one on its way); sandbox simulates a bounce', async () => {
+    // bitocard.com's store runs in the sandbox while the Customer checkout integration's Sandbox switch is on.
+    const root = await adminClient(server, ['super_admin']);
+    const setSandbox = async on => assert.equal((await root.put('/v1/admin/integrations/checkout', { values: { CHECKOUT_SANDBOX: on }, code: await adminCode(server, root) })).status, 200);
+    await setSandbox(true);
+    after(() => setSandbox(false));
+    const { browser, id } = await shopper();
+    assert.equal((await browser.get('/v1/store/wallet/withdrawals')).json.mode, 'test');
+    const { LedgerService } = await import('../dist/ledger/ledger.service.js');
+    const ledger = server.app.get(LedgerService);
+    const entry = await ledger.post({ mode: 'test', type: 'customer_top_up', reference: `test:sb:${Math.random()}`, description: 'top-up', lines: [{ account: { kind: 'adjustments', currency: 'NGN' }, debit: 3_000_000n }, { account: { kind: 'customer_wallet', currency: 'NGN', customerId: id }, credit: 3_000_000n }] });
+    await prisma.journalEntry.update({ where: { id: entry.id }, data: { createdAt: new Date(Date.now() - 30 * 86_400_000) } });
+    const account = (await browser.post('/v1/store/wallet/withdrawals/accounts/tremendous')).json;
+    browser.pin('246802');
+    const payout = (await browser.post('/v1/store/wallet/withdrawals/payouts', { amount: 2_000_000, currency: 'NGN', account_id: account.id })).json;
+    assert.equal(payout.status, 'processing');
+    assert.equal((await browser.post(`/v1/store/wallet/withdrawals/payouts/${payout.id}/hide`, { hidden: true })).json.error.code, 'payout_in_progress');
+    const bounced = (await browser.post(`/v1/store/wallet/withdrawals/payouts/${payout.id}/simulate`, { outcome: 'delivery_failed' })).json;
+    assert.deepEqual([bounced.status, bounced.delivery_status, bounced.can_resend], ['paid', 'FAILED', true], JSON.stringify(bounced));
+    assert.equal((await browser.post(`/v1/store/wallet/withdrawals/payouts/${payout.id}/resend`)).json.delivery_status, 'PENDING');
+    const hidden = (await browser.post(`/v1/store/wallet/withdrawals/payouts/${payout.id}/hide`, { hidden: true })).json;
+    assert.equal(hidden.hidden, true);
+    const visible = (await browser.get('/v1/store/wallet/withdrawals/payouts')).json;
+    assert.deepEqual([visible.data.length, visible.hidden_count], [0, 1]);
+    assert.equal((await browser.get('/v1/store/wallet/withdrawals/payouts?hidden=true')).json.data[0].id, payout.id);
   });
 });
 

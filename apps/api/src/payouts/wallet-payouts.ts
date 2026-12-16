@@ -17,6 +17,26 @@ import type { TransferResult } from '../payments/providers.js';
 import { tremendousNextStep } from './destination.js';
 import { maskEmail, tremendousCurrencies, type TremendousPayouts } from './tremendous.js';
 
+/** How a Tremendous reward's email stands, in words. */
+export function deliveryLabel(status: string | null | undefined) {
+  switch (status) {
+    case 'SUCCEEDED':
+      return 'Email delivered';
+    case 'FAILED':
+      return 'Email not delivered';
+    case 'CANCELED':
+      return 'Cancelled';
+    case 'SCHEDULED':
+    case 'PENDING':
+      return 'Email on its way';
+    default:
+      return null;
+  }
+}
+
+/** Delivery states still worth reading again (a reward delivered or cancelled no longer changes). */
+export const openDeliveries = ['SCHEDULED', 'PENDING', 'FAILED'];
+
 /**
  * Wallet money that can be withdrawn: what came in from top-ups (card, mobile money, the account number, bank deposits,
  * a US dollar top-up once released) and from selling (gift cards, airtime). Bonuses, spin rewards, refunds, money moved
@@ -42,6 +62,10 @@ export type WalletPayoutContext = {
   verifiedName: string | null;
 };
 
+/** The reward and its delivery from a Tremendous result, when it names them. */
+export const rewardOf = (result: TransferResult) =>
+  result.rewardId ? { rewardId: result.rewardId, deliveryStatus: result.deliveryStatus ?? null, deliveryCheckedAt: new Date() } : {};
+
 const notFound = (what: string) => new ApiError(HttpStatus.NOT_FOUND, 'not_found_error', 'resource_missing', `No such ${what}.`);
 const sum = (value: { _sum: { amountMinor: bigint | null } }) => value._sum.amountMinor ?? 0n;
 
@@ -62,6 +86,7 @@ export function presentWalletPayoutAccount(account: CustomerBankAccount) {
 }
 
 export function presentWalletPayout(payout: CustomerPayout & { bankAccount?: CustomerBankAccount | null }) {
+  const delivery = payout.status === 'paid' ? (payout.deliveryStatus ?? null) : payout.cancelledAt ? 'CANCELED' : null;
   return {
     object: 'wallet_payout' as const,
     id: payout.id,
@@ -71,6 +96,15 @@ export function presentWalletPayout(payout: CustomerPayout & { bankAccount?: Cus
     currency: payout.currency,
     account: payout.bankAccount ? { kind: payout.bankAccount.kind, name: payout.bankAccount.kind === 'tremendous' ? 'Tremendous' : payout.bankAccount.bankName, detail: payout.bankAccount.accountNumberLast4 } : null,
     failure_reason: payout.failureReason,
+    /** The reward's email: SCHEDULED, PENDING, SUCCEEDED, FAILED or CANCELED; null until paid. */
+    delivery_status: delivery,
+    delivery_label: deliveryLabel(delivery),
+    /** The email bounced: the customer can have it sent again. */
+    can_resend: payout.status === 'paid' && payout.deliveryStatus === 'FAILED' && !payout.cancelledAt,
+    hidden: payout.hiddenAt != null,
+    /** Finished (paid or failed) rewards can be hidden from the list. */
+    can_hide: payout.status === 'paid' || payout.status === 'failed',
+    cancelled_at: payout.cancelledAt?.toISOString() ?? null,
     created_at: payout.createdAt.toISOString(),
     completed_at: payout.completedAt?.toISOString() ?? null,
   };
@@ -226,9 +260,178 @@ export class CustomerWalletPayoutsService {
     return { object: 'wallet_payout_account' as const, id, removed: true };
   }
 
-  async list(customerId: string, mode: LedgerMode) {
-    const rows = await this.prisma.customerPayout.findMany({ where: { customerId, mode, bankAccount: { kind: 'tremendous' } }, include: { bankAccount: true }, orderBy: { createdAt: 'desc' }, take: 25 });
-    return { object: 'list' as const, data: rows.map(presentWalletPayout) };
+  /** The customer's Tremendous withdrawals, newest first; hidden ones only when asked for. */
+  async list(customerId: string, mode: LedgerMode, options: { hidden?: boolean } = {}) {
+    const rows = await this.prisma.customerPayout.findMany({
+      where: { customerId, mode, bankAccount: { kind: 'tremendous' }, hiddenAt: options.hidden ? { not: null } : null },
+      include: { bankAccount: true },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+    });
+    const hidden = options.hidden ? rows.length : await this.prisma.customerPayout.count({ where: { customerId, mode, bankAccount: { kind: 'tremendous' }, hiddenAt: { not: null } } });
+    return { object: 'list' as const, data: rows.map(presentWalletPayout), hidden_count: hidden };
+  }
+
+  private async own(customerId: string, mode: LedgerMode, id: string) {
+    const payout = await this.prisma.customerPayout.findFirst({ where: { id, customerId, mode, bankAccount: { kind: 'tremendous' } }, include: { bankAccount: true } });
+    if (!payout) throw notFound('payout');
+    return payout;
+  }
+
+  /** One withdrawal; a paid one whose email has not settled is read from Tremendous first. */
+  async get(customerId: string, mode: LedgerMode, id: string) {
+    let payout = await this.own(customerId, mode, id);
+    if (payout.status === 'paid' && payout.rewardId && openDeliveries.includes(payout.deliveryStatus ?? 'PENDING') && !payout.cancelledAt) {
+      const client = this.providers.tremendousByName(payout.provider);
+      if (client) {
+        await this.readDelivery(payout, client).catch(error => this.logger.warn({ err: error, payoutId: id }, 'Could not read the reward'));
+        payout = await this.own(customerId, mode, id);
+      }
+    }
+    return presentWalletPayout(payout);
+  }
+
+  /** Hides a finished withdrawal from the list, or shows it again. */
+  async hide(customerId: string, mode: LedgerMode, id: string, hidden: boolean) {
+    const payout = await this.own(customerId, mode, id);
+    if (payout.status !== 'paid' && payout.status !== 'failed') {
+      throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'payout_in_progress', 'This withdrawal is still on its way. You can hide it once it is finished.');
+    }
+    const updated = await this.prisma.customerPayout.update({ where: { id }, data: { hiddenAt: hidden ? new Date() : null }, include: { bankAccount: true } });
+    return presentWalletPayout(updated);
+  }
+
+  /** The reward's email bounced: Tremendous sends it again to the same address. */
+  async resend(customerId: string, mode: LedgerMode, id: string) {
+    const payout = await this.own(customerId, mode, id);
+    return presentWalletPayout({ ...(await this.resendReward(payout)), bankAccount: payout.bankAccount });
+  }
+
+  /** Resends a paid reward whose delivery failed (customers and admins). */
+  async resendReward(payout: CustomerPayout) {
+    if (payout.status !== 'paid' || payout.deliveryStatus !== 'FAILED' || payout.cancelledAt || !payout.rewardId) {
+      throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'resend_unavailable', 'Only a reward whose email was not delivered can be sent again.');
+    }
+    const client = this.providers.tremendousByName(payout.provider);
+    if (!client) throw new ApiError(HttpStatus.SERVICE_UNAVAILABLE, 'api_error', 'provider_unavailable', 'Tremendous is not available right now.');
+    try {
+      await client.resend(payout.rewardId);
+    } catch (error) {
+      if (error instanceof ProviderError && error.definite) {
+        throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'resend_unavailable', 'Tremendous would not send this reward again.');
+      }
+      throw new ApiError(HttpStatus.SERVICE_UNAVAILABLE, 'api_error', 'provider_unavailable', 'Tremendous did not answer. Try again shortly.');
+    }
+    return this.prisma.customerPayout.update({ where: { id: payout.id }, data: { deliveryStatus: 'PENDING', deliveryCheckedAt: new Date() } });
+  }
+
+  /**
+   * Cancels a paid reward whose email failed (admins): Tremendous takes it back (refused once redeemed), and the money
+   * returns to the customer's wallet, where it stays withdrawable. Claimed first, so it is cancelled and returned once.
+   */
+  async cancelReward(id: string, reason: string) {
+    let payout = await this.prisma.customerPayout.findUnique({ where: { id }, include: { bankAccount: true } });
+    if (!payout || payout.bankAccount.kind !== 'tremendous') throw notFound('payout');
+    if (payout.status !== 'paid' || (!payout.cancelledAt && (payout.deliveryStatus !== 'FAILED' || !payout.rewardId))) {
+      throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'cancel_unavailable', 'Only a paid reward whose email was not delivered can be cancelled.');
+    }
+    if (!payout.cancelledAt) {
+      const client = this.providers.tremendousByName(payout.provider);
+      if (!client) throw new ApiError(HttpStatus.SERVICE_UNAVAILABLE, 'api_error', 'provider_unavailable', 'Tremendous is not available right now.');
+      const claimed = await this.prisma.customerPayout.updateMany({ where: { id, status: 'paid', cancelledAt: null }, data: { cancelledAt: new Date() } });
+      if (!claimed.count) throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'cancel_unavailable', 'This reward is already being cancelled.');
+      try {
+        await client.cancel(payout.rewardId!);
+      } catch (error) {
+        await this.prisma.customerPayout.update({ where: { id }, data: { cancelledAt: null } });
+        if (error instanceof ProviderError && error.definite) {
+          throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'reward_not_cancellable', 'Tremendous would not cancel this reward (it may have been redeemed).');
+        }
+        throw new ApiError(HttpStatus.SERVICE_UNAVAILABLE, 'api_error', 'provider_unavailable', 'Tremendous did not answer. Try again shortly.');
+      }
+      payout = await this.prisma.customerPayout.findUniqueOrThrow({ where: { id }, include: { bankAccount: true } });
+    }
+    const entry = await this.ledger.prepare({
+      mode: payout.mode,
+      type: reversalType,
+      reference: `customer_wallet_payout_cancelled:${payout.id}`,
+      description: 'Withdrawal cancelled: returned to your wallet',
+      metadata: { payout_id: payout.id, reason },
+      lines: [
+        { account: { kind: 'provider_balance' as const, currency: payout.currency, provider: payout.provider }, debit: payout.amountMinor },
+        { account: { kind: 'customer_wallet' as const, currency: payout.currency, customerId: payout.customerId }, credit: payout.amountMinor },
+      ],
+    });
+    const failureReason = 'The reward email could not be delivered, so it was cancelled and the money returned to your wallet.';
+    const changed = await this.prisma.$transaction(async tx => {
+      const settled = await tx.customerPayout.updateMany({ where: { id, status: 'paid' }, data: { status: 'failed', deliveryStatus: 'CANCELED', failureReason } });
+      if (settled.count) await this.ledger.write(tx, entry);
+      return settled.count === 1;
+    });
+    const updated = await this.prisma.customerPayout.findUniqueOrThrow({ where: { id }, include: { bankAccount: true, customer: { select: { storeId: true } } } });
+    if (changed) {
+      await this.inbox.customer({ customerId: updated.customerId, storeId: updated.customer.storeId }, 'customer.payout.failed', {
+        subject: `${updated.id}:cancelled`,
+        title: `${formatMoney(updated.amountMinor, updated.currency)} returned to your wallet`,
+        body: failureReason,
+        link: '/account/wallet/withdraw',
+        mode: updated.mode,
+      });
+    }
+    return updated;
+  }
+
+  /** Reads a paid reward's delivery and records it; a newly failed one tells the customer and finance once. */
+  async readDelivery(payout: CustomerPayout, client: TremendousPayouts) {
+    let rewardId = payout.rewardId;
+    if (!rewardId) {
+      const order = await client.status(payout.reference, payout.currency);
+      rewardId = order.rewardId ?? null;
+      if (!rewardId) return payout;
+    }
+    const reward = await client.reward(rewardId);
+    const status = reward.deliveryStatus;
+    const before = payout.deliveryStatus;
+    const updated = await this.prisma.customerPayout.update({ where: { id: payout.id }, data: { rewardId, deliveryStatus: status ?? before, deliveryCheckedAt: new Date() }, include: { customer: { select: { storeId: true } }, bankAccount: true } });
+    if (status === 'FAILED' && before !== 'FAILED') {
+      const amount = formatMoney(updated.amountMinor, updated.currency);
+      await this.inbox.customer({ customerId: updated.customerId, storeId: updated.customer.storeId }, 'customer.payout.delivery_failed', {
+        subject: updated.id,
+        title: `Your ${amount} reward email was not delivered`,
+        body: `The Tremendous email to ${updated.bankAccount.accountNumberLast4} bounced. Open the withdrawal to send it again.`,
+        link: '/account/wallet/withdraw',
+        mode: updated.mode,
+      });
+      await this.inbox.admins('admin.tremendous.delivery_failed', {
+        subject: updated.id,
+        title: `${amount} Tremendous reward not delivered`,
+        body: `A customer's reward email (${updated.reference}) bounced. Resend it or cancel it to return the money.`,
+        link: `/orders/tremendous/customer/${updated.id}`,
+        mode: updated.mode,
+      });
+    }
+    return updated;
+  }
+
+  /** Paid rewards of the last 30 days whose email has not settled, read again at most every 10 minutes. */
+  async trackDeliveries(client: TremendousPayouts | null = this.providers.tremendousByName('tremendous')) {
+    if (!client) return { checked: 0 };
+    const rows = await this.prisma.customerPayout.findMany({
+      where: {
+        provider: 'tremendous',
+        mode: 'live',
+        status: 'paid',
+        cancelledAt: null,
+        completedAt: { gt: new Date(Date.now() - 30 * dayMs) },
+        OR: [{ deliveryStatus: null }, { deliveryStatus: { in: ['SCHEDULED', 'PENDING'] } }],
+        AND: [{ OR: [{ deliveryCheckedAt: null }, { deliveryCheckedAt: { lt: new Date(Date.now() - 10 * 60_000) } }] }],
+      },
+      take: 100,
+    });
+    for (const payout of rows) {
+      await this.readDelivery(payout, client).catch(error => this.logger.warn({ err: error, payoutId: payout.id }, 'Reward delivery check failed; will retry'));
+    }
+    return { checked: rows.length };
   }
 
   /** Withdraws from the wallet in `currency` to a Tremendous account: set aside first, then Tremendous is asked. */
@@ -299,7 +502,7 @@ export class CustomerWalletPayoutsService {
   async apply(payout: CustomerPayout, result: TransferResult) {
     const transferId = result.providerTransferId || payout.providerTransferId;
     if (result.status === 'pending') {
-      await this.prisma.customerPayout.updateMany({ where: { id: payout.id, status: 'pending' }, data: { status: 'processing', providerTransferId: transferId } });
+      await this.prisma.customerPayout.updateMany({ where: { id: payout.id, status: 'pending' }, data: { status: 'processing', providerTransferId: transferId, ...rewardOf(result) } });
       return this.prisma.customerPayout.findUniqueOrThrow({ where: { id: payout.id } });
     }
     const pending = { kind: 'customer_payouts_pending' as const, currency: payout.currency, customerId: payout.customerId };
@@ -333,7 +536,13 @@ export class CustomerWalletPayoutsService {
     const changed = await this.prisma.$transaction(async tx => {
       const claimed = await tx.customerPayout.updateMany({
         where: { id: payout.id, status: { in: ['pending', 'processing'] } },
-        data: { status: result.status, providerTransferId: transferId || null, failureReason: result.status === 'failed' ? (result.failureReason ?? 'The payout failed.') : null, completedAt: new Date() },
+        data: {
+          status: result.status,
+          providerTransferId: transferId || null,
+          failureReason: result.status === 'failed' ? (result.failureReason ?? 'The payout failed.') : null,
+          completedAt: new Date(),
+          ...rewardOf(result),
+        },
       });
       if (claimed.count === 1) await this.ledger.write(tx, entry);
       return claimed.count === 1;
@@ -382,11 +591,33 @@ export class CustomerWalletPayoutsService {
     return { checked: rows.length, settled, flagged: unclear.length };
   }
 
-  async simulate(customerId: string, mode: LedgerMode, id: string, outcome: 'paid' | 'failed') {
+  /** Sandbox: paid, failed, or paid with its email bounced (to try resending and cancelling). */
+  async simulate(customerId: string, mode: LedgerMode, id: string, outcome: 'paid' | 'failed' | 'delivery_failed') {
     if (mode !== 'test') throw testModeOnly();
     const payout = await this.prisma.customerPayout.findFirst({ where: { id, customerId, mode: 'test', bankAccount: { kind: 'tremendous' } }, include: { bankAccount: true } });
     if (!payout) throw notFound('payout');
-    const result: TransferResult = { status: outcome, providerTransferId: payout.providerTransferId ?? `sandbox_${payout.reference}`, fee: 0n, failureReason: outcome === 'failed' ? 'Simulated failure.' : undefined };
-    return presentWalletPayout({ ...(await this.apply(payout, result)), bankAccount: payout.bankAccount });
+    const rewardId = payout.rewardId ?? `sandbox_reward_${payout.id.slice(0, 8)}`;
+    const sandbox = this.providers.tremendous('test') as TremendousPayouts & { deliveries?: Map<string, string> };
+    if (outcome === 'delivery_failed') {
+      sandbox.deliveries?.set(rewardId, 'FAILED');
+      if (payout.status === 'paid') {
+        const updated = await this.readDelivery(payout, sandbox);
+        return presentWalletPayout(updated);
+      }
+    }
+    const paid = outcome !== 'failed';
+    const result: TransferResult = {
+      status: paid ? 'paid' : 'failed',
+      providerTransferId: payout.providerTransferId ?? `sandbox_${payout.reference}`,
+      fee: 0n,
+      failureReason: paid ? undefined : 'Simulated failure.',
+      ...(paid ? { rewardId, deliveryStatus: outcome === 'delivery_failed' ? 'FAILED' : 'SUCCEEDED' } : {}),
+    };
+    const applied = await this.apply(payout, result);
+    if (outcome === 'delivery_failed' && applied.status === 'paid') {
+      // Told as a real bounce would be.
+      await this.readDelivery({ ...applied, deliveryStatus: 'PENDING' }, sandbox);
+    }
+    return presentWalletPayout(await this.own(customerId, mode, id));
   }
 }

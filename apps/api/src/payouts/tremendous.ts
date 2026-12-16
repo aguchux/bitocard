@@ -22,14 +22,31 @@ export type TremendousRecipient = { email: string; name: string };
 export interface TremendousPayouts {
   readonly name: string;
   send(input: { reference: string; recipient: TremendousRecipient; amount: bigint; currency: string }): Promise<TransferResult>;
-  status(reference: string): Promise<TransferResult>;
+  status(reference: string, currency?: string): Promise<TransferResult>;
+  /** A reward's delivery as Tremendous has it now. */
+  reward(id: string): Promise<TremendousReward>;
+  /** Sends the reward's email again: Tremendous allows it only after its delivery failed. */
+  resend(id: string): Promise<void>;
+  /** Cancels a reward whose delivery failed, before it is redeemed; the money goes back to BitoCard's balance. */
+  cancel(id: string): Promise<void>;
+  /** BitoCard's Tremendous balance (null in the sandbox). */
+  balance(): Promise<TremendousBalance | null>;
 }
+
+/** Delivery states Tremendous reports for a reward, and ours once BitoCard cancelled it. */
+export const tremendousDeliveryStatuses = ['SCHEDULED', 'PENDING', 'SUCCEEDED', 'FAILED', 'CANCELED'] as const;
+
+export type TremendousReward = { id: string; deliveryStatus: string | null; expiresAt: string | null };
+export type TremendousBalance = { available: number; pending: number | null; currency: string };
+
+type RewardRow = { id?: string; expires_at?: string | null; delivery?: { status?: string } };
 
 type Order = {
   id?: string;
   external_id?: string | null;
   status?: string;
   payment?: { fees?: number; currency_code?: string };
+  rewards?: RewardRow[];
 };
 
 /** An order's status as a payout's: executed is paid (the reward is the recipient's), failed and cancelled returned. */
@@ -122,13 +139,46 @@ export class TremendousClient implements TremendousPayouts {
     }
   }
 
+  async reward(id: string): Promise<TremendousReward> {
+    const res = await this.call<{ reward?: RewardRow }>(`/rewards/${encodeURIComponent(id)}`);
+    return { id: res.reward?.id ?? id, deliveryStatus: res.reward?.delivery?.status ?? null, expiresAt: res.reward?.expires_at ?? null };
+  }
+
+  async resend(id: string) {
+    await this.call(`/rewards/${encodeURIComponent(id)}/resend`, { method: 'POST', body: {} });
+  }
+
+  async cancel(id: string) {
+    await this.call(`/rewards/${encodeURIComponent(id)}/cancel`, { method: 'POST', body: {} });
+  }
+
+  /** The balance funding source, read fresh (the list's figure is cached by Tremendous). */
+  async balance(): Promise<TremendousBalance> {
+    type Source = { method?: string; meta?: { available_amount?: number; pending_amount?: number; currency_code?: string; available_cents?: number } };
+    const of = (source: Source | undefined): TremendousBalance => {
+      if (!source) throw new ProviderError(this.name, 'the account has no balance funding source', true);
+      const meta = source.meta ?? {};
+      const available = typeof meta.available_amount === 'number' ? meta.available_amount : (meta.available_cents ?? 0) / 100;
+      return { available, pending: typeof meta.pending_amount === 'number' ? meta.pending_amount : null, currency: meta.currency_code ?? 'USD' };
+    };
+    try {
+      return of((await this.call<{ funding_source?: Source }>('/funding_sources/BALANCE')).funding_source);
+    } catch (error) {
+      if (!(error instanceof ProviderError) || error.status !== 404) throw error;
+      const res = await this.call<{ funding_sources?: Source[] }>('/funding_sources');
+      return of(res.funding_sources?.find(item => item.method === 'balance'));
+    }
+  }
+
   private result(order: Order, reference: string, currency?: string): TransferResult {
     const status = tremendousOutcome(order.status);
+    const reward = order.rewards?.[0];
     return {
       status,
       providerTransferId: order.id || reference,
       fee: status === 'paid' && currency ? feeOf(order, currency) : 0n,
       reference,
+      ...(reward?.id ? { rewardId: reward.id, deliveryStatus: reward.delivery?.status ?? undefined } : {}),
       ...(status === 'failed' ? { failureReason: order.status === 'CANCELED' ? 'Tremendous cancelled the payout.' : 'Tremendous could not process the payout.' } : {}),
     };
   }
@@ -137,6 +187,8 @@ export class TremendousClient implements TremendousPayouts {
 /** The sandbox: any address; the outcome is set with the payout's simulate endpoint. */
 export class SandboxTremendous implements TremendousPayouts {
   readonly name = 'sandbox';
+  /** Sandbox rewards' delivery: delivered unless a test or simulate says it failed. */
+  readonly deliveries = new Map<string, string>();
 
   async send(input: { reference: string }): Promise<TransferResult> {
     return { status: 'pending', providerTransferId: `sandbox_${input.reference}`, fee: 0n };
@@ -144,6 +196,24 @@ export class SandboxTremendous implements TremendousPayouts {
 
   async status(reference: string): Promise<TransferResult> {
     return { status: 'pending', providerTransferId: `sandbox_${reference}`, fee: 0n, reference };
+  }
+
+  async reward(id: string): Promise<TremendousReward> {
+    return { id, deliveryStatus: this.deliveries.get(id) ?? 'SUCCEEDED', expiresAt: null };
+  }
+
+  async resend(id: string) {
+    if (this.deliveries.get(id) !== 'FAILED') throw new ProviderError(this.name, 'Only rewards with a delivery failure can be resent', true, 422);
+    this.deliveries.set(id, 'SUCCEEDED');
+  }
+
+  async cancel(id: string) {
+    if (this.deliveries.get(id) !== 'FAILED') throw new ProviderError(this.name, 'Only rewards with a delivery failure can be canceled', true, 422);
+    this.deliveries.set(id, 'CANCELED');
+  }
+
+  async balance() {
+    return null;
   }
 }
 

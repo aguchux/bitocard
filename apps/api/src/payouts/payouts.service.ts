@@ -20,9 +20,9 @@ import { accountNameMatches } from '../identity/providers.js';
 import { InboxService } from '../notifications/inbox.service.js';
 import { CustomerPayoutsService } from './customer-payouts.service.js';
 import { mobileMoneySplit } from './mobile-money.js';
-import { CustomerWalletPayoutsService } from './wallet-payouts.js';
+import { CustomerWalletPayoutsService, rewardOf } from './wallet-payouts.js';
 import { payoutDestination, payoutDestinationShort, tremendousNextStep } from './destination.js';
-import { maskEmail, tremendousCurrencies } from './tremendous.js';
+import { maskEmail, tremendousCurrencies, type TremendousPayouts } from './tremendous.js';
 import { SupplierWebhooksService } from '../orders/supplier-webhooks.js';
 
 /** Payouts to a newly added live bank account start after this, so a taken-over account cannot be emptied at once. */
@@ -441,7 +441,7 @@ export class PayoutsService implements OnModuleInit {
   async apply(payout: Payout, result: TransferResult) {
     const transferId = result.providerTransferId || payout.providerTransferId;
     if (result.status === 'pending') {
-      await this.prisma.payout.updateMany({ where: { id: payout.id, status: 'pending' }, data: { status: 'processing', providerTransferId: transferId } });
+      await this.prisma.payout.updateMany({ where: { id: payout.id, status: 'pending' }, data: { status: 'processing', providerTransferId: transferId, ...rewardOf(result) } });
       return this.prisma.payout.findUniqueOrThrow({ where: { id: payout.id } });
     }
     const resellerAccount = (kind: 'reseller_payouts_pending' | 'reseller_earnings') => ({ kind, currency: payout.currency, resellerId: payout.resellerId });
@@ -483,6 +483,7 @@ export class PayoutsService implements OnModuleInit {
           providerTransferId: transferId || null,
           failureReason: result.status === 'failed' ? (result.failureReason ?? 'The transfer failed.') : null,
           completedAt: new Date(),
+          ...rewardOf(result),
         },
       });
       if (claimed.count === 1) {
@@ -569,7 +570,144 @@ export class PayoutsService implements OnModuleInit {
       }
     }
     const customers = await this.walletPayouts.refresh(tremendous);
-    return { handled: true, checked: payouts.length + customers.checked, settled: settled + customers.settled };
+    // Delivery notices (an email delivered or bounced) change paid rewards too.
+    const deliveries = await this.trackTremendousDeliveries(tremendous);
+    return { handled: true, checked: payouts.length + customers.checked, settled: settled + customers.settled, deliveries };
+  }
+
+  /** Paid rewards' email delivery, resellers' and customers', read again (the payments job and Tremendous's webhook). */
+  async trackTremendousDeliveries(client: TremendousPayouts | null = this.providers.tremendousByName('tremendous')) {
+    if (!client) return { checked: 0 };
+    const rows = await this.prisma.payout.findMany({
+      where: {
+        provider: 'tremendous',
+        mode: 'live',
+        status: 'paid',
+        cancelledAt: null,
+        completedAt: { gt: new Date(Date.now() - 30 * 86_400_000) },
+        OR: [{ deliveryStatus: null }, { deliveryStatus: { in: ['SCHEDULED', 'PENDING'] } }],
+        AND: [{ OR: [{ deliveryCheckedAt: null }, { deliveryCheckedAt: { lt: new Date(Date.now() - 10 * 60_000) } }] }],
+      },
+      take: 100,
+    });
+    for (const payout of rows) {
+      await this.readTremendousDelivery(payout, client).catch(error => this.logger.warn({ err: error, payoutId: payout.id }, 'Reward delivery check failed; will retry'));
+    }
+    const customers = await this.walletPayouts.trackDeliveries(client);
+    return { checked: rows.length + customers.checked };
+  }
+
+  /** Reads a paid reseller reward's delivery; a newly failed one tells the reseller and finance once. */
+  async readTremendousDelivery(payout: Payout, client: TremendousPayouts) {
+    let rewardId = payout.rewardId;
+    if (!rewardId) {
+      rewardId = (await client.status(payout.reference, payout.currency)).rewardId ?? null;
+      if (!rewardId) return payout;
+    }
+    const reward = await client.reward(rewardId);
+    const before = payout.deliveryStatus;
+    const updated = await this.prisma.payout.update({
+      where: { id: payout.id },
+      data: { rewardId, deliveryStatus: reward.deliveryStatus ?? before, deliveryCheckedAt: new Date() },
+      include: { bankAccount: true },
+    });
+    if (reward.deliveryStatus === 'FAILED' && before !== 'FAILED') {
+      const amount = formatMoney(updated.amountMinor, updated.currency);
+      await this.inbox.reseller(updated.resellerId, 'payout.failed', {
+        subject: `${updated.id}:delivery`,
+        title: `Your ${amount} Tremendous email was not delivered`,
+        body: `The reward email to ${updated.bankAccount.accountNumberLast4} bounced. Contact BitoCard support to have it sent again or the money returned.`,
+        link: '/wallet/payouts',
+        mode: updated.mode,
+      });
+      await this.inbox.admins('admin.tremendous.delivery_failed', {
+        subject: updated.id,
+        title: `${amount} Tremendous reward not delivered`,
+        body: `A reseller's reward email (${updated.reference}) bounced. Resend it or cancel it to return the money.`,
+        link: `/orders/tremendous/reseller/${updated.id}`,
+        mode: updated.mode,
+      });
+    }
+    return updated;
+  }
+
+  /** Resends a paid reseller reward whose email bounced (admins). */
+  async resendTremendousReward(id: string) {
+    const payout = await this.prisma.payout.findUnique({ where: { id }, include: { bankAccount: true } });
+    if (!payout || payout.bankAccount.kind !== 'tremendous') throw new ApiError(HttpStatus.NOT_FOUND, 'not_found_error', 'resource_missing', 'No such payout.');
+    if (payout.status !== 'paid' || payout.deliveryStatus !== 'FAILED' || payout.cancelledAt || !payout.rewardId) {
+      throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'resend_unavailable', 'Only a reward whose email was not delivered can be sent again.');
+    }
+    const client = this.providers.tremendousByName(payout.provider);
+    if (!client) throw new ApiError(HttpStatus.SERVICE_UNAVAILABLE, 'api_error', 'provider_unavailable', 'Tremendous is not available right now.');
+    try {
+      await client.resend(payout.rewardId);
+    } catch (error) {
+      if (error instanceof ProviderError && error.definite) throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'resend_unavailable', 'Tremendous would not send this reward again.');
+      throw new ApiError(HttpStatus.SERVICE_UNAVAILABLE, 'api_error', 'provider_unavailable', 'Tremendous did not answer. Try again shortly.');
+    }
+    return this.prisma.payout.update({ where: { id }, data: { deliveryStatus: 'PENDING', deliveryCheckedAt: new Date() } });
+  }
+
+  /**
+   * Cancels a paid reseller reward whose email bounced (admins): Tremendous takes it back and the money returns to the
+   * reseller's earnings. Claimed first, so it is cancelled and returned once.
+   */
+  async cancelTremendousReward(id: string, reason: string) {
+    let payout = await this.prisma.payout.findUnique({ where: { id }, include: { bankAccount: true } });
+    if (!payout || payout.bankAccount.kind !== 'tremendous') throw new ApiError(HttpStatus.NOT_FOUND, 'not_found_error', 'resource_missing', 'No such payout.');
+    if (payout.status !== 'paid' || (!payout.cancelledAt && (payout.deliveryStatus !== 'FAILED' || !payout.rewardId))) {
+      throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'cancel_unavailable', 'Only a paid reward whose email was not delivered can be cancelled.');
+    }
+    if (!payout.cancelledAt) {
+      const client = this.providers.tremendousByName(payout.provider);
+      if (!client) throw new ApiError(HttpStatus.SERVICE_UNAVAILABLE, 'api_error', 'provider_unavailable', 'Tremendous is not available right now.');
+      const claimed = await this.prisma.payout.updateMany({ where: { id, status: 'paid', cancelledAt: null }, data: { cancelledAt: new Date() } });
+      if (!claimed.count) throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'cancel_unavailable', 'This reward is already being cancelled.');
+      try {
+        await client.cancel(payout.rewardId!);
+      } catch (error) {
+        await this.prisma.payout.update({ where: { id }, data: { cancelledAt: null } });
+        if (error instanceof ProviderError && error.definite) {
+          throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'reward_not_cancellable', 'Tremendous would not cancel this reward (it may have been redeemed).');
+        }
+        throw new ApiError(HttpStatus.SERVICE_UNAVAILABLE, 'api_error', 'provider_unavailable', 'Tremendous did not answer. Try again shortly.');
+      }
+      payout = await this.prisma.payout.findUniqueOrThrow({ where: { id }, include: { bankAccount: true } });
+    }
+    const entry = await this.ledger.prepare({
+      mode: payout.mode,
+      type: 'payout_reversal',
+      reference: `payout_cancelled:${payout.id}`,
+      resellerId: payout.resellerId,
+      description: 'Withdrawal cancelled: returned to earnings',
+      metadata: { payout_id: payout.id, reason },
+      lines: [
+        { account: { kind: 'provider_balance' as const, currency: payout.currency, provider: payout.provider }, debit: payout.amountMinor },
+        { account: { kind: 'reseller_earnings' as const, currency: payout.currency, resellerId: payout.resellerId }, credit: payout.amountMinor },
+      ],
+    });
+    const failureReason = 'The reward email could not be delivered, so it was cancelled and the money returned to your earnings.';
+    const changed = await this.prisma.$transaction(async tx => {
+      const settled = await tx.payout.updateMany({ where: { id, status: 'paid' }, data: { status: 'failed', deliveryStatus: 'CANCELED', failureReason } });
+      if (settled.count) {
+        await this.ledger.write(tx, entry);
+        const row = await tx.payout.findUniqueOrThrow({ where: { id } });
+        await this.events.record(tx, { resellerId: row.resellerId, mode: row.mode, type: 'payout.failed', object: presentPayout(row) });
+      }
+      return settled.count === 1;
+    });
+    if (changed) {
+      this.events.committed();
+      await this.inbox.reseller(payout.resellerId, 'payout.failed', {
+        subject: `${payout.id}:cancelled`,
+        title: `${formatMoney(payout.amountMinor, payout.currency)} returned to your earnings`,
+        body: failureReason,
+        link: '/wallet/payouts',
+        mode: payout.mode,
+      });
+    }
+    return this.prisma.payout.findUniqueOrThrow({ where: { id }, include: { bankAccount: true } });
   }
 
   /** Checks live payouts still in progress. Run on a schedule. */

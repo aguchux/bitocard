@@ -1340,6 +1340,12 @@ model Payout {
   provider           String
   providerTransferId String?      @map("provider_transfer_id")
   failureReason      String?      @map("failure_reason")
+  /// Tremendous: the reward the order made, its email delivery (SCHEDULED, PENDING, SUCCEEDED, FAILED, or CANCELED once
+  /// BitoCard cancelled it), when that was last read, and when BitoCard cancelled it (the money returned).
+  rewardId           String?      @map("reward_id")
+  deliveryStatus     String?      @map("delivery_status")
+  deliveryCheckedAt  DateTime?    @map("delivery_checked_at")
+  cancelledAt        DateTime?    @map("cancelled_at")
   requestedById      String       @map("requested_by_id") @db.Uuid
   createdAt          DateTime     @default(now()) @map("created_at")
   completedAt        DateTime?    @map("completed_at")
@@ -1348,6 +1354,7 @@ model Payout {
 
   @@index([resellerId, createdAt])
   @@index([status])
+  @@index([provider, status])
   @@map("payouts")
 }
 
@@ -3023,23 +3030,23 @@ model DisputeMessage {
 
 /// A store customer's bank account for their withdrawable money: in their verified name (live), usable 24 hours after it is added.
 model CustomerBankAccount {
-  id                     String           @id @default(uuid()) @db.Uuid
-  customerId             String           @map("customer_id") @db.Uuid
+  id                     String            @id @default(uuid()) @db.Uuid
+  customerId             String            @map("customer_id") @db.Uuid
   mode                   LedgerMode
-  country                String           @db.Char(2)
-  currency               String           @db.Char(3)
-  bankCode               String           @map("bank_code")
-  bankName               String           @map("bank_name")
-  accountNumberEncrypted String           @map("account_number_encrypted")
-  accountNumberLast4     String           @map("account_number_last4")
-  accountName            String           @map("account_name")
+  country                String            @db.Char(2)
+  currency               String            @db.Char(3)
+  bankCode               String            @map("bank_code")
+  bankName               String            @map("bank_name")
+  accountNumberEncrypted String            @map("account_number_encrypted")
+  accountNumberLast4     String            @map("account_number_last4")
+  accountName            String            @map("account_name")
   /// `tremendous`: a Tremendous reward emailed to the customer's confirmed address (encrypted as the number, the masked
   /// address as `account_number_last4`), paid from their wallet (`CustomerWalletPayoutsService`).
   kind                   PayoutAccountKind @default(bank)
-  payoutsFrom            DateTime         @map("payouts_from")
-  createdAt              DateTime         @default(now()) @map("created_at")
-  removedAt              DateTime?        @map("removed_at")
-  customer               Customer         @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  payoutsFrom            DateTime          @map("payouts_from")
+  createdAt              DateTime          @default(now()) @map("created_at")
+  removedAt              DateTime?         @map("removed_at")
+  customer               Customer          @relation(fields: [customerId], references: [id], onDelete: Cascade)
   payouts                CustomerPayout[]
 
   @@index([customerId, mode])
@@ -3062,6 +3069,14 @@ model CustomerPayout {
   failureReason      String?             @map("failure_reason")
   /// Its outcome stayed unclear: admins were told.
   needsReviewAt      DateTime?           @map("needs_review_at")
+  /// Tremendous: the reward the order made, its email delivery (SCHEDULED, PENDING, SUCCEEDED, FAILED, or CANCELED once
+  /// BitoCard cancelled it), when that was last read, and when BitoCard cancelled it (the money returned).
+  rewardId           String?             @map("reward_id")
+  deliveryStatus     String?             @map("delivery_status")
+  deliveryCheckedAt  DateTime?           @map("delivery_checked_at")
+  cancelledAt        DateTime?           @map("cancelled_at")
+  /// The customer hid this finished reward from their list.
+  hiddenAt           DateTime?           @map("hidden_at")
   createdAt          DateTime            @default(now()) @map("created_at")
   completedAt        DateTime?           @map("completed_at")
   customer           Customer            @relation(fields: [customerId], references: [id], onDelete: Restrict)
@@ -3069,6 +3084,7 @@ model CustomerPayout {
 
   @@index([customerId, createdAt])
   @@index([status])
+  @@index([provider, status])
   @@map("customer_payouts")
 }
 
@@ -5641,22 +5657,22 @@ model ResellerHelenMessage {
 /// written from what the reseller already sees, never suppliers, costs or BitoCard's notes; `reseller_id` null is the
 /// public reseller documentation shared by every account. Kept apart from `helen_chunks` (BitoCard's whole data).
 model HelenAccountChunk {
-  id              String                    @id @default(uuid()) @db.Uuid
-  resellerId      String?                   @map("reseller_id") @db.Uuid
+  id              String                   @id @default(uuid()) @db.Uuid
+  resellerId      String?                  @map("reseller_id") @db.Uuid
   /// `test`, `live`, or null for both (stores, keys, docs).
   mode            String?
   source          String
-  sourceId        String                    @map("source_id")
-  part            Int                       @default(0)
+  sourceId        String                   @map("source_id")
+  part            Int                      @default(0)
   title           String
   body            String
   /// Where it is in SHQ.
   link            String?
-  refs            String[]                  @default([])
+  refs            String[]                 @default([])
   hash            String
-  sourceUpdatedAt DateTime?                 @map("source_updated_at")
+  sourceUpdatedAt DateTime?                @map("source_updated_at")
   search          Unsupported("tsvector")?
-  indexedAt       DateTime                  @default(now()) @map("indexed_at")
+  indexedAt       DateTime                 @default(now()) @map("indexed_at")
 
   @@index([resellerId, source, sourceId])
   @@map("helen_account_chunks")
@@ -5664,10 +5680,10 @@ model HelenAccountChunk {
 
 /// How far each account's index has got, per source (synced when someone in the account asks Helen).
 model HelenAccountSync {
-  resellerId String   @map("reseller_id") @db.Uuid
+  resellerId String    @map("reseller_id") @db.Uuid
   source     String
   cursorAt   DateTime? @map("cursor_at")
-  syncedAt   DateTime @default(now()) @map("synced_at")
+  syncedAt   DateTime  @default(now()) @map("synced_at")
 
   @@id([resellerId, source])
   @@map("helen_account_syncs")

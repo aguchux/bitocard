@@ -71,6 +71,7 @@ export const menus: Record<SectionKey, { title: string; items: SubNavItem[] }> =
       { label: 'VPN access', href: '/orders/vpn', icon: ShieldEllipsis, roles: everyone },
       { label: 'Airtime exchange', href: '/orders/airtime', icon: Smartphone, roles: operationsFinance },
       { label: 'Bank deposits', href: '/orders/bank-deposits', icon: Banknote, roles: everyone },
+      { label: 'Tremendous payouts', href: '/orders/tremendous', icon: Gift, roles: everyone },
       { label: 'Prestmit sandbox tests', href: '/orders/prestmit-sandbox', icon: FlaskConical, roles: operationsFinance },
       { label: 'VTpass sandbox tests', href: '/orders/vtpass-sandbox', icon: FlaskConical, roles: operationsFinance },
     ],

@@ -62,13 +62,14 @@ test('no gift tile or button where gifts are closed', async () => {
   expect(screen.queryByRole('button', { name: 'Bitocard Gift' })).toBeNull();
 });
 
-test('every wallet, home currency first, then spin rewards, slid one card at a time with the next peeking', async () => {
+test('every wallet, home currency first, then spin rewards and the cash-out card, slid one card at a time with the next peeking', async () => {
   await renderScreen(<Home />);
   expect(await screen.findByLabelText('NGN wallet balance ₦12,500.00')).toBeTruthy();
   const row = screen.getByTestId('wallet-cards');
   const titles = within(row).getAllByText(/^[A-Z]{3} wallet$|^Spin rewards$/).map(node => node.props.children);
   expect(titles).toEqual(['NGN wallet', 'USD wallet', 'GHS wallet', 'Spin rewards']);
-  expect(screen.getByLabelText('Card 1 of 4')).toBeTruthy();
+  // The blank card with a plus ends the row: cash out to a Visa or gift card.
+  expect(screen.getByLabelText('Card 1 of 5')).toBeTruthy();
   // 20 points each side, 36 of the next card showing; it snaps a card and its gap at a time.
   const width = Dimensions.get('window').width;
   expect(row.props.snapToInterval).toBe(width - 40 - 36 + 12);
@@ -79,6 +80,8 @@ test('every wallet, home currency first, then spin rewards, slid one card at a t
   expect(router.push).toHaveBeenCalledWith({ pathname: '/add-funds', params: { currency: 'USD' } });
   await fireEvent.press(screen.getByRole('button', { name: 'Move to my wallet, Spin rewards' }));
   expect(router.push).toHaveBeenCalledWith('/spin');
+  await fireEvent.press(within(row).getByTestId('cash-out-card'));
+  expect(router.push).toHaveBeenCalledWith('/cash-out');
 });
 
 test('bills, pay-TV, software, VPN and RDP have their tiles even with nothing on sale yet', async () => {

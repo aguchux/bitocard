@@ -12,7 +12,7 @@ const revalidatePath = vi.fn();
 vi.mock("next/navigation", () => ({ redirect: (url: string) => redirect(url) }));
 vi.mock("next/cache", () => ({ revalidatePath: (path: string) => revalidatePath(path) }));
 
-const { addTremendous, withdraw } = await import("@/lib/withdrawals");
+const { addTremendous, resendWithdrawal, withdraw } = await import("@/lib/withdrawals");
 const { default: WithdrawPage } = await import("@/app/(app)/account/wallet/withdraw/page");
 
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -69,6 +69,17 @@ describe("the withdraw page", () => {
     expect(html).toContain('aria-label="Withdraw from your NGN wallet"');
     expect(html).not.toContain('aria-label="Withdraw from your USD wallet"');
     expect(html).toContain("Bonuses, spin rewards and refunds can only be spent");
+  });
+
+  test("a reward whose email bounced says so and can be sent again", async () => {
+    const bounced = { object: "wallet_payout", id: "p1", mode: "live", status: "paid", amount: 2_000_000, currency: "NGN", account: { kind: "tremendous", name: "Tremendous", detail: "a•••@example.com" }, failure_reason: null, delivery_status: "FAILED", delivery_label: "Email not delivered", can_resend: true, created_at: "2026-12-16T09:00:00.000Z", completed_at: "2026-12-16T09:01:00.000Z" };
+    const fetch = api({ "/v1/store/account": customer, "/v1/store/wallet/withdrawals": summary(), "/v1/store/wallet/withdrawals/accounts": { object: "list", data: [account] }, "/v1/store/wallet/withdrawals/payouts": { object: "list", data: [bounced] }, "/v1/store/wallet/withdrawals/payouts/p1/resend": { ...bounced, delivery_status: "PENDING", can_resend: false } });
+    const html = renderToStaticMarkup(await WithdrawPage());
+    expect(html).toContain("Email not delivered");
+    expect(html).toContain("Send the email again");
+    await resendWithdrawal(form({ id: "p1" }));
+    expect(fetch.mock.calls.some(([url]) => String(url).endsWith("/v1/store/wallet/withdrawals/payouts/p1/resend"))).toBe(true);
+    expect(revalidatePath).toHaveBeenCalledWith("/account/wallet/withdraw");
   });
 
   test("without the identity check: it says so and offers no Tremendous yet", async () => {

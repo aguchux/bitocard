@@ -125,6 +125,7 @@ export class CronController {
         payouts: await payouts.refreshProcessing(),
         customer_payouts: await customerPayouts.job(),
         wallet_payouts: await walletPayouts.refresh(),
+        tremendous_deliveries: await payouts.trackTremendousDeliveries(),
       }),
       /** Every 5 minutes: place orders for paid checkouts the request did not finish, send and check customer refunds. */
       checkout: () => checkout.job(),
