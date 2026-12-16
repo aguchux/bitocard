@@ -20,6 +20,7 @@ import { accountNameMatches } from '../identity/providers.js';
 import { InboxService } from '../notifications/inbox.service.js';
 import { CustomerPayoutsService } from './customer-payouts.service.js';
 import { mobileMoneySplit } from './mobile-money.js';
+import { CustomerWalletPayoutsService } from './wallet-payouts.js';
 import { payoutDestination, payoutDestinationShort, tremendousNextStep } from './destination.js';
 import { maskEmail, tremendousCurrencies } from './tremendous.js';
 import { SupplierWebhooksService } from '../orders/supplier-webhooks.js';
@@ -98,6 +99,7 @@ export class PayoutsService implements OnModuleInit {
     private readonly events: EventsService,
     private readonly inbox: InboxService,
     private readonly customerPayouts: CustomerPayoutsService,
+    private readonly walletPayouts: CustomerWalletPayoutsService,
     private readonly modules: ModuleRef,
   ) {}
 
@@ -552,7 +554,7 @@ export class PayoutsService implements OnModuleInit {
 
   /**
    * A Tremendous notification: it only says something changed, so every live payout through Tremendous still in progress
-   * is read back from Tremendous by its reference and applied.
+   * (resellers' and customers') is read back from Tremendous by its reference and applied.
    */
   async refreshTremendous() {
     const tremendous = this.providers.tremendousByName('tremendous');
@@ -566,7 +568,8 @@ export class PayoutsService implements OnModuleInit {
         this.logger.warn({ err: error, payoutId: payout.id }, 'Tremendous payout check failed; will retry');
       }
     }
-    return { handled: true, checked: payouts.length, settled };
+    const customers = await this.walletPayouts.refresh(tremendous);
+    return { handled: true, checked: payouts.length + customers.checked, settled: settled + customers.settled };
   }
 
   /** Checks live payouts still in progress. Run on a schedule. */

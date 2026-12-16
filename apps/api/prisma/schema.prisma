@@ -3033,6 +3033,9 @@ model CustomerBankAccount {
   accountNumberEncrypted String           @map("account_number_encrypted")
   accountNumberLast4     String           @map("account_number_last4")
   accountName            String           @map("account_name")
+  /// `tremendous`: a Tremendous reward emailed to the customer's confirmed address (encrypted as the number, the masked
+  /// address as `account_number_last4`), paid from their wallet (`CustomerWalletPayoutsService`).
+  kind                   PayoutAccountKind @default(bank)
   payoutsFrom            DateTime         @map("payouts_from")
   createdAt              DateTime         @default(now()) @map("created_at")
   removedAt              DateTime?        @map("removed_at")

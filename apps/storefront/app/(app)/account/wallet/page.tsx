@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Banknote, ChevronLeft, Landmark, Wallet } from "lucide-react";
+import { ArrowUpRight, Banknote, ChevronLeft, Landmark, Wallet } from "lucide-react";
 import { formatFace, walletName, type StoreList, type StoreWalletTransaction } from "@bitocard/api-client/storefront";
 import { bankDepositOptions, myBankDeposits } from "@/lib/bank-deposits";
 import { ActivityHeading, MoneyActivityList } from "@/components/app/wallet-activity";
@@ -118,6 +118,11 @@ export default async function WalletPage({ searchParams }: { searchParams: Promi
               {wallet.enabled ? (
                 <div className="flex flex-wrap items-center gap-2">
                   {wallet.balance > 0 ? <MoveMoney key={wallet.currency} wallet={wallet} /> : null}
+                  {wallet.balance > 0 ? (
+                    <Link href="/account/wallet/withdraw" className="inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-white/10 px-3 text-sm font-semibold text-white ring-1 ring-white/20 hover:bg-white/15">
+                      <ArrowUpRight className="size-4" aria-hidden="true" /> Withdraw
+                    </Link>
+                  ) : null}
                   <AddFunds wallet={wallet} amount={params.amount} open={Boolean(back || params.amount)} bankDeposits={deposits} bonus={bonus} />
                 </div>
               ) : null}

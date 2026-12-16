@@ -474,6 +474,55 @@ export type StoreDepositBankAccount = {
 };
 
 /** `GET /v1/store/wallet/bank-deposits/options?currency=`: whether a wallet can be topped up by bank deposit, and where. */
+/** A wallet's money that can be withdrawn (top-ups and sales past the payout hold; bonuses, spin rewards and refunds never). */
+export type StoreWithdrawableWallet = {
+  currency: string;
+  balance: number;
+  available: number;
+  /** Top-ups and sales still inside the hold. */
+  waiting: number;
+  minimum: number;
+  /** Tremendous takes this currency. */
+  tremendous: boolean;
+};
+
+/** `GET /v1/store/wallet/withdrawals`: what can be withdrawn now, and why not (`blocked`: an API error code). */
+export type StoreWithdrawals = {
+  object: 'wallet_withdrawals';
+  mode: 'live' | 'test';
+  hold_days: number;
+  tremendous_available: boolean;
+  wallets: StoreWithdrawableWallet[];
+  blocked: string | null;
+};
+
+/** Where withdrawals go: a Tremendous reward emailed to the customer's own confirmed address (`detail`, masked). */
+export type StoreWithdrawalAccount = {
+  object: 'wallet_payout_account';
+  id: string;
+  mode: 'live' | 'test';
+  kind: 'tremendous';
+  name: string;
+  detail: string;
+  account_name: string;
+  payouts_available_from: string;
+  ready: boolean;
+  created_at: string;
+};
+
+export type StoreWithdrawal = {
+  object: 'wallet_payout';
+  id: string;
+  mode: 'live' | 'test';
+  status: 'pending' | 'processing' | 'paid' | 'failed';
+  amount: number;
+  currency: string;
+  account: { kind: string; name: string; detail: string } | null;
+  failure_reason: string | null;
+  created_at: string;
+  completed_at: string | null;
+};
+
 export type StoreBankDepositOptions = {
   object: 'bank_deposit_options';
   country: string;

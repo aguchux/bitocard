@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
-import { fakeService, resellerClient, startApp } from './helpers.mjs';
+import { fakeService, lastEmailCode, resellerClient, startApp } from './helpers.mjs';
 
 let server;
 let tremendous;
@@ -188,6 +188,143 @@ describe('withdrawing through Tremendous', () => {
     const settled = (await browser.get(`/v1/payouts/${unclear.id}`)).json;
     assert.deepEqual([settled.status, settled.failure_reason], ['failed', 'Tremendous cancelled the payout.']);
     assert.equal(await earnings(resellerId, 'live'), 5_000_000n);
+    state.reply = 'EXECUTED';
+  });
+});
+
+// -- Customers: wallet money from top-ups and sales, past the payout hold ----------------------------------------------
+
+function shopperClient() {
+  let token = null;
+  let pin = null;
+  const request = async (method, path, body) => {
+    const res = await fetch(`${server.base}${path}`, {
+      method,
+      headers: {
+        ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+        ...(token ? { 'bitocard-customer-session': token, ...(pin ? { 'bitocard-transaction-pin': pin } : {}) } : {}),
+        ...(method !== 'GET' ? { 'idempotency-key': `tw-${Date.now()}-${Math.random()}` } : {}),
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+    const text = await res.text();
+    const json = text ? JSON.parse(text) : null;
+    if (json?.session?.token) token = json.session.token;
+    return { status: res.status, json };
+  };
+  return { get: path => request('GET', path), post: (path, body = {}) => request('POST', path, body), pin: value => (pin = value) };
+}
+
+let shoppers = 0;
+let verified = new Set();
+async function shopper() {
+  const browser = shopperClient();
+  const email = `tremendous${(shoppers += 1)}-${Date.now()}@example.com`;
+  const signup = await browser.post('/v1/store/account/signup', { name: 'Ada Obi', email, password: 'correct horse battery', country: 'NG' });
+  assert.equal(signup.status, 201, JSON.stringify(signup.json));
+  await browser.post('/v1/store/account/email/verify', { code: await lastEmailCode(server.app, email) });
+  // Withdrawing needs the transaction PIN, set with a code emailed to the confirmed address.
+  assert.equal((await browser.post('/v1/store/account/transaction-pin/code')).status, 200);
+  assert.equal((await browser.post('/v1/store/account/transaction-pin', { code: await lastEmailCode(server.app, email), pin: '246802' })).status, 200);
+  return { browser, id: signup.json.customer.id, email };
+}
+
+/** A wallet entry for the customer, dated `daysAgo` (top-ups and sales past the 15-day hold can be withdrawn). */
+async function walletEntry(customerId, type, amount, { daysAgo = 30, debit = false } = {}) {
+  const { LedgerService } = await import('../dist/ledger/ledger.service.js');
+  const ledger = server.app.get(LedgerService);
+  const reference = `test:${type}:${Math.random()}`;
+  const wallet = { kind: 'customer_wallet', currency: 'NGN', customerId };
+  const other = { kind: 'adjustments', currency: 'NGN' };
+  const entry = await ledger.post({ mode: 'live', type, reference, description: type, lines: debit ? [{ account: wallet, debit: BigInt(amount) }, { account: other, credit: BigInt(amount) }] : [{ account: other, debit: BigInt(amount) }, { account: wallet, credit: BigInt(amount) }] });
+  await prisma.journalEntry.update({ where: { id: entry.id }, data: { createdAt: new Date(Date.now() - daysAgo * 86_400_000) } });
+}
+
+const nairaWallet = async browser => (await browser.get('/v1/store/wallet/withdrawals')).json.wallets.find(item => item.currency === 'NGN');
+
+describe('customers withdrawing through Tremendous', () => {
+  before(async () => {
+    const { IdentityService } = await import('../dist/identity/identity.service.js');
+    const identity = server.app.get(IdentityService);
+    identity.isCustomerVerified = async (_seller, _mode, reference) => verified.has(reference);
+    identity.customerVerifiedName = async (_seller, _mode, reference) => (verified.has(reference) ? 'ADA OBI' : null);
+  });
+
+  test('top-ups and sales past the hold can go; bonuses are spent first and never withdrawn; recent money waits', async () => {
+    const { browser, id } = await shopper();
+    await walletEntry(id, 'customer_top_up', 2_000_000);
+    await walletEntry(id, 'gift_card_sale', 1_000_000);
+    await walletEntry(id, 'welcome_bonus', 500_000);
+    await walletEntry(id, 'customer_deposit', 300_000, { daysAgo: 2 });
+    let wallet = await nairaWallet(browser);
+    assert.deepEqual([wallet.balance, wallet.available, wallet.waiting], [3_800_000, 3_000_000, 300_000], JSON.stringify(wallet));
+
+    await walletEntry(id, 'wallet_purchase', 400_000, { debit: true, daysAgo: 1 });
+    assert.equal((await nairaWallet(browser)).available, 3_000_000, 'the bonus paid for it');
+    await walletEntry(id, 'wallet_purchase', 300_000, { debit: true, daysAgo: 1 });
+    wallet = await nairaWallet(browser);
+    assert.equal(wallet.available, 2_800_000, 'past the bonus, spending takes withdrawable money');
+    const summary = (await browser.get('/v1/store/wallet/withdrawals')).json;
+    assert.deepEqual([summary.hold_days, summary.blocked, summary.tremendous_available], [15, 'customer_verification_required', true]);
+  });
+
+  test('live: identity first; then a Tremendous account in the verified name, a 24-hour wait, and only what is withdrawable', async () => {
+    const { browser, id, email } = await shopper();
+    await walletEntry(id, 'customer_top_up', 3_000_000);
+    await walletEntry(id, 'referral_bonus', 2_000_000);
+    assert.equal((await browser.post('/v1/store/wallet/withdrawals/accounts/tremendous')).json.error.code, 'customer_verification_required');
+    verified.add(id);
+
+    const added = await browser.post('/v1/store/wallet/withdrawals/accounts/tremendous');
+    assert.equal(added.status, 201, JSON.stringify(added.json));
+    assert.deepEqual([added.json.kind, added.json.name, added.json.detail, added.json.account_name, added.json.ready], ['tremendous', 'Tremendous', `t•••@example.com`, 'ADA OBI', false]);
+    assert.equal((await browser.post('/v1/store/wallet/withdrawals/accounts/tremendous')).json.error.code, 'bank_account_exists');
+    const noPin = await browser.post('/v1/store/wallet/withdrawals/payouts', { amount: 2_000_000, currency: 'NGN', account_id: added.json.id });
+    assert.equal(noPin.status, 403, 'money leaving the wallet needs the PIN');
+    browser.pin('246802');
+    const early = await browser.post('/v1/store/wallet/withdrawals/payouts', { amount: 2_000_000, currency: 'NGN', account_id: added.json.id });
+    assert.equal(early.json.error.code, 'bank_account_cooling_off');
+    await prisma.customerBankAccount.update({ where: { id: added.json.id }, data: { payoutsFrom: new Date(Date.now() - 1000) } });
+
+    const tooMuch = await browser.post('/v1/store/wallet/withdrawals/payouts', { amount: 4_000_000, currency: 'NGN', account_id: added.json.id });
+    assert.deepEqual([tooMuch.status, tooMuch.json.error.code], [402, 'insufficient_funds'], 'the bonus cannot be withdrawn');
+
+    state.reply = 'EXECUTED';
+    const paid = await browser.post('/v1/store/wallet/withdrawals/payouts', { amount: 2_000_000, currency: 'NGN', account_id: added.json.id });
+    assert.deepEqual([paid.status, paid.json.status], [201, 'paid'], JSON.stringify(paid.json));
+    const stored = await prisma.customerPayout.findUniqueOrThrow({ where: { id: paid.json.id } });
+    const sent = state.orders[stored.reference].body;
+    assert.deepEqual([sent.reward.value, sent.reward.recipient, sent.reward.delivery.method], [{ denomination: 20_000, currency_code: 'NGN' }, { name: 'ADA OBI', email }, 'EMAIL']);
+    const wallet = await nairaWallet(browser);
+    assert.deepEqual([wallet.balance, wallet.available], [3_000_000, 1_000_000]);
+    assert.equal((await browser.get('/v1/store/wallet/withdrawals/payouts')).json.data[0].status, 'paid');
+  });
+
+  test('live: a refused withdrawal comes back to the wallet and stays withdrawable; an approval wait is settled by the webhook', async () => {
+    const { browser, id } = await shopper();
+    verified.add(id);
+    await walletEntry(id, 'airtime_sale', 5_000_000);
+    const account = (await browser.post('/v1/store/wallet/withdrawals/accounts/tremendous')).json;
+    await prisma.customerBankAccount.update({ where: { id: account.id }, data: { payoutsFrom: new Date(Date.now() - 1000) } });
+    browser.pin('246802');
+
+    state.refuse = 400;
+    const refused = (await browser.post('/v1/store/wallet/withdrawals/payouts', { amount: 2_000_000, currency: 'NGN', account_id: account.id })).json;
+    state.refuse = null;
+    assert.deepEqual([refused.status, refused.failure_reason], ['failed', 'Tremendous refused the payout.']);
+    assert.equal((await nairaWallet(browser)).available, 5_000_000);
+
+    state.reply = 'PENDING APPROVAL';
+    const waiting = (await browser.post('/v1/store/wallet/withdrawals/payouts', { amount: 2_000_000, currency: 'NGN', account_id: account.id })).json;
+    assert.equal(waiting.status, 'processing');
+    const stored = await prisma.customerPayout.findUniqueOrThrow({ where: { id: waiting.id } });
+    state.orders[stored.reference].order.status = 'EXECUTED';
+    const body = JSON.stringify({ event: 'REWARDS.DELIVERY.SUCCEEDED', uuid: 'evt-2', payload: { resource: { id: 'R1', type: 'rewards' }, meta: {} } });
+    const signature = createHmac('sha256', 'whsec-private-key').update(body).digest('hex');
+    const notice = await fetch(`${server.base}/v1/webhooks/tremendous`, { method: 'POST', headers: { 'content-type': 'application/json', 'tremendous-webhook-signature': `sha256=${signature}` }, body });
+    assert.equal(notice.status, 200);
+    assert.equal((await browser.get('/v1/store/wallet/withdrawals/payouts')).json.data.find(item => item.id === waiting.id).status, 'paid');
+    assert.equal((await nairaWallet(browser)).balance, 3_000_000);
     state.reply = 'EXECUTED';
   });
 });

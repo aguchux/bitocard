@@ -25,6 +25,7 @@ import { WalletService } from '../ledger/wallet.service.js';
 import { PaymentsService } from '../payments/payments.service.js';
 import { StaticAccountNudgesService } from '../payments/static-account-nudges.js';
 import { CustomerPayoutsService } from '../payouts/customer-payouts.service.js';
+import { CustomerWalletPayoutsService } from '../payouts/wallet-payouts.js';
 import { PayoutsService } from '../payouts/payouts.service.js';
 import { SuppliersService } from '../suppliers/suppliers.service.js';
 import { OrdersService } from '../orders/orders.service.js';
@@ -79,6 +80,7 @@ export class CronController {
     media: MediaService,
     checkout: CheckoutService,
     customerPayouts: CustomerPayoutsService,
+    walletPayouts: CustomerWalletPayoutsService,
     domains: DomainsService,
     storeHosts: StoreHostsService,
     storeVisits: StoreVisitsService,
@@ -122,6 +124,7 @@ export class CronController {
         released_funding: await payments.releaseHeldFunding(),
         payouts: await payouts.refreshProcessing(),
         customer_payouts: await customerPayouts.job(),
+        wallet_payouts: await walletPayouts.refresh(),
       }),
       /** Every 5 minutes: place orders for paid checkouts the request did not finish, send and check customer refunds. */
       checkout: () => checkout.job(),

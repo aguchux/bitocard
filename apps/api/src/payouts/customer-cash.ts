@@ -13,6 +13,8 @@ import { IdentityService } from '../identity/identity.service.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { ProductOnly } from '../products/product.js';
 import { CustomerPayoutsService } from './customer-payouts.service.js';
+import { CustomerWalletPayoutsService } from './wallet-payouts.js';
+import { TransactionPinGuard } from '../customers/transaction-pin.js';
 import { PayoutsModule } from './payouts.module.js';
 
 /**
@@ -143,6 +145,88 @@ export class CustomerCashController {
   }
 }
 
+class WalletPayoutDto {
+  /** Minor units of the wallet's currency. */
+  @IsInt() @Min(1) @Max(1_000_000_000_000_00)
+  amount: number;
+
+  @Matches(/^[A-Za-z]{3}$/, { message: 'currency must be a three-letter currency code' })
+  currency: string;
+
+  @IsUUID()
+  account_id: string;
+}
+
+/**
+ * Customers withdrawing wallet money (top-ups and sales past the payout hold) as a Tremendous reward emailed to their
+ * own confirmed address, at `/v1/store/wallet/withdrawals`. Reading needs only a session; adding an account and
+ * withdrawing need the cash-out checks (confirmed email, live identity check).
+ */
+@ApiExcludeController()
+@Public()
+@UseGuards(CustomerGuard)
+@Controller('store/wallet/withdrawals')
+@ProductOnly('bitocard')
+export class CustomerWalletWithdrawalsController {
+  constructor(
+    private readonly cash: CustomerCashService,
+    private readonly payouts: CustomerWalletPayoutsService,
+  ) {}
+
+  /** Each wallet's withdrawable money, the hold, and whether the customer may withdraw now (else why). */
+  @Get()
+  async summary(@CurrentCustomer() caller: CustomerCaller) {
+    const context = await this.cash.context(caller.customer);
+    let blocked: string | null = null;
+    let verifiedName: string | null = null;
+    try {
+      verifiedName = (await this.cash.requireCashOut(caller.customer)).verifiedName;
+    } catch (error) {
+      if (!(error instanceof ApiError)) throw error;
+      blocked = error.code;
+    }
+    return { ...(await this.payouts.summary({ customer: caller.customer, mode: context.mode, country: context.country, verifiedName })), blocked };
+  }
+
+  @Get('accounts')
+  async accounts(@CurrentCustomer() caller: CustomerCaller) {
+    const { mode } = await this.cash.context(caller.customer);
+    return this.payouts.accounts(caller.customer.id, mode);
+  }
+
+  @Post('accounts/tremendous')
+  async addTremendous(@CurrentCustomer() caller: CustomerCaller) {
+    return this.payouts.addTremendous(await this.cash.requireCashOut(caller.customer));
+  }
+
+  @Delete('accounts/:id')
+  async removeAccount(@CurrentCustomer() caller: CustomerCaller, @Param('id', ParseUUIDPipe) id: string) {
+    const { mode } = await this.cash.context(caller.customer);
+    return this.payouts.removeAccount(caller.customer.id, mode, id);
+  }
+
+  @Get('payouts')
+  async list(@CurrentCustomer() caller: CustomerCaller) {
+    const { mode } = await this.cash.context(caller.customer);
+    return this.payouts.list(caller.customer.id, mode);
+  }
+
+  /** Money leaving the wallet: the customer's transaction PIN, as for purchases. */
+  @Post('payouts')
+  @UseGuards(TransactionPinGuard)
+  async create(@CurrentCustomer() caller: CustomerCaller, @Body() body: WalletPayoutDto) {
+    return this.payouts.create(await this.cash.requireCashOut(caller.customer), body);
+  }
+
+  /** Sandbox stores only. */
+  @Post('payouts/:id/simulate')
+  @HttpCode(HttpStatus.OK)
+  async simulate(@CurrentCustomer() caller: CustomerCaller, @Param('id', ParseUUIDPipe) id: string, @Body() body: SimulatePayoutDto) {
+    const { mode } = await this.cash.context(caller.customer);
+    return this.payouts.simulate(caller.customer.id, mode, id, body.outcome);
+  }
+}
+
 /** Admins: customers' payouts of their withdrawable money to their banks. */
 @ApiExcludeController()
 @RealmOnly('admin')
@@ -160,7 +244,7 @@ export class AdminCustomerPayoutsController {
 
 @Module({
   imports: [CheckoutModule, IdentityModule, PayoutsModule],
-  controllers: [CustomerCashController, AdminCustomerPayoutsController],
+  controllers: [CustomerCashController, CustomerWalletWithdrawalsController, AdminCustomerPayoutsController],
   providers: [CustomerCashService],
 })
 export class CustomerCashModule {}

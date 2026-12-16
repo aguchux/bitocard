@@ -471,6 +471,24 @@ export function supplierFundingCodeEmail(to: string, input: { code: string; numb
 }
 
 /** Tells a customer a bank account was added for their payouts (payouts to it start after 24 hours). */
+/** A customer added Tremendous payouts: wallet withdrawals emailed to their own address as a reward. */
+export function customerTremendousAddedEmail(to: string, input: { store: string; masked: string; payoutsFrom: string }): EmailMessage {
+  const heading = 'Tremendous payouts were added';
+  const paragraphs = [
+    `Withdrawals from your ${input.store} wallet can now be emailed to ${input.masked} as a Tremendous reward, where you choose a Visa card, a gift card or another option.`,
+    `Withdrawals can start from ${input.payoutsFrom}.`,
+    `If this was not you, remove it, change your password and contact ${input.store} straight away.`,
+  ];
+  const html = [
+    '<div style="font-family:Arial,sans-serif;max-width:480px;margin:auto;color:#070f4c">',
+    `<h1 style="font-size:20px">${escape(heading)}</h1>`,
+    ...paragraphs.map(paragraph => `<p style="font-size:15px;line-height:1.5">${escape(paragraph)}</p>`),
+    `<p style="font-size:13px;color:#5b6488">Sent for ${escape(input.store)}.</p>`,
+    '</div>',
+  ].join('');
+  return { to, subject: `Tremendous payouts were added to your ${input.store} account`, html, text: [heading, '', ...paragraphs, '', `Sent for ${input.store}.`].join('\n') };
+}
+
 export function customerBankAccountAddedEmail(to: string, input: { store: string; bank: string; last4: string; name: string; payoutsFrom: string }): EmailMessage {
   const heading = 'A bank account was added';
   const paragraphs = [
