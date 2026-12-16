@@ -1,0 +1,411 @@
+# BitoCard virtual cards: integration and implementation plan
+
+Planned 16 December 2026 at the owner's request: virtual card issuing as a BitoCard product for bitocard.com's own customers (web and app), for resellers, and for resellers' customers (hosted stores and the reseller API). It replaces two earlier decisions: removing virtual cards (14 November 2026) and leaving them to Afrippa (4 December 2026). Provider research is in [`virtual-card-issuing.md`](virtual-card-issuing.md).
+
+Status: **plan only, nothing built.** Phase 0's gates (provider contract, written answers, legal view) come before any live code. Phases 1 to 3 can be built against the sandbox issuer while phase 0 runs.
+
+## Contents
+
+1. [What we are building](#1-what-we-are-building)
+2. [Principles](#2-principles)
+3. [Provider choice and phase 0 gates](#3-provider-choice-and-phase-0-gates)
+4. [Architecture](#4-architecture)
+5. [Data model](#5-data-model)
+6. [Ledger and money flows](#6-ledger-and-money-flows)
+7. [Card lifecycle](#7-card-lifecycle)
+8. [Cardholder identity (KYC)](#8-cardholder-identity-kyc)
+9. [Showing card details (PCI)](#9-showing-card-details-pci)
+10. [Webhooks and reconciliation](#10-webhooks-and-reconciliation)
+11. [Pricing and fees](#11-pricing-and-fees)
+12. [Limits, declines and risk](#12-limits-declines-and-risk)
+13. [Disputes and chargebacks](#13-disputes-and-chargebacks)
+14. [Channels: customers, resellers, reseller customers](#14-channels)
+15. [Screens](#15-screens)
+16. [Admin and operations](#16-admin-and-operations)
+17. [Switches, settings and integrations](#17-switches-settings-and-integrations)
+18. [Security](#18-security)
+19. [Testing](#19-testing)
+20. [Legal and compliance](#20-legal-and-compliance)
+21. [Phases and build order](#21-phases-and-build-order)
+22. [Open questions for the owner](#22-open-questions-for-the-owner)
+
+---
+
+## 1. What we are building
+
+A **prepaid US dollar virtual card** (Visa or Mastercard, depending on the issuer) that a person can spend online anywhere the network is accepted. BitoCard is the **programme manager**: the issuer (a licensed partner, chosen in phase 0) holds the card scheme relationship, the BIN and the card data. BitoCard enrols cardholders, funds cards from BitoCard wallets, shows balances and transactions, sets controls, and handles support.
+
+| Who | How they get a card | Funded from |
+|---|---|---|
+| bitocard.com customers | bitocard.com account app and BitoCard's mobile app | Their BitoCard wallets (any currency, converted to USD) |
+| Customers of a reseller's hosted store | The store's account app, under the store's brand | Their wallet at that store |
+| Customers on a reseller's own system | The reseller API (`/v1/cards`), by the reseller's customer reference | The reseller's wallet |
+| Resellers themselves (business spend) | Later phase, only if the issuer offers a corporate programme | The reseller's wallet |
+
+**What a card can do:** create (after the check), fund, spend online, show its number in a secure view, freeze and unfreeze, set limits, see transactions, unload money back to the wallet, terminate (the remaining balance returns to the wallet). No physical cards, no ATM. No crypto anywhere in the flow.
+
+**Not a catalogue product.** A card is a stateful account with a balance, not a one-time delivery, so it does not go through quote, order and supplier fulfilment. It gets its own module, adapter interface and ledger accounts, beside payments and payouts. The card creation fee and funding fees are still priced through BitoCard's rules (see [section 11](#11-pricing-and-fees)).
+
+## 2. Principles
+
+These carry over from how BitoCard already handles money (AGENTS.md: Wallet, records, and operations; Unclear is not failed).
+
+1. **The ledger is the truth.** Every movement is one balanced `JournalEntry` with a unique reference. Card balances are mirrored in BitoCard's ledger and reconciled against the issuer every day.
+2. **Lock, call, settle.** Money leaves a wallet into a pending account *before* the issuer is called, and settles or returns only on the issuer's definite answer.
+3. **Unclear is not failed.** If an issuer call times out or answers unclearly, the operation stays pending. It is read back by our reference and never sent twice. Only a definite failure returns money.
+4. **Never trust a webhook body.** A webhook only names the card or transaction. We read the record back from the issuer, apply it once (claimed on status), and store the raw body sealed.
+5. **No card data at rest.** We never store, log or relay a full card number, CVV or expiry. Card details are shown only through the issuer's secure reveal. We keep only the last 4 digits, the brand and the expiry month and year.
+6. **Idempotent everywhere.** Our reference goes on every issuer call (`bc_vc_…`, `bc_vcf_…`, `bc_vcu_…`), every POST takes an `Idempotency-Key`, and every webhook is stored once per body hash.
+7. **Issuer identity is internal.** Customers and resellers see "BitoCard card" or the store's brand, never the issuer's name, BIN sponsor or costs. The one exception is wording the issuer's licence requires on the card and in the cardholder terms.
+8. **Off by default, per market.** The cards switch is global, country or reseller, off by default. Test mode uses a sandbox issuer that never touches real money.
+
+## 3. Provider choice and phase 0 gates
+
+Shortlist from the research: **Bitnob first, then Maplerad, then Kora.** Anchor's Cards 2.0 and Sudo are fallbacks. Union54 and Bridgecard are excluded.
+
+The adapter interface ([section 4](#4-architecture)) is written so a second issuer can be added and cards routed by market, as payment gateways are today. A card stays with the issuer that made it for its whole life.
+
+**Gates that block live code** (written answers, kept in the supplier funding profile):
+
+| # | Gate | Why |
+|---|---|---|
+| G1 | Cardholder countries: NG, GH, KE, ZA and others, in writing | No issuer publishes this, and it decides which markets we can open |
+| G2 | Resale permission: BitoCard may issue to resellers' customers under the resellers' brands, including through our API | Without it, phase 7 is customers-only |
+| G3 | Card-data reveal method: token, iframe or SDK, so no PAN passes through our servers | Keeps BitoCard out of full PCI DSS scope ([section 9](#9-showing-card-details-pci)) |
+| G4 | Fees, limits, decline and termination rules, monthly minimums | Pricing, warnings and the decline policy |
+| G5 | Funding model: a company USD balance we prefund, minimum float, settlement and FX | Ledger design and treasury |
+| G6 | Webhook list, signatures, retries, status lookups by our reference | Section 10 |
+| G7 | Contracting entity: De-Golojan Technologies Ltd or Golojan Technologies LLC; KYB | Legal |
+| G8 | Data residency (CBN payments data localisation from 1 January 2027) | Legal |
+| G9 | No crypto in our account setup (Bitnob markets crypto-funded cards) | BitoCard does not touch crypto |
+| G10 | Dispute (chargeback) process for cardholders and its fees | Section 13 |
+
+Legal's questions are in [section 20](#20-legal-and-compliance).
+
+## 4. Architecture
+
+```
+apps/api/src/cards/
+  issuers/
+    issuer.ts            CardIssuer interface + types (IssuerCard, IssuerTransaction, IssuerError{definite})
+    sandbox.issuer.ts    SandboxCardIssuer: in-memory/DB simulation, test card numbers, simulate endpoints
+    bitnob.issuer.ts     first real adapter (after G1–G6)
+    card-issuers.ts      CardIssuers: picks the issuer per market and mode; derive() from IntegrationsService
+  cardholders.service.ts enrolment with the issuer, KYC status, one cardholder per person per issuer and mode
+  cards.service.ts       create, freeze, unfreeze, limits, terminate, reveal tokens
+  card-funding.service.ts fund and unload: quote, lock, issuer call, settle or return (FX through FxService)
+  card-transactions.service.ts authorisations, settlements, reversals, refunds, declines, fees → ledger
+  card-webhooks.ts       POST /v1/webhooks/cards/<issuer>: verify, store sealed, reply, process after (waitUntil)
+  card-reconciliation.ts daily: issuer balances vs ledger, per card and float
+  card-pricing.ts        BitoCard's and resellers' card fees (rules per market; reseller markup capped)
+  card-risk.ts           velocity, limits, decline guard, Helen signals
+  controllers/
+    store-cards.controller.ts     /v1/store/cards        (customer sessions: bitocard.com, app, hosted stores)
+    reseller-cards.controller.ts  /v1/cards              (API keys cards:read/cards:write, SHQ sessions)
+    admin-cards.controller.ts     /v1/admin/cards        (finance, operations, support)
+    card-access.controller.ts     /v1/store/card-access  (hosted reveal pages for API cards)
+```
+
+**The `CardIssuer` interface** (BitoCard-owned; adapters map everything to it):
+
+```ts
+interface CardIssuer {
+  code: string;
+  enrol(input: CardholderInput, ref: string): Promise<IssuerCardholder>;      // KYC submission
+  cardholder(issuerId: string): Promise<IssuerCardholder>;                    // status read-back
+  createCard(input: { cardholderId; brand; currency: 'USD'; ref; amount? }): Promise<IssuerCard>;
+  card(issuerCardId: string): Promise<IssuerCard>;                            // status, balance, last4, expiry
+  findCardByRef(ref: string): Promise<IssuerCard | null>;                     // unclear-create recovery
+  fund(cardId, amountMinor, ref): Promise<IssuerMovement>;
+  unload(cardId, amountMinor, ref): Promise<IssuerMovement>;
+  movement(ref: string): Promise<IssuerMovement | null>;                      // unclear fund/unload recovery
+  freeze(cardId) / unfreeze(cardId) / terminate(cardId): Promise<IssuerCard>;
+  setLimits?(cardId, limits): Promise<void>;
+  revealToken(cardId, viewer): Promise<{ kind: 'token'|'iframe_url'|'sdk'; value; expiresAt }>;
+  transactions(cardId, since): Promise<IssuerTransaction[]>;                  // sweep for missed webhooks
+  balance(): Promise<{ available; currency }>;                                // our float at the issuer
+  verifyWebhook(rawBody, headers): boolean;
+  parseWebhook(rawBody): { kind; cardId?; transactionId?; cardholderId?; ref? }; // names only, re-read after
+}
+```
+
+Errors are an `IssuerError` with `definite` set only when the issuer clearly refused, matching `ProviderError`.
+
+**How it fits what we already have:**
+
+- Integration settings: Settings > Integrations > **Virtual cards (<issuer>)**, with key, webhook secret, `<CODE>_SANDBOX` and the address override, all read through `IntegrationsService.derive`. A sandbox issuer gets no live credentials, as for suppliers.
+- Identity: BitoCard Verify or Didit first (our own passed check), then the issuer's enrolment ([section 8](#8-cardholder-identity-kyc)).
+- Wallets: `CustomerWalletsService` and `WalletService.hold` for resellers; `FxService.convert` and `covering` for currency.
+- Transaction PIN: `TransactionPinGuard` on funding, creation and reveal.
+- Notifications: `InboxService` types `customer.card.*`, `card.*` and `admin.card.*`, with push.
+- Events: `card.*` webhook events for resellers, recorded in the same transaction as the change.
+- Helen: an index source `cards` with last 4 digits only, never PANs, plus watch signals.
+
+## 5. Data model
+
+Migration `2027xxxx_virtual_cards`.
+
+| Table | Purpose | Key columns |
+|---|---|---|
+| `card_programs` | One row per issuer, market and mode: what is offered and at what price | `issuer`, `country`, `mode`, `brand`, `enabled`, `max_cards_per_holder`, limits, fee settings (minor units, USD), `decline_limit` |
+| `cardholders` | A person enrolled with an issuer | `owner_kind` (`customer` \| `reseller_customer` \| `reseller`), `customer_id?`, `reseller_id`, `customer_reference?` (API), `issuer`, `issuer_cardholder_id`, `mode`, `status` (`pending`, `approved`, `rejected`, `suspended`), `kyc_reason`, `identity_verification_id`, `ref` (`bc_vch_…`). Unique (issuer, mode, owner) |
+| `cards` | One virtual card | `cardholder_id`, `store_id?`, `reseller_id` (seller), `issuer_card_id`, `ref` (`bc_vc_…`, unique), `status` (`creating`, `active`, `frozen`, `terminating`, `terminated`, `failed`), `brand`, `last4`, `exp_month`, `exp_year`, `label` (nickname), `nickname_on_card?`, `balance_minor` (mirror; the ledger account is the truth), `limits` JSON, `frozen_by` (`holder` \| `admin` \| `risk`), `decline_count`, `terminated_reason`, `archived_at` (hidden by the holder, zero balance only), timestamps |
+| `card_movements` | Funding and unloading | `card_id`, `kind` (`fund` \| `unload` \| `termination_refund`), `ref` (`bc_vcf_…` / `bc_vcu_…`, unique), `amount_minor` (USD), `source_currency`, `source_amount_minor`, `rate`, `fee_minor`, `status` (`pending`, `succeeded`, `failed`, `unclear`), `issuer_movement_id`, `attempts`, `last_error` |
+| `card_transactions` | Spending on the card | `card_id`, `issuer_txn_id` (unique), `kind` (`authorisation`, `settlement`, `reversal`, `refund`, `decline`, `fee`), `status` (`pending`, `settled`, `reversed`, `declined`), `amount_minor` (USD), `merchant_amount_minor`, `merchant_currency`, `merchant_name`, `merchant_country`, `mcc`, `decline_reason`, `authorised_at`, `settled_at`, `parent_id` (settlement → authorisation) |
+| `card_webhooks` | Raw issuer notifications, sealed | `issuer`, `body_hash` (unique), `body_sealed`, `status`, `attempts`, `next_at`, `error` (like `supplier_webhooks`) |
+| `card_reconciliations` | Daily result | `issuer`, `mode`, `date`, issuer float, ledger float, cards checked, mismatches JSON, `status` |
+| `card_reveals` | Every reveal (audit, rate limit) | `card_id`, `viewer_kind`, `viewer_id`, `channel`, `ip_hash`, `at` |
+| `card_access` | Hosted card pages for API cards | `card_id`, token hash, sealed token, codes and passes (like `order_access`) |
+
+PAN, CVV and full expiry date never get a column.
+
+## 6. Ledger and money flows
+
+**New `AccountKind`s:**
+
+| Kind | Nature | Meaning |
+|---|---|---|
+| `card_float` | Asset, per issuer and mode, USD | BitoCard's money at the issuer: prefunded company balance plus money on cards |
+| `card_balance` | Liability, per card, USD, never below zero | What the cardholder can spend on this card (mirror of the issuer's balance) |
+| `card_authorised` | Liability, per card | Money held by pending authorisations |
+| `card_funding_pending` | Liability, per card | Funding in flight (locked from the wallet, issuer not yet confirmed) |
+| `card_revenue` | Revenue | BitoCard's card fees (creation, funding, maintenance, FX spread) |
+| `card_costs` | Expense | The issuer's fees to BitoCard (creation, funding, cross-border, declines, monthly) |
+
+Reseller cuts use the existing `reseller_earnings_held` with an earnings lot. The FX leg goes through the existing `currency_exchange` accounts.
+
+**Entries** (`Dr` debits the first account; every reference is unique, so each entry posts once):
+
+| Event | Entry | Reference |
+|---|---|---|
+| Treasury tops up our issuer float (finance, step-up, like supplier funding) | Dr `card_float` / Cr `provider_balance` (manual) | `card_float:<id>` |
+| Customer funds a card: lock (wallet in NGN) | Dr `customer_wallet` NGN / Cr `currency_exchange` NGN; Dr `currency_exchange` USD / Cr `card_funding_pending` USD + `card_revenue` (fee) | `card_fund:<id>:lock` |
+| Issuer confirms funding | Dr `card_funding_pending` / Cr `card_balance` | `card_fund:<id>` |
+| Issuer refuses funding (definite) | Reverse the lock back to the wallet, fee included | `card_fund:<id>:returned` |
+| Issuer's own funding fee to us | Dr `card_costs` / Cr `card_float` | `card_cost:<issuer movement>` |
+| Authorisation | Dr `card_balance` / Cr `card_authorised` | `card_auth:<txn>` |
+| Settlement (may differ from the authorisation) | Dr `card_authorised` (authorised amount) / Cr `card_float` (settled amount); any difference back to or from `card_balance` | `card_settle:<txn>` |
+| Reversal or expired authorisation | Dr `card_authorised` / Cr `card_balance` | `card_reverse:<txn>` |
+| Merchant refund | Dr `card_float` / Cr `card_balance` | `card_refund:<txn>` |
+| Decline or cross-border fee passed to the holder | Dr `card_balance` / Cr `card_revenue` (and the issuer's charge Dr `card_costs` / Cr `card_float`) | `card_fee:<txn>` |
+| Unload, or termination refund to the wallet | Dr `card_balance` / Cr `currency_exchange` USD; Dr `currency_exchange` local / Cr `customer_wallet` (at the receive rate) | `card_unload:<id>` |
+| Reseller customer on the API: funded from the reseller's wallet | `WalletService.hold` on the reseller's wallet (USD, then country with `coverFromUsd`), captured into `card_funding_pending` | `card_fund:<id>:lock` |
+| Reseller's cut of a fee | Dr `card_revenue` / Cr `reseller_earnings_held` + earnings lot `card_fee:<id>` | `card_fee_cut:<id>` |
+
+**What can be spent.** Spend-only wallet money (bonuses, spin rewards, refunds) can fund a card only if the owner decides so; see [question 4](#22-open-questions-for-the-owner). Card spending moves money out of BitoCard, so the default is: **cards are funded only from withdrawable money** (`CustomerWalletPayoutsService.withdrawable`, the rule Tremendous withdrawals already use), with the market's payout hold applying. The same applies to unloads: money unloaded back from a card returns as withdrawable.
+
+**The FX rate** is BitoCard's `pay` rate with the currency's margin (`FxService.covering`), quoted first, locked for 2 minutes, and refused if it moved (`rate_changed`), as for wallet conversions.
+
+## 7. Card lifecycle
+
+```
+   [no cardholder] --enrol--> cardholder:pending --issuer KYC--> approved | rejected
+   approved --create(ref, fee locked)--> card:creating --webhook/read-back--> active | failed (fee returned)
+   active <--freeze/unfreeze--> frozen
+   active|frozen --terminate--> terminating --unload balance--> terminated (balance to wallet)
+   issuer terminates (declines, fraud) --> terminated (balance to wallet, holder told)
+   terminated & zero balance --archive--> hidden from lists (kept in records)
+```
+
+- **Create.** Check the switch, the market programme, the identity check, the max cards per holder (issuer limit, for example 3) and the PIN. Then quote the creation fee, plus an optional first load (issuer minimum, for example $2). Lock the money, write the card as `creating` with our `ref`, and call `createCard`. A definite refusal returns everything. An unclear answer stays `creating` and is read back by `findCardByRef` from the job; it is never created twice. The card shows as active only after the issuer confirms (webhook or read-back).
+- **Freeze and unfreeze** by the holder: instant in the UI, confirmed by the issuer. A card frozen by an admin or risk cannot be unfrozen by the holder.
+- **Limits** (where the issuer supports them): per transaction, daily and monthly, and blocked merchant categories. BitoCard's market caps always apply, and the holder can only go lower.
+- **Terminate** by the holder, an admin, or automatically: issuer termination, a fraud block, card expiry, or account deletion. The balance is unloaded to the wallet and authorisations still pending are waited out (up to the issuer's hold window) before the last unload.
+- **Expiry.** No auto-reissue in v1. 30 and 7 days before expiry the holder is told, with an option to get a new card and move the balance.
+- **Account deletion** (`AccountDeletionService.check`): blocked while a card holds money or has pending authorisations. Otherwise every card is terminated first.
+
+## 8. Cardholder identity (KYC)
+
+Two layers, both needed for a live card:
+
+1. **BitoCard's own check** (BitoCard Verify in Africa, Didit elsewhere): the customer's identity check passed live, email and phone confirmed. This already exists and gates payouts today.
+2. **The issuer's enrolment:** the data the issuer requires is sent from what we already hold or ask for once. That means name as verified, date of birth (`customers.birth_date` if set), address, ID type and number, BVN or NIN in Nigeria, and, where the issuer needs them, the ID images and selfie taken from the Verify case through `KycStorage`. They are passed straight to the issuer and never stored again. We keep only the issuer's cardholder ID, the status and the reason.
+
+- Consent is recorded per enrolment (sharing identity data with the card partner), with the privacy notice updated.
+- The name on the card must match the verified name, or a permitted short form; the holder cannot type one.
+- A rejection shows the issuer's reason in plain words and whether they can try again.
+- **Resellers' API customers:** the reseller must send the KYC data (`POST /v1/cards/cardholders`) and confirm they verified the person. BitoCard still runs its own sanctions and duplicate checks: the ID fingerprint and the BVN HMAC, so one person holds cards in one place only. See [question 5](#22-open-questions-for-the-owner).
+- **Sanctions and PEP:** screen at enrolment if the issuer does not; ask the issuer (G-list).
+
+## 9. Showing card details (PCI)
+
+**Target: BitoCard never sees a full card number.** The issuer's secure reveal (G3) is used in every channel:
+
+- **App:** the eye icon on the card opens the phone's lock (`authoriseTransaction`, else the PIN sheet). The API then asks `revealToken`, and the app gets the details from the issuer directly (its SDK or a tokenised call) and shows them in a view with screen capture blocked (`codes.tsx`'s pattern). The view hides after 60 seconds, has a copy button per field, and clears the clipboard after 60 seconds.
+- **bitocard.com and hosted stores:** the issuer's iframe, or a token the browser exchanges with the issuer, after the transaction PIN. Our server only mints the token.
+- **API cards (resellers' own systems):** resellers never receive card data. Each card has a **hosted card page** on the reseller's store or a neutral BitoCard page (`/k/<token>`), built like order access pages: the customer proves it is theirs with an emailed or texted code, then reveals. `access.url` is on `GET /v1/cards/:id` only.
+- Every reveal is recorded (`card_reveals`), limited (for example 10 a day per card), and the holder is told by push and email ("Your card details were shown").
+- **If the chosen issuer can only return the PAN to our server:** it passes through memory to the client and is never logged or stored, and BitoCard then needs PCI DSS SAQ D or an attestation. This is a reason to prefer an issuer with token reveal. Decide at G3.
+
+## 10. Webhooks and reconciliation
+
+- `POST /v1/webhooks/cards/<issuer>`: verify the signature, store sealed (unique body hash), reply within the issuer's time, process after the reply. Each event is re-read from the issuer (card, transaction, cardholder or movement) and applied once, claimed on status or a unique `issuer_txn_id`.
+- **Events handled:** cardholder approved or rejected; card created, failed, frozen, unfrozen, terminated; funding and unload succeeded or failed; authorisation; settlement; reversal; refund; decline (with reason); fee; balance-low; 3DS/OTP (forwarded to the holder by push and SMS, never stored).
+- **Missed webhooks:** the `cards` job (every 5 minutes) reads back cards `creating`, movements `pending` or `unclear`, and each active card's transactions since its last sweep (paged and rate-limited).
+- **Daily reconciliation** (`card-reconciliation`, 03:30 UTC) checks three things:
+  - each card's issuer balance equals `card_balance` plus `card_authorised`;
+  - the issuer's float equals `card_float` minus the sum of card balances, or the equivalent the issuer reports (decided at G5);
+  - every settled movement has its entry.
+  Mismatches go to `card_reconciliations` and finance and operations are told (`admin.card.reconciliation_mismatch`). No automatic correction: finance fixes it with an audited adjustment.
+- **Float alert:** below a set floor (`CARD_FLOAT_MIN_USD`), funding and new cards are paused (`card_service_busy`) and finance is told.
+
+## 11. Pricing and fees
+
+What the holder pays (set per market programme by finance, audited, step-up):
+
+| Fee | Example starting point | Notes |
+|---|---|---|
+| Card creation | $3 | Issuer cost about $1 to $2 |
+| Funding | 1.5% (min $1) | Issuer cost $1 or 1% |
+| FX | BitoCard's disclosed currency margin | Existing `FxService` margin |
+| Monthly maintenance | $0 to $0.50 | Only if the issuer charges one; shown before creating |
+| Cross-border spend | Passed through at cost | The issuer applies it at authorisation |
+| Decline fee | Passed through at cost | Warned in the app; the reason to keep a balance |
+| Unload / termination | Free, or $0.50 | |
+
+- **Never below cost:** a fee rule that would sell below the issuer's fee is refused, as pricing rules are.
+- **Resellers** get BitoCard's card fees as wholesale and add their own markup per fee kind (`reseller_markups` row for category `virtual_cards`), capped by the Markup Protection Scheme. Their cut is paid into earnings after the payout hold. On the API, fees come from the reseller's wallet and the reseller charges their customer however they like.
+- Every fee is shown before confirming, in the confirm sheet with the PIN, and on the card's transactions.
+- The `virtual_cards` value comes back to `ProductCategory` only as a pricing, fees and switch key (no catalogue products), so the existing rules machinery can be reused.
+
+## 12. Limits, declines and risk
+
+- **Market caps:** max cards per holder, the most on one card, funding per day and month, and the minimum load. Lower caps apply for new holders (first 30 days or until 3 successful loads).
+- **Velocity:** at most one funding per card per 2 minutes (issuer rule), and at most 5 fundings per holder per day.
+- **The decline guard:** issuers terminate cards after N declines (Bitnob: 3 by default) and charge per decline. BitoCard sets the issuer's decline limit to the most allowed and tells the holder after each decline, saying why: insufficient balance, merchant blocked, or limit. Below a balance floor it warns before known recurring merchants charge, and after 2 declines in 24 hours it suggests freezing the card. A terminated card's balance comes back automatically.
+- **Blocked merchant categories:** gambling, crypto exchanges and money transfer, by default and per issuer rules. The holder cannot unblock them.
+- **Helen's watch:** new signals
+  - fund then unload within an hour, repeatedly (laundering);
+  - many cards terminated for declines;
+  - many holders funding from one number or account;
+  - cards on accounts already flagged.
+  A fraud block freezes every card, terminates them, and the fraud reserve sweep moves the card balances (after unload) into `fraud_reserve`, as for wallets.
+- **Suspended accounts and stores:** cards are frozen. Unsuspending does not unfreeze them automatically; an admin decides.
+
+## 13. Disputes and chargebacks
+
+- The holder reports a transaction from its row ("I don't recognise this", "Not received", "Charged twice"). A dispute opens: kind `card_transaction` in the existing disputes module. A store's customer's dispute goes to the store first, as today; bitocard.com's go to BitoCard.
+- BitoCard files it with the issuer's dispute API or process (G10), passes on the issuer's fee only if the holder is at fault (as the terms say), and credits the card or wallet when the issuer rules for the holder.
+- An unrecognised transaction freezes the card at once and offers a replacement card with the balance moved.
+
+## 14. Channels
+
+**bitocard.com and the app (phase 4).** Cards are funded from the customer's wallets. The switch follows their market. US dollar wallets fund at 1:1 and local wallets convert.
+
+**Resellers' hosted stores (phase 7a).** Cards are offered where `reseller_virtual_cards` is on for the reseller (off by default), the store is published, the reseller is verified live, and the store's wallets are BitoCard's (not while the reseller's own gateway collects). Cards carry the store's name in the app UI; the card itself is BitoCard's programme. The reseller sees their customers' cards in SHQ (status, last 4 digits, balance and fees earned, never card data) and handles first-line support.
+
+**Reseller API (phase 7b).** This is part of API-first: the public, versioned endpoints come before any screen needs them.
+
+| Endpoint | Scope |
+|---|---|
+| `POST /v1/cards/cardholders` (KYC data + `customer_reference`), `GET …/:id` | `cards:write` / `cards:read` |
+| `POST /v1/cards` (`cardholder_id`, `amount?`, `expected_fee`), `GET /v1/cards`, `GET /v1/cards/:id` (with `access.url`) | |
+| `POST /v1/cards/:id/fund` (`amount`, `expected_fee`), `POST …/unload`, `…/freeze`, `…/unfreeze`, `…/terminate`, `PUT …/limits` | `cards:write` |
+| `GET /v1/cards/:id/transactions` | `cards:read` |
+| `POST /v1/cards/:id/access/replace` | `cards:write` |
+| Sandbox `POST /v1/cards/:id/simulate { kind: authorisation\|settlement\|decline\|refund, amount, merchant }` | test keys only |
+
+- **Webhook events:** `cardholder.updated`, `card.created`, `card.updated` (status and limits), `card.funded`, `card.unloaded`, `card.transaction.created` / `card.transaction.updated`, `card.terminated`. Payloads never carry card data. Each event gets full docs (`eventDocs`, schemas, a guide `apps/docs/content/cards.md`).
+- Funded from the reseller's wallet; unloads and termination refunds return to the reseller's wallet (the reseller owes their customer).
+- **Resellers' own business cards (phase 8, optional):** only with an issuer corporate programme, KYB-verified business resellers, funded from earnings or funding.
+
+## 15. Screens
+
+**BitoCard app** (`mobile/bitocard`):
+
+- **Home wallet slider:** the cards the person holds come after the wallets, drawn as real cards: brand, last 4 digits, the verified name, expiry and balance (`VirtualCardFace`, extending `reward-card.tsx`'s SVG face). Then the blank card with a plus, **Get a card**. Today's **Cash out** blank card moves into the wallet's actions; see [question 6](#22-open-questions-for-the-owner).
+- **Get a card:** what it is and the fees, then the identity check if missing, then cardholder enrolment (consent; the extra fields the issuer needs), then the wallet (USD first) and the first load, then confirm (fees, "the card can only be spent, unload anytime", the phone's lock or PIN), then a **Creating your card…** screen polled until active.
+- **Card page:** the face with an eye icon (reveal), balance and pending, **Add money**, **Move to wallet**, **Freeze**, **Limits**, **Terminate**, and transactions (merchant, amount in its currency and USD, status, declines with the reason; tap for details and Report a problem).
+- **Account > Cards:** all cards, terminated ones under **Show archived**, archive for zero-balance terminated cards.
+
+**bitocard.com and hosted stores:** Wallet > **Cards** (`/account/cards`, `/account/cards/<id>`), the same flows, with the reveal in the issuer iframe after the PIN.
+
+**SHQ:** Orders > **Cards** (customers' cards, fees earned, disputes), and Developers docs for `/v1/cards`.
+
+**Admin:** see section 16.
+
+All screens follow the existing design system: phone width first, sheets for confirms, the `UnderlineTabs` pattern, and the card face as the visual anchor.
+
+## 16. Admin and operations
+
+**Orders > Cards** (`/orders/cards`; finance, operations, support read):
+
+- **Float:** the issuer's live balance, our `card_float`, its runway, Top up float (finance, step-up), and the alert floor.
+- **Figures for the period:** cards created and active, funded and spent, fees earned against issuer costs (margin), declines and decline rate, terminations by reason, disputes, a chart per day, and splits by market and channel.
+- **Lists:** cardholders (KYC status) and cards (status, holder, store, last 4 digits, balance), with search by email, phone, last 4 digits, our ref or the issuer ID.
+- **The card page:** the timeline, movements, transactions, ledger entries, reveals (count, never data), the audit log. Actions:
+  - **Check with issuer** (re-read);
+  - **Freeze / Unfreeze** (operations);
+  - **Terminate and return balance** (operations, step-up);
+  - **Retry unload**;
+  - **Resolve unclear movement**, only after reading the issuer.
+- **Reconciliation:** each day's result and its mismatches.
+- **Report:** CSV per period, safe against formula injection.
+
+Helen indexes cardholders and cards (last 4 digits, status, balances, never PANs) and answers "why was this card declined".
+
+## 17. Switches, settings and integrations
+
+- **Switches:** `virtual_cards` (global or country; off) for bitocard.com customers; `reseller_virtual_cards` (global, country or reseller; off); `reseller_cards_api` (global, country or reseller; off).
+- **Market programme** (Settings > Markets > **Virtual cards**, finance, step-up, audited): the issuer, brand, caps, fees and decline limit.
+- **Integration:** Settings > Integrations > Virtual cards (<issuer>) with credentials, webhook secret, sandbox, Test connection (reads the float), the float floor, and description and links.
+- **Jobs:** `cards` (every 5 minutes: read-backs, sweeps, expiring-card notices) and `card-reconciliation` (daily), in `cron.json` and the controller table.
+
+## 18. Security
+
+- No PAN, CVV or expiry date in the database, logs, Helen, webhooks, emails or idempotency records. A test greps fixtures and log output for card-number patterns (Luhn-valid 13 to 19 digits).
+- Reveal: PIN or device lock, rate-limited, recorded, the holder told.
+- Every money POST: `Idempotency-Key`, transaction PIN, `expected_fee` or `expected_amount`.
+- Issuer webhooks: signature checked, timestamp tolerance where the issuer supports one, bodies sealed with `ENCRYPTION_KEY`.
+- Admin money actions behind step-up; every admin action audited.
+- Rate limits on enrolment and creation (sensitive routes).
+- KYC images go to the issuer straight from `KycStorage`, never through a browser.
+- On session or account compromise, signing out everywhere also freezes the cards if the person asks; a password reset keeps cards active but tells the holder.
+
+## 19. Testing
+
+- `apps/api/test/virtual-cards.test.mjs` (PGlite and Docker): enrolment, create (definite, unclear then recovered, double-click), fund and unload with FX, authorisation, settlement differing from the authorisation, reversal, refund, decline fees, issuer termination returning the balance, freeze rules, limits, reconciliation mismatch, webhook replay and forgery, and the ledger balancing after every step.
+- A fake issuer service in `test/helpers.mjs` (`fakeService`) that speaks the chosen issuer's API, plus `SandboxCardIssuer` for test mode.
+- `openapi-money` checks for every `/v1/cards` response; event schema checks; `admin-step-up.test.mjs` updated; Helen coverage for the new tables.
+- Admin, SHQ, storefront and app screen tests (card face, reveal sheet with capture blocked, the get-a-card flow, freeze, decline notices).
+- An end-to-end run against the issuer's sandbox (like the VTpass and Prestmit sandbox test pages): **Orders > Card issuer sandbox tests** runs every flow for real and copies the references for the issuer's sign-off.
+
+## 20. Legal and compliance
+
+Before any live card (Legals vets; listed for them, not as advice):
+
+- Cardholder terms and the issuer's required disclosures; terms of use and reseller terms sections (fees, declines, termination, refunds, disputes, the reseller's responsibilities for their customers and for API KYC).
+- The privacy notice: the card partner as a recipient of identity data, card transaction data and its retention, and data residency (CBN 1 January 2027).
+- CBN: whether BitoCard as programme manager needs any approval; the FX disclosure for NGN to USD loads; AML monitoring and suspicious-activity reporting duties shared with the issuer.
+- Ghana, Kenya and South Africa rules before opening those markets.
+- App store wording: "prepaid virtual card for online payments", with no crypto, no "bank account" and no guaranteed acceptance.
+
+## 21. Phases and build order
+
+| Phase | Scope | Gate to start | Done when |
+|---|---|---|---|
+| **0. Decide and contract** | Provider shortlist calls, G1–G10 written answers, KYB, legal view, owner answers (section 22) | Now | An issuer contracted with sandbox keys; legal view received |
+| **1. Foundation** | Module skeleton, `CardIssuer`, `SandboxCardIssuer`, schema and migration, ledger kinds, switches, integration settings, jobs, webhook intake | Now (sandbox only) | Tests pass on PGlite and Docker with the sandbox issuer |
+| **2. Cardholders and cards** | Enrolment, create, freeze, terminate, reveal tokens (sandbox), card lifecycle | Phase 1 | Lifecycle tested end to end in the sandbox |
+| **3. Money** | Fund and unload with FX, transactions to the ledger, fees, reconciliation, float | Phase 2 | Ledger balances after every scenario; reconciliation green |
+| **4. Customer screens** | App (Home cards, get a card, card page, reveal) and bitocard.com | Phase 3 | Screen tests; usable in the sandbox |
+| **5. Admin** | Orders > Cards, float top-up, reconciliation, actions, report, Helen source | Phase 3 | Admin tests |
+| **6. Risk and disputes** | Limits, velocity, decline guard, Helen signals, fraud reserve, disputes | Phase 3 | Tests |
+| **6b. Real issuer** | Bitnob (or the chosen) adapter against its sandbox; the sandbox test page; sign-off | Phase 0 contract | Issuer sign-off |
+| **7a. Hosted stores** | Store customers' cards, SHQ Cards, reseller markup and earnings | 6b, G2 | Tests; reseller terms ready |
+| **7b. Reseller API** | `/v1/cards`, events, docs guide, hosted card pages, agent skill refresh | 7a | OpenAPI docs and checks; webhook docs |
+| **8. Go live** | Legal documents published, pilot market (Nigeria) on for bitocard.com customers, then resellers | Legal sign-off | First live cards; daily reconciliation clean for 2 weeks before opening more |
+| **9. Later** | Resellers' business cards, more markets, a second issuer, card replacement, Apple and Google Pay provisioning if the issuer offers it | | |
+
+A new app build is needed for phase 4 (no EAS build without the owner's go).
+
+## 22. Open questions for the owner
+
+1. **Issuer:** go with Bitnob first, and start the conversations with Maplerad and Kora in parallel as fallbacks?
+2. **Contracting entity:** De-Golojan Technologies Ltd (Nigeria) or Golojan Technologies LLC (US)?
+3. **First market:** Nigeria only, then others as the issuer confirms countries?
+4. **Funding source:** only withdrawable wallet money (the default proposed; matches Tremendous withdrawals), or all wallet money including bonuses and refunds?
+5. **Reseller API KYC:** let resellers enrol their own customers by sending KYC data (they vouch, we screen), or require every API cardholder to pass BitoCard Verify through a hosted link?
+6. **Home slider in the app:** cards replace the Cash out blank card (Cash out moving to the wallet's actions), or both blank cards side by side?
+7. **Resellers' own business cards:** in scope (phase 9), or not at all?
+8. **Fees:** the starting points in section 11, or your own?
