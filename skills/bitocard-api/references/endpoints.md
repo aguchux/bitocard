@@ -81,6 +81,26 @@ In full: [api/payouts.md](api/payouts.md)
 | `GET /v1/payouts` | `wallet:read` | List payouts |
 | `GET /v1/payouts/{id}` | `wallet:read` | Get a payout |
 
+## Cards
+
+In full: [api/cards.md](api/cards.md)
+
+| Operation | Scope | What it does |
+| --- | --- | --- |
+| `GET /v1/cards/program` | `cards:read` | Card programme |
+| `GET /v1/cards/cardholder` | `cards:read` | Get the cardholder |
+| `POST /v1/cards/cardholder` | `cards:write` | Set up your business for cards |
+| `GET /v1/cards` | `cards:read` | List cards |
+| `POST /v1/cards` | `cards:write` | Make a card |
+| `GET /v1/cards/{id}` | `cards:read` | Get a card |
+| `POST /v1/cards/{id}/fund` | `cards:write` | Load a card |
+| `POST /v1/cards/{id}/unload` | `cards:write` | Move money off a card |
+| `POST /v1/cards/{id}/freeze` | `cards:write` | Freeze a card |
+| `POST /v1/cards/{id}/unfreeze` | `cards:write` | Unfreeze a card |
+| `POST /v1/cards/{id}/terminate` | `cards:write` | Close a card |
+| `GET /v1/cards/{id}/transactions` | `cards:read` | List a card’s activity |
+| `POST /v1/cards/{id}/simulate` | `cards:write` | Simulate card activity (sandbox) |
+
 ## Invoices
 
 In full: [api/invoices.md](api/invoices.md)

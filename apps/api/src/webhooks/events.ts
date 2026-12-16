@@ -30,6 +30,13 @@ export const eventTypes = [
   'gift.failed',
   'gift.expired',
   'gift.cancelled',
+  'cardholder.updated',
+  'card.created',
+  'card.updated',
+  'card.terminated',
+  'card.funded',
+  'card.unloaded',
+  'card_transaction.created',
 ] as const;
 
 export type EventType = (typeof eventTypes)[number];
@@ -57,6 +64,13 @@ export const eventOwners: Partial<Record<EventType, Product>> = {
   'gift.failed': 'bitocard',
   'gift.expired': 'bitocard',
   'gift.cancelled': 'bitocard',
+  'cardholder.updated': 'bitocard',
+  'card.created': 'bitocard',
+  'card.updated': 'bitocard',
+  'card.terminated': 'bitocard',
+  'card.funded': 'bitocard',
+  'card.unloaded': 'bitocard',
+  'card_transaction.created': 'bitocard',
   'resale_order.created': 'udozo',
   'resale_order.updated': 'udozo',
 };

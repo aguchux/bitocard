@@ -140,6 +140,12 @@ export function presentProgram(program: ResolvedProgram) {
   };
 }
 
+/** A programme as cardholders see it: its fees and limits, never the issuer or BitoCard's programme with it. */
+export function presentPublicProgram(program: ResolvedProgram) {
+  const { issuer: _issuer, issuer_program: _issuerProgram, id: _id, ...shown } = presentProgram(program);
+  return shown;
+}
+
 const cents = () => [IsOptional(), IsInt(), Min(0), Max(10_000_000)];
 const apply = (decorators: PropertyDecorator[]): PropertyDecorator => (target, key) => decorators.forEach(decorator => decorator(target, key));
 

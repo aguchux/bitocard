@@ -39,3 +39,14 @@ export const storeReason: Record<string, string> = {
   not_published: "Not published",
   wallets_off: "Your own payment gateway collects its payments, so its customers have no BitoCard wallet to load cards from",
 };
+
+/** Where one of your business's cards stands. */
+export function businessCardStateLabel(card: { status: ResellerCard["status"]; frozen_by: "you" | "bitocard" | null }) {
+  if (card.status === "frozen") return card.frozen_by === "bitocard" ? "Frozen by BitoCard" : "Frozen by you";
+  return cardStateLabel({ status: card.status, frozen_by: null });
+}
+
+export function BusinessCardState({ card }: { card: { status: ResellerCard["status"]; frozen_by: "you" | "bitocard" | null } }) {
+  const tone: Tone = card.status === "active" ? "green" : card.status === "frozen" ? (card.frozen_by === "bitocard" ? "red" : "amber") : card.status === "creating" || card.status === "terminating" ? "blue" : "grey";
+  return <Badge tone={tone}>{businessCardStateLabel(card)}</Badge>;
+}

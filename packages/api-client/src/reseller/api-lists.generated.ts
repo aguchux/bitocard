@@ -18,6 +18,8 @@ export const apiKeyScopes = [
   'support:write',
   'gifts:read',
   'gifts:write',
+  'cards:read',
+  'cards:write',
 ] as const;
 
 /** Event types an endpoint can subscribe to (`eventTypesFor('bitocard')` in the API); `*` means all, including later ones. */
@@ -46,4 +48,11 @@ export const webhookEventTypes = [
   'gift.failed',
   'gift.expired',
   'gift.cancelled',
+  'cardholder.updated',
+  'card.created',
+  'card.updated',
+  'card.terminated',
+  'card.funded',
+  'card.unloaded',
+  'card_transaction.created',
 ] as const;

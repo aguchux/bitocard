@@ -19,6 +19,7 @@ export * from './buy-back';
 export * from './gifts';
 export * from './airtime-exchange';
 export * from './hosted-cards';
+export * from './business-cards';
 export * from './disputes';
 export * from './support';
 export * from '../support-bots';

@@ -10,7 +10,7 @@
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
-import { adminClient, fakeService, lastEmailCode, resellerClient, startApp } from './helpers.mjs';
+import { adminClient, client, fakeService, lastEmailCode, resellerClient, startApp } from './helpers.mjs';
 
 let server;
 let bitnob;
@@ -1097,5 +1097,116 @@ describe('cards on resellers’ stores', () => {
 
     // bitocard.com's own customers pay BitoCard's fees only.
     assert.equal((await (await shopper('Dayo House')).browser.get('/v1/store/cards')).json.program.fees.creation, 300);
+  });
+});
+
+describe('resellers’ business cards', () => {
+  const sandbox = { 'bitocard-mode': 'test' };
+  const credit = (resellerId, kind, amount, reference) =>
+    ledger.post({
+      mode: 'test',
+      type: 'adjustment',
+      reference,
+      resellerId,
+      description: 'Test money',
+      lines: [
+        { account: { kind: 'adjustments', currency: 'NGN' }, debit: amount },
+        { account: { kind, currency: 'NGN', resellerId }, credit: amount },
+      ],
+    });
+  const balanceOf = async (resellerId, kind, currency = 'NGN') => (await prisma.ledgerAccount.findFirst({ where: { mode: 'test', kind, currency, resellerId } }))?.balanceMinor ?? 0n;
+
+  test('double gated, KYB for live, loaded from withdrawable earnings only, with events; card details only in SHQ', async t => {
+    const admin = await adminClient(server);
+    const owner = await resellerClient(server, { business: 'Ada Digital Ltd' });
+    const keyed = (await owner.browser.post('/v1/api-keys', { name: 'Cards', mode: 'test', scopes: ['cards:read', 'cards:write'] }, sandbox)).json;
+    assert.ok(keyed.secret, JSON.stringify(keyed));
+    const api = client(server.base, { autoIdempotency: true });
+    const auth = { authorization: `Bearer ${keyed.secret}` };
+    const get = path => api.get(path, auth);
+    const post = (path, body = {}) => api.post(path, body, auth);
+
+    // Off until switched on for both the market and the reseller.
+    let program = await get('/v1/cards/program');
+    assert.equal(program.status, 200, JSON.stringify(program.json));
+    assert.deepEqual([program.json.available, program.json.reason], [false, 'not_enabled']);
+    assert.equal((await post('/v1/cards/cardholder', { consent: true })).json.error.code, 'business_cards_not_enabled');
+    assert.equal((await admin.put('/v1/admin/switches/reseller_business_cards', { enabled: true })).json.error.code, 'scope_not_allowed');
+    assert.equal((await admin.put('/v1/admin/switches/reseller_business_cards', { reseller_id: owner.resellerId, enabled: true })).status, 200);
+    assert.equal((await get('/v1/cards/program')).json.reason, 'not_enabled', 'the market is not on');
+    assert.equal((await admin.put('/v1/admin/switches/reseller_business_cards', { country_code: 'NG', enabled: true })).status, 200);
+    t.after(() => admin.put('/v1/admin/switches/reseller_business_cards', { country_code: 'NG', enabled: null }));
+
+    // Live needs a business account whose KYB passed; the sandbox does not.
+    assert.equal((await owner.browser.get('/v1/cards/program')).json.reason, 'kyb_required');
+    program = await get('/v1/cards/program');
+    assert.equal(program.json.available, true, JSON.stringify(program.json));
+    assert.equal(program.json.program.issuer, undefined, 'never the card partner');
+    assert.equal(program.json.program.issuer_program, undefined);
+
+    // The business is set up from its own details, with consent.
+    assert.equal((await post('/v1/cards/cardholder', {})).status, 400);
+    const holder = await post('/v1/cards/cardholder', { consent: true });
+    assert.equal(holder.status, 200, JSON.stringify(holder.json));
+    assert.deepEqual([holder.json.status, holder.json.business_name], ['approved', 'Ada Digital Ltd']);
+    assert.equal((await prisma.cardholder.findUniqueOrThrow({ where: { id: holder.json.id } })).ownerKind, 'reseller');
+
+    // Topped-up funds never pay for cards: only withdrawable earnings.
+    await credit(owner.resellerId, 'reseller_funding', 50_000_000n, `test-funding:${owner.resellerId}`);
+    const poor = await post('/v1/cards', {});
+    assert.ok(poor.status >= 400, JSON.stringify(poor.json));
+    await credit(owner.resellerId, 'reseller_earnings', 30_000_000n, `test-earnings:${owner.resellerId}`);
+    const quote = await post('/v1/cards', { label: 'Ads', preview: true });
+    assert.deepEqual([quote.json.object, quote.json.fee, quote.json.wallet.currency], ['card_quote', 300, 'NGN'], JSON.stringify(quote.json));
+    const made = await post('/v1/cards', { label: 'Ads', expected_amount: quote.json.wallet.amount });
+    assert.equal(made.status, 201, JSON.stringify(made.json));
+    assert.deepEqual([made.json.status, made.json.label, made.json.exp_month, made.json.exp_year], ['active', 'Ads', undefined, undefined]);
+    assert.equal(await balanceOf(owner.resellerId, 'reseller_earnings'), 30_000_000n - BigInt(quote.json.wallet.amount));
+    assert.equal(await balanceOf(owner.resellerId, 'reseller_funding'), 50_000_000n, 'topped-up funds untouched');
+
+    // A US$50 load from earnings, then US$20 back.
+    const load = await post(`/v1/cards/${made.json.id}/fund`, { amount: 5_000, preview: true });
+    assert.deepEqual([load.json.amount, load.json.fee], [5_000, 100], JSON.stringify(load.json));
+    const loaded = await post(`/v1/cards/${made.json.id}/fund`, { amount: 5_000, expected_amount: load.json.wallet.amount });
+    assert.equal(loaded.json.movement.status, 'succeeded', JSON.stringify(loaded.json));
+    assert.equal(loaded.json.card.balance, 5_000);
+    const before = await balanceOf(owner.resellerId, 'reseller_earnings');
+    await spaceLoads(made.json.id);
+    const unloaded = await post(`/v1/cards/${made.json.id}/unload`, { amount: 2_000 });
+    assert.equal(unloaded.json.movement.status, 'succeeded', JSON.stringify(unloaded.json));
+    assert.ok((await balanceOf(owner.resellerId, 'reseller_earnings')) > before, 'back to earnings');
+
+    // Spending, freezing and the activity list.
+    const spent = await post(`/v1/cards/${made.json.id}/simulate`, { kind: 'purchase', amount: 1_200 });
+    assert.equal(spent.status, 200, JSON.stringify(spent.json));
+    assert.equal(spent.json.card.balance, 1_800);
+    assert.equal((await post(`/v1/cards/${made.json.id}/freeze`)).json.frozen_by, 'you');
+    assert.equal((await post(`/v1/cards/${made.json.id}/unfreeze`)).json.status, 'active');
+    const activity = await get(`/v1/cards/${made.json.id}/transactions`);
+    assert.ok(activity.json.data.some(item => item.object === 'card_transaction' && item.card_id === made.json.id));
+    assert.ok(activity.json.data.some(item => item.object === 'card_movement' && item.kind === 'fund'));
+    assert.equal((await get('/v1/cards')).json.data.length, 1);
+
+    // Details: never through the API, only to a team member in SHQ, recorded and told.
+    assert.equal((await post(`/v1/cards/${made.json.id}/reveal`)).status, 403);
+    const shown = await owner.browser.post(`/v1/cards/${made.json.id}/reveal`, {}, sandbox);
+    assert.equal(shown.status, 200, JSON.stringify(shown.json));
+    assert.equal(shown.json.kind, 'sandbox');
+    assert.equal((await prisma.cardReveal.findFirstOrThrow({ where: { cardId: made.json.id } })).viewerKind, 'reseller_member');
+
+    // Closing returns the balance to US dollar earnings.
+    const closed = await post(`/v1/cards/${made.json.id}/terminate`);
+    assert.equal(closed.json.status, 'terminated', JSON.stringify(closed.json));
+    assert.equal(await balanceOf(owner.resellerId, 'reseller_earnings', 'USD'), 1_800n);
+
+    // Events for each change, carrying no card data.
+    const events = await prisma.event.findMany({ where: { resellerId: owner.resellerId, mode: 'test', type: { startsWith: 'card' } } });
+    const types = new Set(events.map(event => event.type));
+    for (const type of ['cardholder.updated', 'card.created', 'card.updated', 'card.funded', 'card.unloaded', 'card_transaction.created', 'card.terminated']) assert.ok(types.has(type), `${type}: ${[...types]}`);
+    for (const event of events) assert.equal(/exp_month|exp_year|cvv|"number"/.test(event.payload), false, event.payload);
+
+    // Another reseller sees nothing of it; store customers' cards never reach these routes.
+    const other = await resellerClient(server);
+    assert.equal((await other.browser.get(`/v1/cards/${made.json.id}`, sandbox)).status, 404);
   });
 });

@@ -5,7 +5,7 @@ import { PrismaService } from '../database/prisma.service.js';
 import { FxService } from '../fx/fx.service.js';
 import { Prisma, type Card, type CardMovement, type CardTransaction, type LedgerMode } from '../generated/prisma/client.js';
 import { IntegrationsService } from '../integrations/integrations.service.js';
-import { LedgerService, type Line, type PreparedEntry, type Tx } from '../ledger/ledger.service.js';
+import { type AccountRef, LedgerService, type Line, type PreparedEntry, type Tx } from '../ledger/ledger.service.js';
 import { minor } from '../ledger/mode.js';
 import { InboxService } from '../notifications/inbox.service.js';
 import { formatMoney } from '../notifications/templates.js';
@@ -65,7 +65,14 @@ export function fundingFee(program: Pick<ResolvedProgram, 'fundingFeeBps' | 'fun
 }
 
 /** The person whose wallet pays for and receives a card's money. */
-export type CardOwner = { customerId: string; storeId: string; country: string; mode: LedgerMode };
+/**
+ * Who a card's money belongs to: a store customer (their wallets), or a reseller for their business's own cards (their
+ * withdrawable earnings: cards take only money that could be withdrawn, and unloads return to it).
+ */
+export type CardOwner =
+  | { kind?: 'customer'; customerId: string; storeId: string; country: string; mode: LedgerMode }
+  | { kind: 'reseller'; resellerId: string; country: string; mode: LedgerMode };
+export const isResellerOwner = (owner: CardOwner): owner is Extract<CardOwner, { kind: 'reseller' }> => owner.kind === 'reseller';
 
 /**
  * The money side of virtual cards (phase 3 of docs/BITOCARD_VIRTUAL_CARDS_PLAN.md, section 6): the creation fee,
@@ -81,6 +88,7 @@ export type CardOwner = { customerId: string; storeId: string; country: string; 
 export class CardMoneyService implements OnModuleInit {
   private readonly logger = new Logger('CardMoney');
   private readonly appliedHandlers: Array<(card: Card, row: CardTransaction) => Promise<void>> = [];
+  private readonly movementHandlers: Array<(card: Card, movement: CardMovement) => Promise<void>> = [];
 
   constructor(
     private readonly prisma: PrismaService,
@@ -114,7 +122,11 @@ export class CardMoneyService implements OnModuleInit {
 
   /** The card's owner (a store customer). */
   async ownerOf(card: Card): Promise<CardOwner | null> {
-    const holder = await this.prisma.cardholder.findUnique({ where: { id: card.cardholderId }, select: { customerId: true, customer: { select: { storeId: true, country: true } } } });
+    const holder = await this.prisma.cardholder.findUnique({
+      where: { id: card.cardholderId },
+      select: { ownerKind: true, resellerId: true, reseller: { select: { country: true } }, customerId: true, customer: { select: { storeId: true, country: true } } },
+    });
+    if (holder?.ownerKind === 'reseller') return { kind: 'reseller', resellerId: holder.resellerId, country: holder.reseller.country ?? '', mode: card.mode };
     if (!holder?.customerId || !holder.customer) return null;
     return { customerId: holder.customerId, storeId: holder.customer.storeId, country: holder.customer.country ?? '', mode: card.mode };
   }
@@ -143,23 +155,28 @@ export class CardMoneyService implements OnModuleInit {
     return (await this.fx.convert(amount, usd, currency)).amount;
   }
 
+  /** The owner's wallet account in `currency`: a customer's wallet, or a reseller's withdrawable earnings. */
+  walletRef(owner: CardOwner, currency: string): AccountRef {
+    return isResellerOwner(owner) ? { kind: 'reseller_earnings', currency, resellerId: owner.resellerId } : { kind: 'customer_wallet', currency, customerId: owner.customerId };
+  }
+
   /** Lines taking `walletAmount` of `currency` from the wallet and turning it into `usdAmount` US cents to spend. */
-  private fromWallet(customerId: string, currency: string, walletAmount: bigint, usdAmount: bigint): Line[] {
-    if (currency === usd) return [{ account: { kind: 'customer_wallet', currency: usd, customerId }, debit: walletAmount }];
+  private fromWallet(owner: CardOwner, currency: string, walletAmount: bigint, usdAmount: bigint): Line[] {
+    if (currency === usd) return [{ account: this.walletRef(owner, usd), debit: walletAmount }];
     return [
-      { account: { kind: 'customer_wallet', currency, customerId }, debit: walletAmount },
+      { account: this.walletRef(owner, currency), debit: walletAmount },
       { account: { kind: 'currency_exchange', currency }, credit: walletAmount },
       { account: { kind: 'currency_exchange', currency: usd }, debit: usdAmount },
     ];
   }
 
   /** Lines paying `usdAmount` US cents into the wallet in `currency` as `walletAmount`. */
-  private intoWallet(customerId: string, currency: string, usdAmount: bigint, walletAmount: bigint): Line[] {
-    if (currency === usd) return [{ account: { kind: 'customer_wallet', currency: usd, customerId }, credit: usdAmount }];
+  private intoWallet(owner: CardOwner, currency: string, usdAmount: bigint, walletAmount: bigint): Line[] {
+    if (currency === usd) return [{ account: this.walletRef(owner, usd), credit: usdAmount }];
     return [
       { account: { kind: 'currency_exchange', currency: usd }, credit: usdAmount },
       { account: { kind: 'currency_exchange', currency }, debit: walletAmount },
-      { account: { kind: 'customer_wallet', currency, customerId }, credit: walletAmount },
+      { account: this.walletRef(owner, currency), credit: walletAmount },
     ];
   }
 
@@ -232,9 +249,10 @@ export class CardMoneyService implements OnModuleInit {
             mode: owner.mode,
             type: 'card_fee',
             reference: `card_fee:create:${card.id}`,
+            resellerId: isResellerOwner(owner) ? owner.resellerId : undefined,
             description: 'Virtual card fee',
             metadata: { card_id: card.id, fee: { kind: 'creation', usd: String(quote.fee), currency: quote.currency, amount: String(quote.cost) } },
-            lines: [...this.fromWallet(owner.customerId, quote.currency, quote.cost, quote.fee), { account: { kind: 'card_revenue', currency: usd, provider: card.issuer }, credit: quote.fee }],
+            lines: [...this.fromWallet(owner, quote.currency, quote.cost, quote.fee), { account: { kind: 'card_revenue', currency: usd, provider: card.issuer }, credit: quote.fee }],
           })
         : null;
     try {
@@ -245,7 +263,7 @@ export class CardMoneyService implements OnModuleInit {
       });
     } catch (error) {
       if (error instanceof ApiError && error.code === 'insufficient_funds') {
-        throw new ApiError(HttpStatus.PAYMENT_REQUIRED, 'invalid_request_error', 'wallet_balance_low', `Your ${quote.currency} wallet does not have the card fee of ${formatMoney(quote.cost, quote.currency)}. Add money first.`, 'currency');
+        throw new ApiError(HttpStatus.PAYMENT_REQUIRED, 'invalid_request_error', 'wallet_balance_low', isResellerOwner(owner) ? `Your withdrawable ${quote.currency} earnings do not cover the card fee of ${formatMoney(quote.cost, quote.currency)}.` : `Your ${quote.currency} wallet does not have the card fee of ${formatMoney(quote.cost, quote.currency)}. Add money first.`, 'currency');
       }
       throw error;
     }
@@ -377,29 +395,33 @@ export class CardMoneyService implements OnModuleInit {
     const id = randomUUID();
     const reference = cardReference('bc_vcf', id);
     const holdDays = await this.holdDays(owner.country);
-    const walletId = await this.ledger.accountId(card.mode, { kind: 'customer_wallet', currency: quote.currency, customerId: owner.customerId });
+    const walletId = await this.ledger.accountId(card.mode, this.walletRef(owner, quote.currency));
     const entry = await this.ledger.prepare({
       mode: card.mode,
       type: 'card_fund',
       reference: `card_fund:${id}:lock`,
+      resellerId: isResellerOwner(owner) ? owner.resellerId : undefined,
       description: `Loaded onto card •••• ${card.last4 ?? ''}`.trim(),
       metadata: { card_id: card.id, movement_id: id, conversion: quote.currency === usd ? undefined : { from: { amount: String(quote.cost), currency: quote.currency }, to: { amount: String(quote.total), currency: usd }, rate: quote.rate } },
       lines: [
-        ...this.fromWallet(owner.customerId, quote.currency, quote.cost, quote.total),
+        ...this.fromWallet(owner, quote.currency, quote.cost, quote.total),
         { account: { kind: 'card_funding_pending', currency: usd, cardId: card.id }, credit: quote.amount },
         ...(quote.fee > 0n ? [{ account: { kind: 'card_revenue' as const, currency: usd, provider: card.issuer }, credit: quote.fee }] : []),
       ],
     });
     const movement = await this.prisma
       .$transaction(async tx => {
-        await this.ledger.lockBalances(tx, [walletId]);
-        const { available } = await this.withdrawals.withdrawable(owner.customerId, card.mode, quote.currency, holdDays, tx, walletId);
+        const locked = await this.ledger.lockBalances(tx, [walletId]);
+        // A reseller's earnings are withdrawable as they stand; a customer's wallet holds money of both kinds.
+        const available = isResellerOwner(owner) ? (locked.get(walletId) ?? 0n) : (await this.withdrawals.withdrawable(owner.customerId, card.mode, quote.currency, holdDays, tx, walletId)).available;
         if (quote.cost > available) {
           throw new ApiError(
             HttpStatus.PAYMENT_REQUIRED,
             'invalid_request_error',
             'insufficient_funds',
-            `You can load up to ${formatMoney(available, quote.currency)} from this wallet now. Cards take money from top-ups and sales once ${holdDays} days have passed; bonuses, spin rewards and refunds can only be spent in the store.`,
+            isResellerOwner(owner)
+              ? `You can load up to ${formatMoney(available, quote.currency)} from your withdrawable ${quote.currency} earnings now. Cards take only withdrawable earnings, never topped-up funds.`
+              : `You can load up to ${formatMoney(available, quote.currency)} from this wallet now. Cards take money from top-ups and sales once ${holdDays} days have passed; bonuses, spin rewards and refunds can only be spent in the store.`,
             'amount',
           );
         }
@@ -496,6 +518,7 @@ export class CardMoneyService implements OnModuleInit {
           mode: card.mode,
           type: movement.kind === 'fund' ? 'card_fund_settled' : 'card_unload',
           reference: movement.kind === 'fund' ? `card_fund:${movement.id}` : `card_unload:${movement.id}`,
+          resellerId: isResellerOwner(owner) ? owner.resellerId : undefined,
           description: movement.kind === 'fund' ? `Loaded onto card •••• ${card.last4 ?? ''}`.trim() : `Moved from card •••• ${card.last4 ?? ''}`.trim(),
           metadata: { card_id: card.id, movement_id: movement.id },
           lines:
@@ -504,7 +527,7 @@ export class CardMoneyService implements OnModuleInit {
               : [
                   { account: { kind: 'card_funding_pending', currency: usd, cardId: card.id }, debit: movement.amountMinor },
                   ...(movement.feeMinor > 0n ? [{ account: { kind: 'card_revenue' as const, currency: usd, provider: card.issuer }, credit: movement.feeMinor }] : []),
-                  ...this.intoWallet(owner.customerId, movement.sourceCurrency, movement.amountMinor - movement.feeMinor, movement.sourceAmountMinor),
+                  ...this.intoWallet(owner, movement.sourceCurrency, movement.amountMinor - movement.feeMinor, movement.sourceAmountMinor),
                   ...costLines,
                 ],
         })
@@ -570,14 +593,16 @@ export class CardMoneyService implements OnModuleInit {
 
   /**
    * A closed card's balance goes back to the holder's US dollar wallet, withdrawable again (the issuer returns it to
-   * BitoCard's balance when it closes a card). Run again whenever a late reversal or refund adds to a closed card.
+   * BitoCard's balance when it closes a card); a business card's to the reseller's US dollar earnings. Run again whenever
+   * a late reversal or refund adds to a closed card.
    */
   async refundClosed(card: Card) {
     if (card.status !== 'terminated') return null;
     const owner = await this.ownerOf(card);
     if (!owner) return null;
     const balanceId = await this.ledger.accountId(card.mode, { kind: 'card_balance', currency: usd, cardId: card.id });
-    const walletId = await this.ledger.accountId(card.mode, { kind: 'customer_wallet', currency: usd, customerId: owner.customerId });
+    const walletRef = this.walletRef(owner, usd);
+    const walletId = await this.ledger.accountId(card.mode, walletRef);
     const movement = await this.prisma.$transaction(async tx => {
       const balance = (await this.ledger.lockBalances(tx, [balanceId])).get(balanceId) ?? 0n;
       if (balance <= 0n) return null;
@@ -589,11 +614,12 @@ export class CardMoneyService implements OnModuleInit {
         mode: card.mode,
         type: 'card_unload',
         reference: `card_unload:${id}`,
+        resellerId: isResellerOwner(owner) ? owner.resellerId : null,
         description: `Balance of closed card •••• ${card.last4 ?? ''}`.trim(),
         metadata: { card_id: card.id, movement_id: id },
         postings: [
           { accountId: balanceId, kind: 'card_balance', amount: balance },
-          { accountId: walletId, kind: 'customer_wallet', amount: -balance },
+          { accountId: walletId, kind: walletRef.kind, amount: -balance },
         ],
       });
       return row;
@@ -753,8 +779,18 @@ export class CardMoneyService implements OnModuleInit {
     const updated = await this.prisma.card.update({ where: { id: card.id }, data: { declineCount: { increment: 1 } } });
     const owner = await this.ownerOf(card);
     if (!owner) return;
-    const to = { customerId: owner.customerId, storeId: owner.storeId };
     const name = `•••• ${card.last4 ?? ''}`.trim();
+    if (isResellerOwner(owner)) {
+      await this.inbox.reseller(owner.resellerId, 'card.declined', {
+        subject: row.id,
+        title: `Business card ${name} payment declined`,
+        body: `${row.merchantName ? `${row.merchantName}: ` : ''}${declineAdvice(row.declineReason, row.mcc)} Our card partner can close a card after repeated declines (${updated.declineCount} so far).`,
+        link: `/wallet/cards/${card.id}`,
+        mode: card.mode,
+      });
+      return;
+    }
+    const to = { customerId: owner.customerId, storeId: owner.storeId };
     const link = `/account/cards/${card.id}`;
     await this.inbox.customer(to, 'customer.card.declined', {
       subject: row.id,
@@ -786,7 +822,27 @@ export class CardMoneyService implements OnModuleInit {
     await this.prisma.card.update({ where: { id: card.id }, data: { balanceMinor: balance } });
   }
 
+  /** Called for every load, unload and closed card's balance once it is settled; registered by `BusinessCardsService` (events). */
+  onMovement(handler: (card: Card, movement: CardMovement) => Promise<void>) {
+    this.movementHandlers.push(handler);
+  }
+
   private async tellMovement(card: Card, owner: CardOwner, movement: CardMovement) {
+    for (const handler of this.movementHandlers) {
+      await handler(card, movement).catch(error => this.logger.error({ err: error, card: card.id, movement: movement.id }, 'Card movement handler failed'));
+    }
+    if (isResellerOwner(owner)) {
+      if (movement.kind === 'fund' && movement.status === 'failed') {
+        await this.inbox.reseller(owner.resellerId, 'card.load_failed', {
+          subject: movement.id,
+          title: `Loading business card •••• ${card.last4 ?? ''} did not go through`,
+          body: `${formatMoney(movement.sourceAmountMinor, movement.sourceCurrency)} is back in your earnings.${movement.lastError ? ` ${movement.lastError}` : ''}`,
+          link: `/wallet/cards/${card.id}`,
+          mode: card.mode,
+        });
+      }
+      return;
+    }
     const to = { customerId: owner.customerId, storeId: owner.storeId };
     const name = `•••• ${card.last4 ?? ''}`.trim();
     const link = `/account/cards/${card.id}`;

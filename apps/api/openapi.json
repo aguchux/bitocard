@@ -1726,7 +1726,7 @@
                     "paystack_bank_validation": false,
                     "virtual_cards": false,
                     "reseller_virtual_cards": false,
-                    "reseller_cards_api": false
+                    "reseller_business_cards": false
                   }
                 }
               }
@@ -8759,7 +8759,9 @@
                     "resale:read",
                     "resale:write",
                     "gifts:read",
-                    "gifts:write"
+                    "gifts:write",
+                    "cards:read",
+                    "cards:write"
                   ],
                   "reseller": {
                     "id": "b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e",
@@ -12327,7 +12329,9 @@
                     "resale:read",
                     "resale:write",
                     "gifts:read",
-                    "gifts:write"
+                    "gifts:write",
+                    "cards:read",
+                    "cards:write"
                   ],
                   "created_at": "2026-10-06T09:00:00.000Z",
                   "last_used_at": null,
@@ -12491,7 +12495,9 @@
                         "resale:read",
                         "resale:write",
                         "gifts:read",
-                        "gifts:write"
+                        "gifts:write",
+                        "cards:read",
+                        "cards:write"
                       ],
                       "created_at": "2026-10-06T09:00:00.000Z",
                       "last_used_at": "2026-10-06T09:12:41.000Z",
@@ -12663,7 +12669,9 @@
                     "resale:read",
                     "resale:write",
                     "gifts:read",
-                    "gifts:write"
+                    "gifts:write",
+                    "cards:read",
+                    "cards:write"
                   ],
                   "created_at": "2026-10-06T11:00:00.000Z",
                   "last_used_at": null,
@@ -12823,7 +12831,9 @@
                     "resale:read",
                     "resale:write",
                     "gifts:read",
-                    "gifts:write"
+                    "gifts:write",
+                    "cards:read",
+                    "cards:write"
                   ],
                   "created_at": "2026-10-06T09:00:00.000Z",
                   "last_used_at": "2026-10-06T09:12:41.000Z",
@@ -17877,6 +17887,2347 @@
         ]
       }
     },
+    "/v1/cards/program": {
+      "get": {
+        "description": "Whether your business can have cards now (and why not), BitoCard’s fees and limits, your business’s enrolment and how many more cards it can make.",
+        "operationId": "BusinessCardsController_program",
+        "parameters": [
+          {
+            "name": "BitoCard-Mode",
+            "in": "header",
+            "description": "Dashboard sessions only: test for the sandbox, live (default) otherwise. API keys always use their own mode.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Whether your business can have cards, and on what terms.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BusinessCardProgram"
+                },
+                "example": {
+                  "object": "business_card_program",
+                  "mode": "live",
+                  "available": true,
+                  "reason": null,
+                  "reason_text": null,
+                  "program": {
+                    "object": "card_program",
+                    "country": "NG",
+                    "mode": "live",
+                    "enabled": true,
+                    "brand": "visa",
+                    "currency": "USD",
+                    "max_cards_per_holder": 5,
+                    "min_load": 500,
+                    "max_balance": 1000000,
+                    "daily_load": 500000,
+                    "monthly_load": 2000000,
+                    "fees": {
+                      "creation": 300,
+                      "funding_bps": 150,
+                      "funding_min": 50,
+                      "monthly": 0,
+                      "unload": 0
+                    },
+                    "decline_limit": 3,
+                    "new_holders": {
+                      "daily_load": 100000,
+                      "max_balance": 200000
+                    },
+                    "holder_daily_loads": 10,
+                    "blocked_mccs": [
+                      "7995",
+                      "6051",
+                      "4829"
+                    ]
+                  },
+                  "cardholder": {
+                    "object": "cardholder",
+                    "id": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+                    "mode": "live",
+                    "status": "approved",
+                    "status_reason": null,
+                    "business_name": "Ada Digital Ltd",
+                    "created_at": "2026-12-16T09:00:00.000Z",
+                    "updated_at": "2026-12-16T09:00:02.000Z"
+                  },
+                  "cards_left": 4
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid API key or session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "authentication_error",
+                    "code": "not_authenticated",
+                    "message": "Sign in, or send a valid API key as a Bearer token.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated, but not allowed: a missing API key scope, a plan restriction, or a dashboard-only endpoint.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "permission_error",
+                    "code": "not_permitted",
+                    "message": "This API key is missing the scope orders:write.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait for the number of seconds in `Retry-After`, then retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "rate_limit_error",
+                    "code": "rate_limited",
+                    "message": "Too many requests. Try again shortly.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Card programme",
+        "tags": [
+          "Cards"
+        ],
+        "x-bitocard-roles": [
+          "admin",
+          "finance",
+          "developer",
+          "support"
+        ],
+        "x-bitocard-scopes": [
+          "cards:read"
+        ],
+        "x-bitocard-auth": "api_key"
+      }
+    },
+    "/v1/cards/cardholder": {
+      "get": {
+        "description": "Your business as our card partner has it: `pending` while it is checked, then `approved` or `rejected` (with why).",
+        "operationId": "BusinessCardsController_cardholder",
+        "parameters": [
+          {
+            "name": "BitoCard-Mode",
+            "in": "header",
+            "description": "Dashboard sessions only: test for the sandbox, live (default) otherwise. API keys always use their own mode.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Your business as our card partner has it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Cardholder"
+                },
+                "example": {
+                  "object": "cardholder",
+                  "id": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+                  "mode": "live",
+                  "status": "approved",
+                  "status_reason": null,
+                  "business_name": "Ada Digital Ltd",
+                  "created_at": "2026-12-16T09:00:00.000Z",
+                  "updated_at": "2026-12-16T09:00:02.000Z"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid API key or session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "authentication_error",
+                    "code": "not_authenticated",
+                    "message": "Sign in, or send a valid API key as a Bearer token.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated, but not allowed: a missing API key scope, a plan restriction, or a dashboard-only endpoint.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "permission_error",
+                    "code": "not_permitted",
+                    "message": "This API key is missing the scope orders:write.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait for the number of seconds in `Retry-After`, then retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "rate_limit_error",
+                    "code": "rate_limited",
+                    "message": "Too many requests. Try again shortly.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get the cardholder",
+        "tags": [
+          "Cards"
+        ],
+        "x-bitocard-roles": [
+          "admin",
+          "finance",
+          "developer",
+          "support"
+        ],
+        "x-bitocard-scopes": [
+          "cards:read"
+        ],
+        "x-bitocard-auth": "api_key"
+      },
+      "post": {
+        "description": "Shares your business’s verified details with our card partner (with your `consent`) so it can hold cards. Usually approved at once; `pending` is decided shortly (`cardholder.updated`). Asking again returns it as it is.",
+        "operationId": "BusinessCardsController_enrol",
+        "parameters": [
+          {
+            "name": "BitoCard-Mode",
+            "in": "header",
+            "description": "Dashboard sessions only: test for the sandbox, live (default) otherwise. API keys always use their own mode.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnrolDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Your business’s set-up: usually `approved` at once; `pending` is decided shortly (`cardholder.updated`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Cardholder"
+                },
+                "example": {
+                  "object": "cardholder",
+                  "id": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+                  "mode": "live",
+                  "status": "pending",
+                  "status_reason": null,
+                  "business_name": "Ada Digital Ltd",
+                  "created_at": "2026-12-16T09:00:00.000Z",
+                  "updated_at": "2026-12-16T09:00:00.000Z"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid: a field is missing, malformed or not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "parameter_invalid",
+                    "message": "quantity must not be greater than 10",
+                    "param": "quantity",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid API key or session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "authentication_error",
+                    "code": "not_authenticated",
+                    "message": "Sign in, or send a valid API key as a Bearer token.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated, but not allowed: a missing API key scope, a plan restriction, or a dashboard-only endpoint.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "permission_error",
+                    "code": "not_permitted",
+                    "message": "This API key is missing the scope orders:write.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait for the number of seconds in `Retry-After`, then retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "rate_limit_error",
+                    "code": "rate_limited",
+                    "message": "Too many requests. Try again shortly.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Set up your business for cards",
+        "tags": [
+          "Cards"
+        ],
+        "x-bitocard-roles": [
+          "admin",
+          "finance"
+        ],
+        "x-bitocard-scopes": [
+          "cards:write"
+        ],
+        "x-bitocard-auth": "api_key"
+      }
+    },
+    "/v1/cards": {
+      "post": {
+        "description": "A new card in your business’s name. Send `preview: true` first to see the creation fee in your earnings’ currency, then the same request with `expected_amount`. The fee is taken from your withdrawable earnings with the card; it comes back if our card partner refuses the card. A card is ready once its status is `active` (`card.created`).",
+        "operationId": "BusinessCardsController_create",
+        "parameters": [
+          {
+            "name": "BitoCard-Mode",
+            "in": "header",
+            "description": "Dashboard sessions only: test for the sandbox, live (default) otherwise. API keys always use their own mode.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCardDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The card, `creating` until our card partner confirms it (or, with `preview`, the fee: `CardQuote`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Card"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CardQuote"
+                    }
+                  ]
+                },
+                "example": {
+                  "object": "card",
+                  "id": "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+                  "mode": "live",
+                  "status": "creating",
+                  "status_reason": null,
+                  "frozen_by": null,
+                  "brand": null,
+                  "last4": null,
+                  "label": "Ads",
+                  "currency": "USD",
+                  "balance": 0,
+                  "pending": 0,
+                  "loading": 0,
+                  "created_at": "2026-12-16T09:05:00.000Z",
+                  "updated_at": "2026-12-16T09:05:03.000Z",
+                  "terminated_at": null
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid: a field is missing, malformed or not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "parameter_invalid",
+                    "message": "quantity must not be greater than 10",
+                    "param": "quantity",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid API key or session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "authentication_error",
+                    "code": "not_authenticated",
+                    "message": "Sign in, or send a valid API key as a Bearer token.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated, but not allowed: a missing API key scope, a plan restriction, or a dashboard-only endpoint.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "permission_error",
+                    "code": "not_permitted",
+                    "message": "This API key is missing the scope orders:write.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait for the number of seconds in `Retry-After`, then retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "rate_limit_error",
+                    "code": "rate_limited",
+                    "message": "Too many requests. Try again shortly.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Make a card",
+        "tags": [
+          "Cards"
+        ],
+        "x-bitocard-roles": [
+          "admin",
+          "finance"
+        ],
+        "x-bitocard-scopes": [
+          "cards:write"
+        ],
+        "x-bitocard-auth": "api_key"
+      },
+      "get": {
+        "description": "Your business’s cards, newest first (cards that were never made are left out unless asked for).",
+        "operationId": "BusinessCardsController_list",
+        "parameters": [
+          {
+            "name": "BitoCard-Mode",
+            "in": "header",
+            "description": "Dashboard sessions only: test for the sandbox, live (default) otherwise. API keys always use their own mode.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "description": "`open` is being made, active, frozen or closing.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "open",
+                "active",
+                "frozen",
+                "terminated",
+                "failed"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Your business’s cards, newest first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "object",
+                    "data",
+                    "has_more"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "object": {
+                      "type": "string",
+                      "description": "Always `list`.",
+                      "const": "list"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Card"
+                      }
+                    },
+                    "has_more": {
+                      "type": "boolean",
+                      "description": "Always `false`: the newest 100 are listed."
+                    }
+                  }
+                },
+                "example": {
+                  "object": "list",
+                  "data": [
+                    {
+                      "object": "card",
+                      "id": "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+                      "mode": "live",
+                      "status": "active",
+                      "status_reason": null,
+                      "frozen_by": null,
+                      "brand": "visa",
+                      "last4": "4242",
+                      "label": "Ads",
+                      "currency": "USD",
+                      "balance": 5000,
+                      "pending": 0,
+                      "loading": 0,
+                      "created_at": "2026-12-16T09:05:00.000Z",
+                      "updated_at": "2026-12-16T09:05:03.000Z",
+                      "terminated_at": null
+                    }
+                  ],
+                  "has_more": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid: a field is missing, malformed or not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "parameter_invalid",
+                    "message": "quantity must not be greater than 10",
+                    "param": "quantity",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid API key or session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "authentication_error",
+                    "code": "not_authenticated",
+                    "message": "Sign in, or send a valid API key as a Bearer token.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated, but not allowed: a missing API key scope, a plan restriction, or a dashboard-only endpoint.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "permission_error",
+                    "code": "not_permitted",
+                    "message": "This API key is missing the scope orders:write.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait for the number of seconds in `Retry-After`, then retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "rate_limit_error",
+                    "code": "rate_limited",
+                    "message": "Too many requests. Try again shortly.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List cards",
+        "tags": [
+          "Cards"
+        ],
+        "x-bitocard-roles": [
+          "admin",
+          "finance",
+          "developer",
+          "support"
+        ],
+        "x-bitocard-scopes": [
+          "cards:read"
+        ],
+        "x-bitocard-auth": "api_key"
+      }
+    },
+    "/v1/cards/{id}": {
+      "get": {
+        "description": "Its status and balance. Never the card number, CVV or expiry date: those are shown only in Seller HQ.",
+        "operationId": "BusinessCardsController_get",
+        "parameters": [
+          {
+            "name": "BitoCard-Mode",
+            "in": "header",
+            "description": "Dashboard sessions only: test for the sandbox, live (default) otherwise. API keys always use their own mode.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The card.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Card"
+                },
+                "example": {
+                  "object": "card",
+                  "id": "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+                  "mode": "live",
+                  "status": "active",
+                  "status_reason": null,
+                  "frozen_by": null,
+                  "brand": "visa",
+                  "last4": "4242",
+                  "label": "Ads",
+                  "currency": "USD",
+                  "balance": 5000,
+                  "pending": 0,
+                  "loading": 0,
+                  "created_at": "2026-12-16T09:05:00.000Z",
+                  "updated_at": "2026-12-16T09:05:03.000Z",
+                  "terminated_at": null
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid: a field is missing, malformed or not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "parameter_invalid",
+                    "message": "quantity must not be greater than 10",
+                    "param": "quantity",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid API key or session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "authentication_error",
+                    "code": "not_authenticated",
+                    "message": "Sign in, or send a valid API key as a Bearer token.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated, but not allowed: a missing API key scope, a plan restriction, or a dashboard-only endpoint.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "permission_error",
+                    "code": "not_permitted",
+                    "message": "This API key is missing the scope orders:write.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Nothing with that ID belongs to your account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "not_found_error",
+                    "code": "resource_missing",
+                    "message": "No such order.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait for the number of seconds in `Retry-After`, then retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "rate_limit_error",
+                    "code": "rate_limited",
+                    "message": "Too many requests. Try again shortly.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get a card",
+        "tags": [
+          "Cards"
+        ],
+        "x-bitocard-roles": [
+          "admin",
+          "finance",
+          "developer",
+          "support"
+        ],
+        "x-bitocard-scopes": [
+          "cards:read"
+        ],
+        "x-bitocard-auth": "api_key"
+      }
+    },
+    "/v1/cards/{id}/fund": {
+      "post": {
+        "description": "Moves money from your withdrawable earnings onto the card, with BitoCard’s funding fee, at BitoCard’s rate when the earnings are not in US dollars. Send `preview: true` first, then `expected_amount`. The money is set aside before our card partner is asked; `movement.status` is `succeeded`, `failed` (the money is back) or `pending` (settled later, `card.funded`).",
+        "operationId": "BusinessCardsController_fund",
+        "parameters": [
+          {
+            "name": "BitoCard-Mode",
+            "in": "header",
+            "description": "Dashboard sessions only: test for the sandbox, live (default) otherwise. API keys always use their own mode.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The load and the card (or, with `preview`, the quote: `CardLoadQuote`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CardLoad"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CardLoadQuote"
+                    }
+                  ]
+                },
+                "example": {
+                  "object": "card_load",
+                  "movement": {
+                    "object": "card_movement",
+                    "id": "3c4d5e6f-7a8b-4c9d-8e0f-2a3b4c5d6e7f",
+                    "card_id": "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+                    "kind": "fund",
+                    "status": "succeeded",
+                    "amount": 5000,
+                    "currency": "USD",
+                    "fee": 75,
+                    "wallet": {
+                      "amount": 8238000,
+                      "currency": "NGN"
+                    },
+                    "rate": "1620",
+                    "failure_reason": null,
+                    "created_at": "2026-12-16T09:10:00.000Z",
+                    "completed_at": "2026-12-16T09:10:02.000Z"
+                  },
+                  "card": {
+                    "object": "card",
+                    "id": "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+                    "mode": "live",
+                    "status": "active",
+                    "status_reason": null,
+                    "frozen_by": null,
+                    "brand": "visa",
+                    "last4": "4242",
+                    "label": "Ads",
+                    "currency": "USD",
+                    "balance": 5000,
+                    "pending": 0,
+                    "loading": 0,
+                    "created_at": "2026-12-16T09:05:00.000Z",
+                    "updated_at": "2026-12-16T09:05:03.000Z",
+                    "terminated_at": null
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid: a field is missing, malformed or not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "parameter_invalid",
+                    "message": "quantity must not be greater than 10",
+                    "param": "quantity",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid API key or session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "authentication_error",
+                    "code": "not_authenticated",
+                    "message": "Sign in, or send a valid API key as a Bearer token.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated, but not allowed: a missing API key scope, a plan restriction, or a dashboard-only endpoint.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "permission_error",
+                    "code": "not_permitted",
+                    "message": "This API key is missing the scope orders:write.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Nothing with that ID belongs to your account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "not_found_error",
+                    "code": "resource_missing",
+                    "message": "No such order.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait for the number of seconds in `Retry-After`, then retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "rate_limit_error",
+                    "code": "rate_limited",
+                    "message": "Too many requests. Try again shortly.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Load a card",
+        "tags": [
+          "Cards"
+        ],
+        "x-bitocard-roles": [
+          "admin",
+          "finance"
+        ],
+        "x-bitocard-scopes": [
+          "cards:write"
+        ],
+        "x-bitocard-auth": "api_key"
+      }
+    },
+    "/v1/cards/{id}/unload": {
+      "post": {
+        "description": "Back into your withdrawable earnings (less any unload fee), at BitoCard’s rate. Quote first with `preview`. Settled at once or later (`card.unloaded`).",
+        "operationId": "BusinessCardsController_unload",
+        "parameters": [
+          {
+            "name": "BitoCard-Mode",
+            "in": "header",
+            "description": "Dashboard sessions only: test for the sandbox, live (default) otherwise. API keys always use their own mode.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The unload and the card (or, with `preview`, the quote: `CardUnloadQuote`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CardUnload"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CardUnloadQuote"
+                    }
+                  ]
+                },
+                "example": {
+                  "object": "card_unload",
+                  "movement": {
+                    "object": "card_movement",
+                    "id": "3c4d5e6f-7a8b-4c9d-8e0f-2a3b4c5d6e7f",
+                    "card_id": "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+                    "kind": "unload",
+                    "status": "succeeded",
+                    "amount": 2000,
+                    "currency": "USD",
+                    "fee": 0,
+                    "wallet": {
+                      "amount": 3240000,
+                      "currency": "NGN"
+                    },
+                    "rate": "1620",
+                    "failure_reason": null,
+                    "created_at": "2026-12-16T09:10:00.000Z",
+                    "completed_at": "2026-12-16T09:10:02.000Z"
+                  },
+                  "card": {
+                    "object": "card",
+                    "id": "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+                    "mode": "live",
+                    "status": "active",
+                    "status_reason": null,
+                    "frozen_by": null,
+                    "brand": "visa",
+                    "last4": "4242",
+                    "label": "Ads",
+                    "currency": "USD",
+                    "balance": 3000,
+                    "pending": 0,
+                    "loading": 0,
+                    "created_at": "2026-12-16T09:05:00.000Z",
+                    "updated_at": "2026-12-16T09:05:03.000Z",
+                    "terminated_at": null
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid: a field is missing, malformed or not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "parameter_invalid",
+                    "message": "quantity must not be greater than 10",
+                    "param": "quantity",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid API key or session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "authentication_error",
+                    "code": "not_authenticated",
+                    "message": "Sign in, or send a valid API key as a Bearer token.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated, but not allowed: a missing API key scope, a plan restriction, or a dashboard-only endpoint.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "permission_error",
+                    "code": "not_permitted",
+                    "message": "This API key is missing the scope orders:write.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Nothing with that ID belongs to your account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "not_found_error",
+                    "code": "resource_missing",
+                    "message": "No such order.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait for the number of seconds in `Retry-After`, then retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "rate_limit_error",
+                    "code": "rate_limited",
+                    "message": "Too many requests. Try again shortly.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Move money off a card",
+        "tags": [
+          "Cards"
+        ],
+        "x-bitocard-roles": [
+          "admin",
+          "finance"
+        ],
+        "x-bitocard-scopes": [
+          "cards:write"
+        ],
+        "x-bitocard-auth": "api_key"
+      }
+    },
+    "/v1/cards/{id}/freeze": {
+      "post": {
+        "description": "Stops payments until you unfreeze it. A card BitoCard froze can only be unfrozen by BitoCard.",
+        "operationId": "BusinessCardsController_freeze",
+        "parameters": [
+          {
+            "name": "BitoCard-Mode",
+            "in": "header",
+            "description": "Dashboard sessions only: test for the sandbox, live (default) otherwise. API keys always use their own mode.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The card, frozen by you.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Card"
+                },
+                "example": {
+                  "object": "card",
+                  "id": "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+                  "mode": "live",
+                  "status": "frozen",
+                  "status_reason": null,
+                  "frozen_by": "you",
+                  "brand": "visa",
+                  "last4": "4242",
+                  "label": "Ads",
+                  "currency": "USD",
+                  "balance": 5000,
+                  "pending": 0,
+                  "loading": 0,
+                  "created_at": "2026-12-16T09:05:00.000Z",
+                  "updated_at": "2026-12-16T09:05:03.000Z",
+                  "terminated_at": null
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid: a field is missing, malformed or not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "parameter_invalid",
+                    "message": "quantity must not be greater than 10",
+                    "param": "quantity",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid API key or session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "authentication_error",
+                    "code": "not_authenticated",
+                    "message": "Sign in, or send a valid API key as a Bearer token.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated, but not allowed: a missing API key scope, a plan restriction, or a dashboard-only endpoint.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "permission_error",
+                    "code": "not_permitted",
+                    "message": "This API key is missing the scope orders:write.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Nothing with that ID belongs to your account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "not_found_error",
+                    "code": "resource_missing",
+                    "message": "No such order.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait for the number of seconds in `Retry-After`, then retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "rate_limit_error",
+                    "code": "rate_limited",
+                    "message": "Too many requests. Try again shortly.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Freeze a card",
+        "tags": [
+          "Cards"
+        ],
+        "x-bitocard-roles": [
+          "admin",
+          "finance"
+        ],
+        "x-bitocard-scopes": [
+          "cards:write"
+        ],
+        "x-bitocard-auth": "api_key"
+      }
+    },
+    "/v1/cards/{id}/unfreeze": {
+      "post": {
+        "description": "A card you froze.",
+        "operationId": "BusinessCardsController_unfreeze",
+        "parameters": [
+          {
+            "name": "BitoCard-Mode",
+            "in": "header",
+            "description": "Dashboard sessions only: test for the sandbox, live (default) otherwise. API keys always use their own mode.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The card, active again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Card"
+                },
+                "example": {
+                  "object": "card",
+                  "id": "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+                  "mode": "live",
+                  "status": "active",
+                  "status_reason": null,
+                  "frozen_by": null,
+                  "brand": "visa",
+                  "last4": "4242",
+                  "label": "Ads",
+                  "currency": "USD",
+                  "balance": 5000,
+                  "pending": 0,
+                  "loading": 0,
+                  "created_at": "2026-12-16T09:05:00.000Z",
+                  "updated_at": "2026-12-16T09:05:03.000Z",
+                  "terminated_at": null
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid: a field is missing, malformed or not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "parameter_invalid",
+                    "message": "quantity must not be greater than 10",
+                    "param": "quantity",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid API key or session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "authentication_error",
+                    "code": "not_authenticated",
+                    "message": "Sign in, or send a valid API key as a Bearer token.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated, but not allowed: a missing API key scope, a plan restriction, or a dashboard-only endpoint.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "permission_error",
+                    "code": "not_permitted",
+                    "message": "This API key is missing the scope orders:write.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Nothing with that ID belongs to your account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "not_found_error",
+                    "code": "resource_missing",
+                    "message": "No such order.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait for the number of seconds in `Retry-After`, then retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "rate_limit_error",
+                    "code": "rate_limited",
+                    "message": "Too many requests. Try again shortly.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Unfreeze a card",
+        "tags": [
+          "Cards"
+        ],
+        "x-bitocard-roles": [
+          "admin",
+          "finance"
+        ],
+        "x-bitocard-scopes": [
+          "cards:write"
+        ],
+        "x-bitocard-auth": "api_key"
+      }
+    },
+    "/v1/cards/{id}/terminate": {
+      "post": {
+        "description": "For good, once no payment is waiting to settle. Its balance goes back to your US dollar earnings (`card.unloaded`).",
+        "operationId": "BusinessCardsController_terminate",
+        "parameters": [
+          {
+            "name": "BitoCard-Mode",
+            "in": "header",
+            "description": "Dashboard sessions only: test for the sandbox, live (default) otherwise. API keys always use their own mode.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The card, `terminating` until payments settle, then `terminated` (`card.terminated`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Card"
+                },
+                "example": {
+                  "object": "card",
+                  "id": "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+                  "mode": "live",
+                  "status": "terminating",
+                  "status_reason": null,
+                  "frozen_by": null,
+                  "brand": "visa",
+                  "last4": "4242",
+                  "label": "Ads",
+                  "currency": "USD",
+                  "balance": 5000,
+                  "pending": 0,
+                  "loading": 0,
+                  "created_at": "2026-12-16T09:05:00.000Z",
+                  "updated_at": "2026-12-16T09:05:03.000Z",
+                  "terminated_at": null
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid: a field is missing, malformed or not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "parameter_invalid",
+                    "message": "quantity must not be greater than 10",
+                    "param": "quantity",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid API key or session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "authentication_error",
+                    "code": "not_authenticated",
+                    "message": "Sign in, or send a valid API key as a Bearer token.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated, but not allowed: a missing API key scope, a plan restriction, or a dashboard-only endpoint.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "permission_error",
+                    "code": "not_permitted",
+                    "message": "This API key is missing the scope orders:write.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Nothing with that ID belongs to your account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "not_found_error",
+                    "code": "resource_missing",
+                    "message": "No such order.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait for the number of seconds in `Retry-After`, then retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "rate_limit_error",
+                    "code": "rate_limited",
+                    "message": "Too many requests. Try again shortly.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Close a card",
+        "tags": [
+          "Cards"
+        ],
+        "x-bitocard-roles": [
+          "admin",
+          "finance"
+        ],
+        "x-bitocard-scopes": [
+          "cards:write"
+        ],
+        "x-bitocard-auth": "api_key"
+      }
+    },
+    "/v1/cards/{id}/transactions": {
+      "get": {
+        "description": "Its loads and unloads (`card_movement`) and payments (`card_transaction`: authorisations, settlements, reversals, refunds, declines with why, and the card partner’s fees), newest first.",
+        "operationId": "BusinessCardsController_transactions",
+        "parameters": [
+          {
+            "name": "BitoCard-Mode",
+            "in": "header",
+            "description": "Dashboard sessions only: test for the sandbox, live (default) otherwise. API keys always use their own mode.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The card’s loads, unloads and payments, newest first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "object",
+                    "data",
+                    "has_more"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "object": {
+                      "type": "string",
+                      "description": "Always `list`.",
+                      "const": "list"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "$ref": "#/components/schemas/CardMovement"
+                          },
+                          {
+                            "$ref": "#/components/schemas/CardTransaction"
+                          }
+                        ]
+                      }
+                    },
+                    "has_more": {
+                      "type": "boolean",
+                      "description": "Always `false`: the newest 100 are listed."
+                    }
+                  }
+                },
+                "example": {
+                  "object": "list",
+                  "data": [
+                    {
+                      "object": "card_transaction",
+                      "id": "4d5e6f7a-8b9c-4d0e-9f1a-3b4c5d6e7f8a",
+                      "card_id": "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+                      "kind": "authorisation",
+                      "status": "pending",
+                      "amount": 1200,
+                      "currency": "USD",
+                      "merchant": {
+                        "name": "Example Ads",
+                        "country": "US",
+                        "amount": 1200,
+                        "currency": "USD"
+                      },
+                      "decline_reason": null,
+                      "created_at": "2026-12-16T10:00:00.000Z",
+                      "settled_at": null
+                    },
+                    {
+                      "object": "card_movement",
+                      "id": "3c4d5e6f-7a8b-4c9d-8e0f-2a3b4c5d6e7f",
+                      "card_id": "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+                      "kind": "fund",
+                      "status": "succeeded",
+                      "amount": 5000,
+                      "currency": "USD",
+                      "fee": 75,
+                      "wallet": {
+                        "amount": 8238000,
+                        "currency": "NGN"
+                      },
+                      "rate": "1620",
+                      "failure_reason": null,
+                      "created_at": "2026-12-16T09:10:00.000Z",
+                      "completed_at": "2026-12-16T09:10:02.000Z"
+                    }
+                  ],
+                  "has_more": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid: a field is missing, malformed or not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "parameter_invalid",
+                    "message": "quantity must not be greater than 10",
+                    "param": "quantity",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid API key or session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "authentication_error",
+                    "code": "not_authenticated",
+                    "message": "Sign in, or send a valid API key as a Bearer token.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated, but not allowed: a missing API key scope, a plan restriction, or a dashboard-only endpoint.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "permission_error",
+                    "code": "not_permitted",
+                    "message": "This API key is missing the scope orders:write.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Nothing with that ID belongs to your account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "not_found_error",
+                    "code": "resource_missing",
+                    "message": "No such order.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait for the number of seconds in `Retry-After`, then retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "rate_limit_error",
+                    "code": "rate_limited",
+                    "message": "Too many requests. Try again shortly.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List a card’s activity",
+        "tags": [
+          "Cards"
+        ],
+        "x-bitocard-roles": [
+          "admin",
+          "finance",
+          "developer",
+          "support"
+        ],
+        "x-bitocard-scopes": [
+          "cards:read"
+        ],
+        "x-bitocard-auth": "api_key"
+      }
+    },
+    "/v1/cards/{id}/simulate": {
+      "post": {
+        "description": "Test mode only: a payment, settlement, reversal, refund, decline or fee as our card partner would report it, or the card closed by the partner, through the same path as real activity (and its webhook events).",
+        "operationId": "BusinessCardsController_simulate",
+        "parameters": [
+          {
+            "name": "BitoCard-Mode",
+            "in": "header",
+            "description": "Dashboard sessions only: test for the sandbox, live (default) otherwise. API keys always use their own mode.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SimulateDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What the simulation made, and the card.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardSimulation"
+                },
+                "example": {
+                  "object": "card_simulation",
+                  "transaction_id": "4d5e6f7a-8b9c-4d0e-9f1a-3b4c5d6e7f8a",
+                  "card": {
+                    "object": "card",
+                    "id": "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+                    "mode": "live",
+                    "status": "active",
+                    "status_reason": null,
+                    "frozen_by": null,
+                    "brand": "visa",
+                    "last4": "4242",
+                    "label": "Ads",
+                    "currency": "USD",
+                    "balance": 3800,
+                    "pending": 1200,
+                    "loading": 0,
+                    "created_at": "2026-12-16T09:05:00.000Z",
+                    "updated_at": "2026-12-16T09:05:03.000Z",
+                    "terminated_at": null
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid: a field is missing, malformed or not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "parameter_invalid",
+                    "message": "quantity must not be greater than 10",
+                    "param": "quantity",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid API key or session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "authentication_error",
+                    "code": "not_authenticated",
+                    "message": "Sign in, or send a valid API key as a Bearer token.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated, but not allowed: a missing API key scope, a plan restriction, or a dashboard-only endpoint.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "permission_error",
+                    "code": "not_permitted",
+                    "message": "This API key is missing the scope orders:write.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Nothing with that ID belongs to your account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "not_found_error",
+                    "code": "resource_missing",
+                    "message": "No such order.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait for the number of seconds in `Retry-After`, then retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "rate_limit_error",
+                    "code": "rate_limited",
+                    "message": "Too many requests. Try again shortly.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Simulate card activity (sandbox)",
+        "tags": [
+          "Cards"
+        ],
+        "x-bitocard-roles": [
+          "admin",
+          "finance"
+        ],
+        "x-bitocard-scopes": [
+          "cards:write"
+        ],
+        "x-bitocard-auth": "api_key"
+      }
+    },
+    "/v1/cards/{id}/reveal": {
+      "post": {
+        "description": "The card partner’s short-lived token for the card’s details, for a team member signed in to Seller HQ. Never with an API key. Recorded, at most 10 a day per card, and your team is told.",
+        "operationId": "BusinessCardsController_reveal",
+        "parameters": [
+          {
+            "name": "BitoCard-Mode",
+            "in": "header",
+            "description": "Dashboard sessions only: test for the sandbox, live (default) otherwise. API keys always use their own mode.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A short-lived link to the card’s details (Seller HQ only).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardReveal"
+                },
+                "example": {
+                  "object": "card_reveal",
+                  "card_id": "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+                  "kind": "secure_view_url",
+                  "url": "https://cards.example.com/view/vt_9f8e7d6c",
+                  "number": null,
+                  "cvv": null,
+                  "exp_month": null,
+                  "exp_year": null,
+                  "expires_at": "2026-12-16T10:02:00.000Z"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid: a field is missing, malformed or not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "invalid_request_error",
+                    "code": "parameter_invalid",
+                    "message": "quantity must not be greater than 10",
+                    "param": "quantity",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid API key or session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "authentication_error",
+                    "code": "not_authenticated",
+                    "message": "Sign in, or send a valid API key as a Bearer token.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated, but not allowed: a missing API key scope, a plan restriction, or a dashboard-only endpoint.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "permission_error",
+                    "code": "not_permitted",
+                    "message": "This API key is missing the scope orders:write.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Nothing with that ID belongs to your account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "not_found_error",
+                    "code": "resource_missing",
+                    "message": "No such order.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait for the number of seconds in `Retry-After`, then retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "rate_limit_error",
+                    "code": "rate_limited",
+                    "message": "Too many requests. Try again shortly.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Show card details (Seller HQ only)",
+        "tags": [
+          "Cards"
+        ],
+        "x-bitocard-auth": "session",
+        "x-bitocard-roles": [
+          "admin",
+          "finance"
+        ]
+      }
+    },
     "/v1/invoices": {
       "get": {
         "description": "Monthly invoices per store, and one for your account’s own usage, in live mode, newest first. Every line was taken from your wallet when it happened; what your wallet could not cover is owed, and your next top-ups pay it, oldest first.",
@@ -22614,7 +24965,14 @@
                 "gift.claimed",
                 "gift.failed",
                 "gift.expired",
-                "gift.cancelled"
+                "gift.cancelled",
+                "cardholder.updated",
+                "card.created",
+                "card.updated",
+                "card.terminated",
+                "card.funded",
+                "card.unloaded",
+                "card_transaction.created"
               ]
             }
           },
@@ -35681,7 +38039,9 @@
                 "resale:read",
                 "resale:write",
                 "gifts:read",
-                "gifts:write"
+                "gifts:write",
+                "cards:read",
+                "cards:write"
               ]
             }
           },
@@ -35945,6 +38305,109 @@
           "outcome"
         ]
       },
+      "EnrolDto": {
+        "type": "object",
+        "properties": {
+          "consent": {
+            "type": "boolean",
+            "description": "You agree to the business’s details (its verified name, registration number, address, email and phone) being shared with our card partner to set it up for cards. Must be `true`."
+          }
+        },
+        "required": [
+          "consent"
+        ]
+      },
+      "CreateCardDto": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "A name for the card, to tell your cards apart (for example `Ads`). Only you see it.",
+            "maxLength": 40
+          },
+          "currency": {
+            "type": "string",
+            "description": "Which earnings pay the creation fee: your country’s currency (the default) or `USD`.",
+            "example": "NGN"
+          },
+          "preview": {
+            "type": "boolean",
+            "description": "Quote the fee only: nothing is made or taken."
+          },
+          "expected_amount": {
+            "type": "number",
+            "description": "The most you agree to pay, in minor units of `currency`, from the preview. A higher fee is refused with `rate_changed`."
+          }
+        }
+      },
+      "MoveDto": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "number",
+            "description": "US cents to load onto the card (or move off it).",
+            "example": 5000
+          },
+          "currency": {
+            "type": "string",
+            "description": "Which earnings to take it from (or pay it into): your country’s currency (the default) or `USD`.",
+            "example": "NGN"
+          },
+          "preview": {
+            "type": "boolean",
+            "description": "Quote only: nothing moves."
+          },
+          "expected_amount": {
+            "type": "number",
+            "description": "From the preview: loads refuse costing more than this (minor units of `currency`), unloads paying less, with `rate_changed`."
+          }
+        },
+        "required": [
+          "amount"
+        ]
+      },
+      "SimulateDto": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "authorisation",
+              "settlement",
+              "purchase",
+              "reversal",
+              "refund",
+              "decline",
+              "fee",
+              "issuer_terminated"
+            ],
+            "description": "What the card partner would report."
+          },
+          "amount": {
+            "type": "number",
+            "description": "US cents.",
+            "example": 1200
+          },
+          "authorisation_id": {
+            "type": "string",
+            "description": "A settlement or reversal: the authorisation it finishes (its `id`).",
+            "format": "uuid"
+          },
+          "merchant": {
+            "type": "string",
+            "description": "The merchant’s name.",
+            "maxLength": 60
+          },
+          "mcc": {
+            "type": "string",
+            "description": "The merchant category code (4 digits).",
+            "example": "5734"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
       "ListingDto": {
         "type": "object",
         "properties": {
@@ -36112,7 +38575,14 @@
                 "gift.claimed",
                 "gift.failed",
                 "gift.expired",
-                "gift.cancelled"
+                "gift.cancelled",
+                "cardholder.updated",
+                "card.created",
+                "card.updated",
+                "card.terminated",
+                "card.funded",
+                "card.unloaded",
+                "card_transaction.created"
               ]
             }
           },
@@ -36165,7 +38635,14 @@
                 "gift.claimed",
                 "gift.failed",
                 "gift.expired",
-                "gift.cancelled"
+                "gift.cancelled",
+                "cardholder.updated",
+                "card.created",
+                "card.updated",
+                "card.terminated",
+                "card.funded",
+                "card.unloaded",
+                "card_transaction.created"
               ]
             }
           },
@@ -38224,6 +40701,447 @@
         "description": "A gift, without its link (the link is the gift’s value: read it with `GET /v1/gifts/{id}`).",
         "additionalProperties": false
       },
+      "Cardholder": {
+        "type": "object",
+        "title": "Cardholder",
+        "required": [
+          "object",
+          "id",
+          "mode",
+          "status",
+          "status_reason",
+          "business_name",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "object": {
+            "type": "string",
+            "description": "Always `cardholder`.",
+            "const": "cardholder"
+          },
+          "id": {
+            "type": "string",
+            "description": "Cardholder ID.",
+            "format": "uuid"
+          },
+          "mode": {
+            "type": "string",
+            "description": "`test` (sandbox) or `live`.",
+            "enum": [
+              "test",
+              "live"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "description": "`pending` (being checked by our card partner), `approved` (cards can be made), `rejected` (see `status_reason`) or `suspended` (cards paused by BitoCard).",
+            "enum": [
+              "pending",
+              "approved",
+              "rejected",
+              "suspended"
+            ]
+          },
+          "status_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it was rejected or suspended, in words you can act on."
+          },
+          "business_name": {
+            "type": "string",
+            "description": "The business name cards are issued in: your verified registered name."
+          },
+          "created_at": {
+            "type": "string",
+            "description": "When it was first set up.",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "description": "When it last changed.",
+            "format": "date-time"
+          }
+        },
+        "description": "Your business, set up with our card partner to hold cards.",
+        "additionalProperties": false
+      },
+      "Card": {
+        "type": "object",
+        "title": "Card",
+        "required": [
+          "object",
+          "id",
+          "mode",
+          "status",
+          "status_reason",
+          "frozen_by",
+          "brand",
+          "last4",
+          "label",
+          "currency",
+          "balance",
+          "pending",
+          "loading",
+          "created_at",
+          "updated_at",
+          "terminated_at"
+        ],
+        "properties": {
+          "object": {
+            "type": "string",
+            "description": "Always `card`.",
+            "const": "card"
+          },
+          "id": {
+            "type": "string",
+            "description": "Card ID.",
+            "format": "uuid"
+          },
+          "mode": {
+            "type": "string",
+            "description": "`test` (sandbox) or `live`.",
+            "enum": [
+              "test",
+              "live"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "description": "`creating` (asked of our card partner), `active`, `frozen`, `terminating` (being closed), `terminated` or `failed` (never made; its fee went back).",
+            "enum": [
+              "creating",
+              "active",
+              "frozen",
+              "terminating",
+              "terminated",
+              "failed"
+            ]
+          },
+          "status_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it failed, was frozen by BitoCard or was closed."
+          },
+          "frozen_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who froze it: `you` (unfreeze it yourself) or `bitocard` (contact BitoCard support). Null unless frozen.",
+            "enum": [
+              "you",
+              "bitocard",
+              null
+            ]
+          },
+          "brand": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The card network, for example `visa` or `mastercard`."
+          },
+          "last4": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The card number’s last four digits. The full number, CVV and expiry date are never sent: view them in Seller HQ."
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Your own name for the card."
+          },
+          "currency": {
+            "type": "string",
+            "description": "Always `USD`.",
+            "const": "USD"
+          },
+          "balance": {
+            "type": "integer",
+            "description": "Spendable balance, in US cents."
+          },
+          "pending": {
+            "type": "integer",
+            "description": "Held for payments not yet settled, in US cents."
+          },
+          "loading": {
+            "type": "integer",
+            "description": "Loads on their way to the card, in US cents."
+          },
+          "created_at": {
+            "type": "string",
+            "description": "When it was asked for.",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "description": "When it last changed. Use it to ignore an older event that arrives after a newer one.",
+            "format": "date-time"
+          },
+          "terminated_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it was closed.",
+            "format": "date-time"
+          }
+        },
+        "description": "One of your business’s virtual cards, without its number, CVV or expiry date.",
+        "additionalProperties": false
+      },
+      "CardMovement": {
+        "type": "object",
+        "title": "CardMovement",
+        "required": [
+          "object",
+          "id",
+          "card_id",
+          "kind",
+          "status",
+          "amount",
+          "currency",
+          "fee",
+          "wallet",
+          "rate",
+          "failure_reason",
+          "created_at",
+          "completed_at"
+        ],
+        "properties": {
+          "object": {
+            "type": "string",
+            "description": "Always `card_movement`.",
+            "const": "card_movement"
+          },
+          "id": {
+            "type": "string",
+            "description": "Movement ID.",
+            "format": "uuid"
+          },
+          "card_id": {
+            "type": "string",
+            "description": "The card.",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`fund` (a load from your earnings), `unload` (money moved back to your earnings) or `termination_refund` (the balance returned when the card closed).",
+            "enum": [
+              "fund",
+              "unload",
+              "termination_refund"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "description": "`pending`, `succeeded` or `failed` (a failed load’s money is back in your earnings).",
+            "enum": [
+              "pending",
+              "succeeded",
+              "failed"
+            ]
+          },
+          "amount": {
+            "type": "integer",
+            "description": "The amount onto (or off) the card, in US cents."
+          },
+          "currency": {
+            "type": "string",
+            "description": "Always `USD`.",
+            "const": "USD"
+          },
+          "fee": {
+            "type": "integer",
+            "description": "BitoCard’s fee, in US cents."
+          },
+          "wallet": {
+            "type": "object",
+            "description": "What your earnings paid (a load) or received (an unload), in their own currency.",
+            "required": [
+              "amount",
+              "currency"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "amount": {
+                "type": "integer",
+                "description": "In minor units of `currency`."
+              },
+              "currency": {
+                "type": "string",
+                "description": "ISO 4217."
+              }
+            }
+          },
+          "rate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The exchange rate used, when your earnings are not in US dollars."
+          },
+          "failure_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it failed."
+          },
+          "created_at": {
+            "type": "string",
+            "description": "When it was asked for.",
+            "format": "date-time"
+          },
+          "completed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it settled.",
+            "format": "date-time"
+          }
+        },
+        "description": "Money onto or off a card.",
+        "additionalProperties": false
+      },
+      "CardTransaction": {
+        "type": "object",
+        "title": "CardTransaction",
+        "required": [
+          "object",
+          "id",
+          "card_id",
+          "kind",
+          "status",
+          "amount",
+          "currency",
+          "merchant",
+          "decline_reason",
+          "created_at",
+          "settled_at"
+        ],
+        "properties": {
+          "object": {
+            "type": "string",
+            "description": "Always `card_transaction`.",
+            "const": "card_transaction"
+          },
+          "id": {
+            "type": "string",
+            "description": "Transaction ID.",
+            "format": "uuid"
+          },
+          "card_id": {
+            "type": "string",
+            "description": "The card.",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`authorisation` (a payment held), `settlement`, `reversal`, `refund`, `decline` or `fee` (our card partner’s).",
+            "enum": [
+              "authorisation",
+              "settlement",
+              "reversal",
+              "refund",
+              "decline",
+              "fee"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "description": "`pending`, `settled`, `reversed` or `declined`.",
+            "enum": [
+              "pending",
+              "settled",
+              "reversed",
+              "declined"
+            ]
+          },
+          "amount": {
+            "type": "integer",
+            "description": "In US cents."
+          },
+          "currency": {
+            "type": "string",
+            "description": "Always `USD`.",
+            "const": "USD"
+          },
+          "merchant": {
+            "type": "object",
+            "description": "Where it was spent.",
+            "required": [
+              "name",
+              "country",
+              "amount",
+              "currency"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The merchant’s name."
+              },
+              "country": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "ISO 3166 alpha-2."
+              },
+              "amount": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "What the merchant charged, in minor units of its currency."
+              },
+              "currency": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The merchant’s currency."
+              }
+            }
+          },
+          "decline_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it was declined."
+          },
+          "created_at": {
+            "type": "string",
+            "description": "When our card partner reported it.",
+            "format": "date-time"
+          },
+          "settled_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it settled.",
+            "format": "date-time"
+          }
+        },
+        "description": "A payment on a card, as our card partner reported it.",
+        "additionalProperties": false
+      },
       "ResaleOrder": {
         "type": "object",
         "title": "ResaleOrder",
@@ -39867,6 +42785,419 @@
           }
         }
       },
+      "CardholderUpdatedEvent": {
+        "type": "object",
+        "title": "cardholder.updated event",
+        "required": [
+          "id",
+          "object",
+          "type",
+          "api_version",
+          "mode",
+          "created_at",
+          "data"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Unique event ID. Deliveries can repeat: ignore IDs you have already handled.",
+            "format": "uuid"
+          },
+          "object": {
+            "type": "string",
+            "description": "Always `event`.",
+            "const": "event"
+          },
+          "type": {
+            "type": "string",
+            "description": "The event type.",
+            "const": "cardholder.updated"
+          },
+          "api_version": {
+            "type": "string",
+            "description": "Payload version. Adding fields keeps the version; removing or renaming one needs a new version.",
+            "const": "2026-10-01"
+          },
+          "mode": {
+            "type": "string",
+            "description": "`test` (sandbox) or `live`.",
+            "enum": [
+              "test",
+              "live"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "description": "When the event happened.",
+            "format": "date-time"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "object"
+            ],
+            "properties": {
+              "object": {
+                "$ref": "#/components/schemas/Cardholder"
+              }
+            }
+          }
+        }
+      },
+      "CardCreatedEvent": {
+        "type": "object",
+        "title": "card.created event",
+        "required": [
+          "id",
+          "object",
+          "type",
+          "api_version",
+          "mode",
+          "created_at",
+          "data"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Unique event ID. Deliveries can repeat: ignore IDs you have already handled.",
+            "format": "uuid"
+          },
+          "object": {
+            "type": "string",
+            "description": "Always `event`.",
+            "const": "event"
+          },
+          "type": {
+            "type": "string",
+            "description": "The event type.",
+            "const": "card.created"
+          },
+          "api_version": {
+            "type": "string",
+            "description": "Payload version. Adding fields keeps the version; removing or renaming one needs a new version.",
+            "const": "2026-10-01"
+          },
+          "mode": {
+            "type": "string",
+            "description": "`test` (sandbox) or `live`.",
+            "enum": [
+              "test",
+              "live"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "description": "When the event happened.",
+            "format": "date-time"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "object"
+            ],
+            "properties": {
+              "object": {
+                "$ref": "#/components/schemas/Card"
+              }
+            }
+          }
+        }
+      },
+      "CardUpdatedEvent": {
+        "type": "object",
+        "title": "card.updated event",
+        "required": [
+          "id",
+          "object",
+          "type",
+          "api_version",
+          "mode",
+          "created_at",
+          "data"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Unique event ID. Deliveries can repeat: ignore IDs you have already handled.",
+            "format": "uuid"
+          },
+          "object": {
+            "type": "string",
+            "description": "Always `event`.",
+            "const": "event"
+          },
+          "type": {
+            "type": "string",
+            "description": "The event type.",
+            "const": "card.updated"
+          },
+          "api_version": {
+            "type": "string",
+            "description": "Payload version. Adding fields keeps the version; removing or renaming one needs a new version.",
+            "const": "2026-10-01"
+          },
+          "mode": {
+            "type": "string",
+            "description": "`test` (sandbox) or `live`.",
+            "enum": [
+              "test",
+              "live"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "description": "When the event happened.",
+            "format": "date-time"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "object"
+            ],
+            "properties": {
+              "object": {
+                "$ref": "#/components/schemas/Card"
+              }
+            }
+          }
+        }
+      },
+      "CardTerminatedEvent": {
+        "type": "object",
+        "title": "card.terminated event",
+        "required": [
+          "id",
+          "object",
+          "type",
+          "api_version",
+          "mode",
+          "created_at",
+          "data"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Unique event ID. Deliveries can repeat: ignore IDs you have already handled.",
+            "format": "uuid"
+          },
+          "object": {
+            "type": "string",
+            "description": "Always `event`.",
+            "const": "event"
+          },
+          "type": {
+            "type": "string",
+            "description": "The event type.",
+            "const": "card.terminated"
+          },
+          "api_version": {
+            "type": "string",
+            "description": "Payload version. Adding fields keeps the version; removing or renaming one needs a new version.",
+            "const": "2026-10-01"
+          },
+          "mode": {
+            "type": "string",
+            "description": "`test` (sandbox) or `live`.",
+            "enum": [
+              "test",
+              "live"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "description": "When the event happened.",
+            "format": "date-time"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "object"
+            ],
+            "properties": {
+              "object": {
+                "$ref": "#/components/schemas/Card"
+              }
+            }
+          }
+        }
+      },
+      "CardFundedEvent": {
+        "type": "object",
+        "title": "card.funded event",
+        "required": [
+          "id",
+          "object",
+          "type",
+          "api_version",
+          "mode",
+          "created_at",
+          "data"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Unique event ID. Deliveries can repeat: ignore IDs you have already handled.",
+            "format": "uuid"
+          },
+          "object": {
+            "type": "string",
+            "description": "Always `event`.",
+            "const": "event"
+          },
+          "type": {
+            "type": "string",
+            "description": "The event type.",
+            "const": "card.funded"
+          },
+          "api_version": {
+            "type": "string",
+            "description": "Payload version. Adding fields keeps the version; removing or renaming one needs a new version.",
+            "const": "2026-10-01"
+          },
+          "mode": {
+            "type": "string",
+            "description": "`test` (sandbox) or `live`.",
+            "enum": [
+              "test",
+              "live"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "description": "When the event happened.",
+            "format": "date-time"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "object"
+            ],
+            "properties": {
+              "object": {
+                "$ref": "#/components/schemas/CardMovement"
+              }
+            }
+          }
+        }
+      },
+      "CardUnloadedEvent": {
+        "type": "object",
+        "title": "card.unloaded event",
+        "required": [
+          "id",
+          "object",
+          "type",
+          "api_version",
+          "mode",
+          "created_at",
+          "data"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Unique event ID. Deliveries can repeat: ignore IDs you have already handled.",
+            "format": "uuid"
+          },
+          "object": {
+            "type": "string",
+            "description": "Always `event`.",
+            "const": "event"
+          },
+          "type": {
+            "type": "string",
+            "description": "The event type.",
+            "const": "card.unloaded"
+          },
+          "api_version": {
+            "type": "string",
+            "description": "Payload version. Adding fields keeps the version; removing or renaming one needs a new version.",
+            "const": "2026-10-01"
+          },
+          "mode": {
+            "type": "string",
+            "description": "`test` (sandbox) or `live`.",
+            "enum": [
+              "test",
+              "live"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "description": "When the event happened.",
+            "format": "date-time"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "object"
+            ],
+            "properties": {
+              "object": {
+                "$ref": "#/components/schemas/CardMovement"
+              }
+            }
+          }
+        }
+      },
+      "CardTransactionCreatedEvent": {
+        "type": "object",
+        "title": "card_transaction.created event",
+        "required": [
+          "id",
+          "object",
+          "type",
+          "api_version",
+          "mode",
+          "created_at",
+          "data"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Unique event ID. Deliveries can repeat: ignore IDs you have already handled.",
+            "format": "uuid"
+          },
+          "object": {
+            "type": "string",
+            "description": "Always `event`.",
+            "const": "event"
+          },
+          "type": {
+            "type": "string",
+            "description": "The event type.",
+            "const": "card_transaction.created"
+          },
+          "api_version": {
+            "type": "string",
+            "description": "Payload version. Adding fields keeps the version; removing or renaming one needs a new version.",
+            "const": "2026-10-01"
+          },
+          "mode": {
+            "type": "string",
+            "description": "`test` (sandbox) or `live`.",
+            "enum": [
+              "test",
+              "live"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "description": "When the event happened.",
+            "format": "date-time"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "object"
+            ],
+            "properties": {
+              "object": {
+                "$ref": "#/components/schemas/CardTransaction"
+              }
+            }
+          }
+        }
+      },
       "Error": {
         "type": "object",
         "title": "Error",
@@ -40039,7 +43370,9 @@
                         "resale:read",
                         "resale:write",
                         "gifts:read",
-                        "gifts:write"
+                        "gifts:write",
+                        "cards:read",
+                        "cards:write"
                       ]
                     },
                     "description": "What the credentials may do."
@@ -40093,7 +43426,9 @@
                         "resale:read",
                         "resale:write",
                         "gifts:read",
-                        "gifts:write"
+                        "gifts:write",
+                        "cards:read",
+                        "cards:write"
                       ]
                     },
                     "description": "What the credentials may do."
@@ -40642,7 +43977,7 @@
               "storefront_install_prompt",
               "virtual_cards",
               "reseller_virtual_cards",
-              "reseller_cards_api"
+              "reseller_business_cards"
             ],
             "additionalProperties": false,
             "properties": {
@@ -40772,11 +44107,11 @@
               },
               "reseller_virtual_cards": {
                 "type": "boolean",
-                "description": "Customers of a verified reseller's hosted stores get virtual cards there too, under the store's name, loaded from their wallet at that store; the reseller earns their markup on the card fees. Needs virtual_cards' card programme in the market. Off until the reseller terms cover cards."
+                "description": "Customers of a verified reseller's hosted stores get virtual cards there too, under the store's name, loaded from their wallet at that store; the reseller earns their markup on the card fees. On only where it is switched on for the market AND for that reseller (on the reseller's page): switching a market on turns it on for no reseller. Needs the market's card programme. Off until the reseller terms cover cards."
               },
-              "reseller_cards_api": {
+              "reseller_business_cards": {
                 "type": "boolean",
-                "description": "Resellers issue virtual cards to their own customers through the API (/v1/cards), loaded from the reseller's wallet; card details are shown to the customer only on a hosted card page, never to the reseller. Off until the issuer has confirmed cards through resellers' systems."
+                "description": "A reseller whose business passed KYB gets virtual cards in the business's name for its own spending, loaded from the reseller wallet, in Seller HQ and through the API (/v1/cards). Never cards for the reseller's own customers. On only where it is switched on for the market AND for that reseller (on the reseller's page). Needs the market's card programme and the issuer's business cards."
               }
             }
           }
@@ -44156,7 +47491,9 @@
                 "resale:read",
                 "resale:write",
                 "gifts:read",
-                "gifts:write"
+                "gifts:write",
+                "cards:read",
+                "cards:write"
               ]
             },
             "description": "What the key may do."
@@ -44266,7 +47603,9 @@
                 "resale:read",
                 "resale:write",
                 "gifts:read",
-                "gifts:write"
+                "gifts:write",
+                "cards:read",
+                "cards:write"
               ]
             },
             "description": "What the key may do."
@@ -44392,7 +47731,14 @@
                 "gift.claimed",
                 "gift.failed",
                 "gift.expired",
-                "gift.cancelled"
+                "gift.cancelled",
+                "cardholder.updated",
+                "card.created",
+                "card.updated",
+                "card.terminated",
+                "card.funded",
+                "card.unloaded",
+                "card_transaction.created"
               ]
             },
             "description": "Event types sent to this endpoint. `[\"*\"]` means all of them."
@@ -44526,7 +47872,14 @@
                 "gift.claimed",
                 "gift.failed",
                 "gift.expired",
-                "gift.cancelled"
+                "gift.cancelled",
+                "cardholder.updated",
+                "card.created",
+                "card.updated",
+                "card.terminated",
+                "card.funded",
+                "card.unloaded",
+                "card_transaction.created"
               ]
             },
             "description": "Event types sent to this endpoint. `[\"*\"]` means all of them."
@@ -44656,7 +48009,14 @@
                   "gift.claimed",
                   "gift.failed",
                   "gift.expired",
-                  "gift.cancelled"
+                  "gift.cancelled",
+                  "cardholder.updated",
+                  "card.created",
+                  "card.updated",
+                  "card.terminated",
+                  "card.funded",
+                  "card.unloaded",
+                  "card_transaction.created"
                 ]
               },
               "created_at": {
@@ -44794,7 +48154,14 @@
                   "gift.claimed",
                   "gift.failed",
                   "gift.expired",
-                  "gift.cancelled"
+                  "gift.cancelled",
+                  "cardholder.updated",
+                  "card.created",
+                  "card.updated",
+                  "card.terminated",
+                  "card.funded",
+                  "card.unloaded",
+                  "card_transaction.created"
                 ]
               },
               "created_at": {
@@ -44986,6 +48353,27 @@
           },
           {
             "$ref": "#/components/schemas/GiftCancelledEvent"
+          },
+          {
+            "$ref": "#/components/schemas/CardholderUpdatedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/CardCreatedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/CardUpdatedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/CardTerminatedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/CardFundedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/CardUnloadedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/CardTransactionCreatedEvent"
           }
         ]
       },
@@ -49095,7 +52483,9 @@
                 "resale:read",
                 "resale:write",
                 "gifts:read",
-                "gifts:write"
+                "gifts:write",
+                "cards:read",
+                "cards:write"
               ]
             },
             "description": "What the token may do: every scope, or only the `:read` ones when read-only."
@@ -49250,6 +52640,10 @@
               "payout.paid",
               "payout.failed",
               "bank_account.added",
+              "card.declined",
+              "card.load_failed",
+              "card.revealed",
+              "card.frozen",
               "dispute.opened",
               "dispute.updated",
               "support.ticket_created",
@@ -49464,6 +52858,10 @@
               "payout.paid",
               "payout.failed",
               "bank_account.added",
+              "card.declined",
+              "card.load_failed",
+              "card.revealed",
+              "card.frozen",
               "dispute.opened",
               "dispute.updated",
               "support.ticket_created",
@@ -54090,6 +57488,573 @@
             "description": "The gift terms in force."
           }
         }
+      },
+      "CardProgramTerms": {
+        "type": "object",
+        "title": "CardProgramTerms",
+        "description": "The terms cards are offered on in your market.",
+        "required": [
+          "object",
+          "country",
+          "mode",
+          "enabled",
+          "brand",
+          "currency",
+          "max_cards_per_holder",
+          "min_load",
+          "max_balance",
+          "daily_load",
+          "monthly_load",
+          "fees",
+          "decline_limit",
+          "new_holders",
+          "holder_daily_loads",
+          "blocked_mccs"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "object": {
+            "type": "string",
+            "description": "Always `card_program`.",
+            "const": "card_program"
+          },
+          "country": {
+            "type": "string",
+            "description": "Your market, ISO 3166 alpha-2."
+          },
+          "mode": {
+            "type": "string",
+            "description": "`test` (sandbox) or `live`.",
+            "enum": [
+              "test",
+              "live"
+            ]
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether cards are offered in your market."
+          },
+          "brand": {
+            "type": "string",
+            "description": "The card network, for example `visa`."
+          },
+          "currency": {
+            "type": "string",
+            "description": "Always `USD`.",
+            "const": "USD"
+          },
+          "max_cards_per_holder": {
+            "type": "integer",
+            "description": "How many open cards your business may have at once."
+          },
+          "min_load": {
+            "type": "integer",
+            "description": "The smallest load, in US cents."
+          },
+          "max_balance": {
+            "type": "integer",
+            "description": "The most a card may hold, in US cents."
+          },
+          "daily_load": {
+            "type": "integer",
+            "description": "The most that may be loaded onto a card in a day, in US cents."
+          },
+          "monthly_load": {
+            "type": "integer",
+            "description": "The most that may be loaded onto a card in a month, in US cents."
+          },
+          "fees": {
+            "type": "object",
+            "description": "BitoCard’s fees.",
+            "required": [
+              "creation",
+              "funding_bps",
+              "funding_min",
+              "monthly",
+              "unload"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "creation": {
+                "type": "integer",
+                "description": "BitoCard’s fee to make a card, in US cents."
+              },
+              "funding_bps": {
+                "type": "integer",
+                "description": "BitoCard’s fee on each load, in basis points of the amount."
+              },
+              "funding_min": {
+                "type": "integer",
+                "description": "The least funding fee, in US cents."
+              },
+              "monthly": {
+                "type": "integer",
+                "description": "A monthly fee per card, in US cents."
+              },
+              "unload": {
+                "type": "integer",
+                "description": "BitoCard’s fee to move money off a card, in US cents."
+              }
+            }
+          },
+          "decline_limit": {
+            "type": "integer",
+            "description": "Declines in a row after which a card is frozen for your protection."
+          },
+          "new_holders": {
+            "type": "object",
+            "description": "Lower limits while a cardholder is new.",
+            "required": [
+              "daily_load",
+              "max_balance"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "daily_load": {
+                "type": "integer",
+                "description": "Daily load limit while new, in US cents."
+              },
+              "max_balance": {
+                "type": "integer",
+                "description": "Balance limit while new, in US cents."
+              }
+            }
+          },
+          "holder_daily_loads": {
+            "type": "integer",
+            "description": "Loads a day across your cards."
+          },
+          "blocked_mccs": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "description": "A merchant category code."
+            },
+            "description": "Merchant categories where cards cannot be used."
+          }
+        }
+      },
+      "BusinessCardProgram": {
+        "type": "object",
+        "title": "BusinessCardProgram",
+        "required": [
+          "object",
+          "mode",
+          "available",
+          "reason",
+          "reason_text",
+          "program",
+          "cardholder",
+          "cards_left"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "object": {
+            "type": "string",
+            "description": "Always `business_card_program`.",
+            "const": "business_card_program"
+          },
+          "mode": {
+            "type": "string",
+            "description": "`test` (sandbox) or `live`.",
+            "enum": [
+              "test",
+              "live"
+            ]
+          },
+          "available": {
+            "type": "boolean",
+            "description": "Whether your business can make cards now."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "not_enabled",
+              "country_required",
+              "kyb_required",
+              "account_not_active",
+              "cards_not_offered",
+              "issuer_not_configured",
+              "issuer_in_sandbox",
+              "issuer_adapter_not_built",
+              null
+            ],
+            "description": "Why not, when it cannot: `not_enabled` (ask BitoCard to switch business cards on for you), `kyb_required` (live cards need a business account whose business check passed), `account_not_active`, `cards_not_offered` in your market, or cards being unavailable for a while."
+          },
+          "reason_text": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The reason in words to show your team."
+          },
+          "program": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CardProgramTerms"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cardholder": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Cardholder"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cards_left": {
+            "type": "integer",
+            "description": "How many more cards your business can make now."
+          }
+        }
+      },
+      "CardQuote": {
+        "type": "object",
+        "title": "CardQuote",
+        "required": [
+          "object",
+          "fee",
+          "currency",
+          "wallet",
+          "rate"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "object": {
+            "type": "string",
+            "description": "Always `card_quote`.",
+            "const": "card_quote"
+          },
+          "fee": {
+            "type": "integer",
+            "description": "BitoCard’s creation fee, in US cents."
+          },
+          "currency": {
+            "type": "string",
+            "description": "Always `USD`.",
+            "const": "USD"
+          },
+          "wallet": {
+            "type": "object",
+            "description": "What your earnings pay or receive.",
+            "required": [
+              "amount",
+              "currency"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "amount": {
+                "type": "integer",
+                "description": "In minor units of `currency`."
+              },
+              "currency": {
+                "type": "string",
+                "description": "Your earnings’ currency (your country’s, or `USD`)."
+              }
+            }
+          },
+          "rate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The exchange rate used, when your earnings are not in US dollars."
+          }
+        }
+      },
+      "CardLoadQuote": {
+        "type": "object",
+        "title": "CardLoadQuote",
+        "required": [
+          "object",
+          "card_id",
+          "amount",
+          "fee",
+          "total",
+          "currency",
+          "wallet",
+          "rate"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "object": {
+            "type": "string",
+            "description": "Always `card_load_quote`.",
+            "const": "card_load_quote"
+          },
+          "card_id": {
+            "type": "string",
+            "description": "The card.",
+            "format": "uuid"
+          },
+          "amount": {
+            "type": "integer",
+            "description": "Onto the card, in US cents."
+          },
+          "fee": {
+            "type": "integer",
+            "description": "BitoCard’s funding fee, in US cents."
+          },
+          "total": {
+            "type": "integer",
+            "description": "Amount plus fee, in US cents."
+          },
+          "currency": {
+            "type": "string",
+            "description": "Always `USD`.",
+            "const": "USD"
+          },
+          "wallet": {
+            "type": "object",
+            "description": "What your earnings pay or receive.",
+            "required": [
+              "amount",
+              "currency"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "amount": {
+                "type": "integer",
+                "description": "In minor units of `currency`."
+              },
+              "currency": {
+                "type": "string",
+                "description": "Your earnings’ currency (your country’s, or `USD`)."
+              }
+            }
+          },
+          "rate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The exchange rate used."
+          }
+        }
+      },
+      "CardUnloadQuote": {
+        "type": "object",
+        "title": "CardUnloadQuote",
+        "required": [
+          "object",
+          "card_id",
+          "amount",
+          "fee",
+          "currency",
+          "wallet",
+          "rate"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "object": {
+            "type": "string",
+            "description": "Always `card_unload_quote`.",
+            "const": "card_unload_quote"
+          },
+          "card_id": {
+            "type": "string",
+            "description": "The card.",
+            "format": "uuid"
+          },
+          "amount": {
+            "type": "integer",
+            "description": "Off the card, in US cents."
+          },
+          "fee": {
+            "type": "integer",
+            "description": "BitoCard’s unload fee, in US cents."
+          },
+          "currency": {
+            "type": "string",
+            "description": "Always `USD`.",
+            "const": "USD"
+          },
+          "wallet": {
+            "type": "object",
+            "description": "What your earnings pay or receive.",
+            "required": [
+              "amount",
+              "currency"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "amount": {
+                "type": "integer",
+                "description": "In minor units of `currency`."
+              },
+              "currency": {
+                "type": "string",
+                "description": "Your earnings’ currency (your country’s, or `USD`)."
+              }
+            }
+          },
+          "rate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The exchange rate used."
+          }
+        }
+      },
+      "CardLoad": {
+        "type": "object",
+        "title": "CardLoad",
+        "required": [
+          "object",
+          "movement",
+          "card"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "object": {
+            "type": "string",
+            "description": "Always `card_load`.",
+            "const": "card_load"
+          },
+          "movement": {
+            "$ref": "#/components/schemas/CardMovement"
+          },
+          "card": {
+            "$ref": "#/components/schemas/Card"
+          }
+        }
+      },
+      "CardUnload": {
+        "type": "object",
+        "title": "CardUnload",
+        "required": [
+          "object",
+          "movement",
+          "card"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "object": {
+            "type": "string",
+            "description": "Always `card_unload`.",
+            "const": "card_unload"
+          },
+          "movement": {
+            "$ref": "#/components/schemas/CardMovement"
+          },
+          "card": {
+            "$ref": "#/components/schemas/Card"
+          }
+        }
+      },
+      "CardSimulation": {
+        "type": "object",
+        "title": "CardSimulation",
+        "required": [
+          "object",
+          "transaction_id",
+          "card"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "object": {
+            "type": "string",
+            "description": "Always `card_simulation`.",
+            "const": "card_simulation"
+          },
+          "transaction_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The transaction it made, if any.",
+            "format": "uuid"
+          },
+          "card": {
+            "$ref": "#/components/schemas/Card"
+          }
+        }
+      },
+      "CardReveal": {
+        "type": "object",
+        "title": "CardReveal",
+        "required": [
+          "object",
+          "card_id",
+          "kind",
+          "url",
+          "number",
+          "cvv",
+          "exp_month",
+          "exp_year",
+          "expires_at"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "object": {
+            "type": "string",
+            "description": "Always `card_reveal`.",
+            "const": "card_reveal"
+          },
+          "card_id": {
+            "type": "string",
+            "description": "The card.",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`secure_view_url`: open `url` to see the details on our card partner’s page; `sandbox`: made-up details (test mode only).",
+            "enum": [
+              "secure_view_url",
+              "sandbox"
+            ]
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The short-lived page showing the details."
+          },
+          "number": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Sandbox only."
+          },
+          "cvv": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Sandbox only."
+          },
+          "exp_month": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Sandbox only."
+          },
+          "exp_year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Sandbox only."
+          },
+          "expires_at": {
+            "type": "string",
+            "description": "When the link or details stop working.",
+            "format": "date-time"
+          }
+        }
       }
     }
   },
@@ -56520,6 +60485,663 @@
                     "failure_reason": null,
                     "created_at": "2026-12-01T09:00:00.000Z",
                     "updated_at": "2026-12-01T12:00:00.000Z"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "Received. Reply within 10 seconds, before doing any slow work; anything else (including redirects) is retried."
+          }
+        }
+      }
+    },
+    "cardholder.updated": {
+      "post": {
+        "operationId": "webhook_cardholder_updated",
+        "summary": "Your business’s card set-up changed",
+        "description": "Fires when our card partner decides your business’s set-up (`approved` or `rejected`), or BitoCard suspends or restores cards on your account.\n\nDoes not fire for setting it up again while it is unchanged, nor for anything about your store customers’ cards.\n\nComes after `POST /v1/cards/cardholder`. Once `approved`, cards can be made (`card.created`).",
+        "tags": [
+          "Webhook events"
+        ],
+        "parameters": [
+          {
+            "in": "header",
+            "required": true,
+            "name": "BitoCard-Signature",
+            "description": "`t=<unix seconds>,v1=<hex HMAC-SHA256 of \"<t>.<raw body>\" keyed with your endpoint secret>`. During a secret rotation there are two `v1` values; accept either. Reject timestamps more than 300 seconds from now.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "t=1790000000,v1=176911993deece29e405d1b9d8e596d8ecc3de54476ef03eba4e466088f27de7"
+          },
+          {
+            "in": "header",
+            "required": true,
+            "name": "BitoCard-Event-Id",
+            "description": "The event ID (also in the body).",
+            "schema": {
+              "type": "string"
+            },
+            "example": "1d2e3f4a-5b6c-4d7e-8f9a-0b1c2d3e4f5a"
+          },
+          {
+            "in": "header",
+            "required": true,
+            "name": "BitoCard-Event-Type",
+            "description": "The event type (also in the body).",
+            "schema": {
+              "type": "string"
+            },
+            "example": "order.completed"
+          },
+          {
+            "in": "header",
+            "required": true,
+            "name": "BitoCard-Delivery-Attempt",
+            "description": "Which attempt this is for this endpoint, starting at 1.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "1"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CardholderUpdatedEvent"
+              },
+              "example": {
+                "id": "ef9ce3f4-a5b6-4c7d-8e25-0a1b2c3d4e6a",
+                "object": "event",
+                "type": "cardholder.updated",
+                "api_version": "2026-10-01",
+                "mode": "live",
+                "created_at": "2026-12-16T09:00:02.000Z",
+                "data": {
+                  "object": {
+                    "object": "cardholder",
+                    "id": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+                    "mode": "live",
+                    "status": "approved",
+                    "status_reason": null,
+                    "business_name": "Ada Digital Ltd",
+                    "created_at": "2026-12-16T09:00:00.000Z",
+                    "updated_at": "2026-12-16T09:00:02.000Z"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "Received. Reply within 10 seconds, before doing any slow work; anything else (including redirects) is retried."
+          }
+        }
+      }
+    },
+    "card.created": {
+      "post": {
+        "operationId": "webhook_card_created",
+        "summary": "A card is ready",
+        "description": "Fires once when our card partner confirms a card you asked for (`POST /v1/cards`): it is `active` and can be loaded.\n\nDoes not fire for a `preview`, nor for a card the partner refused: that is `card.updated` with status `failed`, its fee back in your earnings.\n\nNothing comes before it. Followed by `card.funded`, `card_transaction.created`, `card.updated` and finally `card.terminated`.",
+        "tags": [
+          "Webhook events"
+        ],
+        "parameters": [
+          {
+            "in": "header",
+            "required": true,
+            "name": "BitoCard-Signature",
+            "description": "`t=<unix seconds>,v1=<hex HMAC-SHA256 of \"<t>.<raw body>\" keyed with your endpoint secret>`. During a secret rotation there are two `v1` values; accept either. Reject timestamps more than 300 seconds from now.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "t=1790000000,v1=176911993deece29e405d1b9d8e596d8ecc3de54476ef03eba4e466088f27de7"
+          },
+          {
+            "in": "header",
+            "required": true,
+            "name": "BitoCard-Event-Id",
+            "description": "The event ID (also in the body).",
+            "schema": {
+              "type": "string"
+            },
+            "example": "1d2e3f4a-5b6c-4d7e-8f9a-0b1c2d3e4f5a"
+          },
+          {
+            "in": "header",
+            "required": true,
+            "name": "BitoCard-Event-Type",
+            "description": "The event type (also in the body).",
+            "schema": {
+              "type": "string"
+            },
+            "example": "order.completed"
+          },
+          {
+            "in": "header",
+            "required": true,
+            "name": "BitoCard-Delivery-Attempt",
+            "description": "Which attempt this is for this endpoint, starting at 1.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "1"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CardCreatedEvent"
+              },
+              "example": {
+                "id": "f0adf4a5-b6c7-4d8e-9f36-1b2c3d4e5f7b",
+                "object": "event",
+                "type": "card.created",
+                "api_version": "2026-10-01",
+                "mode": "live",
+                "created_at": "2026-12-16T09:05:03.000Z",
+                "data": {
+                  "object": {
+                    "object": "card",
+                    "id": "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+                    "mode": "live",
+                    "status": "active",
+                    "status_reason": null,
+                    "frozen_by": null,
+                    "brand": "visa",
+                    "last4": "4242",
+                    "label": "Ads",
+                    "currency": "USD",
+                    "balance": 0,
+                    "pending": 0,
+                    "loading": 0,
+                    "created_at": "2026-12-16T09:05:00.000Z",
+                    "updated_at": "2026-12-16T09:05:03.000Z",
+                    "terminated_at": null
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "Received. Reply within 10 seconds, before doing any slow work; anything else (including redirects) is retried."
+          }
+        }
+      }
+    },
+    "card.updated": {
+      "post": {
+        "operationId": "webhook_card_updated",
+        "summary": "A card changed",
+        "description": "Fires when a card is frozen or unfrozen (by you or BitoCard; `frozen_by` says which), starts closing, or fails to be made.\n\nDoes not fire for balance changes, which come with `card.funded`, `card.unloaded` and `card_transaction.created`, nor for a card closing for good (`card.terminated`).\n\nComes after `card.created` (or, for `failed`, after nothing). Can be followed by more `card.updated` events and `card.terminated`.",
+        "tags": [
+          "Webhook events"
+        ],
+        "parameters": [
+          {
+            "in": "header",
+            "required": true,
+            "name": "BitoCard-Signature",
+            "description": "`t=<unix seconds>,v1=<hex HMAC-SHA256 of \"<t>.<raw body>\" keyed with your endpoint secret>`. During a secret rotation there are two `v1` values; accept either. Reject timestamps more than 300 seconds from now.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "t=1790000000,v1=176911993deece29e405d1b9d8e596d8ecc3de54476ef03eba4e466088f27de7"
+          },
+          {
+            "in": "header",
+            "required": true,
+            "name": "BitoCard-Event-Id",
+            "description": "The event ID (also in the body).",
+            "schema": {
+              "type": "string"
+            },
+            "example": "1d2e3f4a-5b6c-4d7e-8f9a-0b1c2d3e4f5a"
+          },
+          {
+            "in": "header",
+            "required": true,
+            "name": "BitoCard-Event-Type",
+            "description": "The event type (also in the body).",
+            "schema": {
+              "type": "string"
+            },
+            "example": "order.completed"
+          },
+          {
+            "in": "header",
+            "required": true,
+            "name": "BitoCard-Delivery-Attempt",
+            "description": "Which attempt this is for this endpoint, starting at 1.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "1"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CardUpdatedEvent"
+              },
+              "example": {
+                "id": "01bea5b6-c7d8-4e9f-8a47-2c3d4e5f6a8c",
+                "object": "event",
+                "type": "card.updated",
+                "api_version": "2026-10-01",
+                "mode": "live",
+                "created_at": "2026-12-16T11:00:00.000Z",
+                "data": {
+                  "object": {
+                    "object": "card",
+                    "id": "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+                    "mode": "live",
+                    "status": "frozen",
+                    "status_reason": null,
+                    "frozen_by": "you",
+                    "brand": "visa",
+                    "last4": "4242",
+                    "label": "Ads",
+                    "currency": "USD",
+                    "balance": 5000,
+                    "pending": 0,
+                    "loading": 0,
+                    "created_at": "2026-12-16T09:05:00.000Z",
+                    "updated_at": "2026-12-16T11:00:00.000Z",
+                    "terminated_at": null
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "Received. Reply within 10 seconds, before doing any slow work; anything else (including redirects) is retried."
+          }
+        }
+      }
+    },
+    "card.terminated": {
+      "post": {
+        "operationId": "webhook_card_terminated",
+        "summary": "A card was closed",
+        "description": "Fires once when a card is closed for good: by you (`POST /v1/cards/{id}/terminate`), by BitoCard or by our card partner. Any balance goes back to your US dollar earnings (`card.unloaded`, kind `termination_refund`).\n\nDoes not fire while it is still `terminating` (waiting for payments to settle).\n\nComes after `card.created`. Nothing follows but the balance’s `card.unloaded`.",
+        "tags": [
+          "Webhook events"
+        ],
+        "parameters": [
+          {
+            "in": "header",
+            "required": true,
+            "name": "BitoCard-Signature",
+            "description": "`t=<unix seconds>,v1=<hex HMAC-SHA256 of \"<t>.<raw body>\" keyed with your endpoint secret>`. During a secret rotation there are two `v1` values; accept either. Reject timestamps more than 300 seconds from now.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "t=1790000000,v1=176911993deece29e405d1b9d8e596d8ecc3de54476ef03eba4e466088f27de7"
+          },
+          {
+            "in": "header",
+            "required": true,
+            "name": "BitoCard-Event-Id",
+            "description": "The event ID (also in the body).",
+            "schema": {
+              "type": "string"
+            },
+            "example": "1d2e3f4a-5b6c-4d7e-8f9a-0b1c2d3e4f5a"
+          },
+          {
+            "in": "header",
+            "required": true,
+            "name": "BitoCard-Event-Type",
+            "description": "The event type (also in the body).",
+            "schema": {
+              "type": "string"
+            },
+            "example": "order.completed"
+          },
+          {
+            "in": "header",
+            "required": true,
+            "name": "BitoCard-Delivery-Attempt",
+            "description": "Which attempt this is for this endpoint, starting at 1.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "1"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CardTerminatedEvent"
+              },
+              "example": {
+                "id": "12cfb6c7-d8e9-4fa0-9b58-3d4e5f6a7b9d",
+                "object": "event",
+                "type": "card.terminated",
+                "api_version": "2026-10-01",
+                "mode": "live",
+                "created_at": "2026-12-20T09:00:00.000Z",
+                "data": {
+                  "object": {
+                    "object": "card",
+                    "id": "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+                    "mode": "live",
+                    "status": "terminated",
+                    "status_reason": null,
+                    "frozen_by": null,
+                    "brand": "visa",
+                    "last4": "4242",
+                    "label": "Ads",
+                    "currency": "USD",
+                    "balance": 0,
+                    "pending": 0,
+                    "loading": 0,
+                    "created_at": "2026-12-16T09:05:00.000Z",
+                    "updated_at": "2026-12-20T09:00:00.000Z",
+                    "terminated_at": "2026-12-20T09:00:00.000Z"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "Received. Reply within 10 seconds, before doing any slow work; anything else (including redirects) is retried."
+          }
+        }
+      }
+    },
+    "card.funded": {
+      "post": {
+        "operationId": "webhook_card_funded",
+        "summary": "A load settled",
+        "description": "Fires once a load (`POST /v1/cards/{id}/fund`) settles: `succeeded` (on the card) or `failed` (the money is back in your earnings).\n\nIt fires whether the load settled at once (in the request’s own answer) or later, so you can rely on it alone. Never fires for a `preview`.\n\nComes after `card.created`.",
+        "tags": [
+          "Webhook events"
+        ],
+        "parameters": [
+          {
+            "in": "header",
+            "required": true,
+            "name": "BitoCard-Signature",
+            "description": "`t=<unix seconds>,v1=<hex HMAC-SHA256 of \"<t>.<raw body>\" keyed with your endpoint secret>`. During a secret rotation there are two `v1` values; accept either. Reject timestamps more than 300 seconds from now.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "t=1790000000,v1=176911993deece29e405d1b9d8e596d8ecc3de54476ef03eba4e466088f27de7"
+          },
+          {
+            "in": "header",
+            "required": true,
+            "name": "BitoCard-Event-Id",
+            "description": "The event ID (also in the body).",
+            "schema": {
+              "type": "string"
+            },
+            "example": "1d2e3f4a-5b6c-4d7e-8f9a-0b1c2d3e4f5a"
+          },
+          {
+            "in": "header",
+            "required": true,
+            "name": "BitoCard-Event-Type",
+            "description": "The event type (also in the body).",
+            "schema": {
+              "type": "string"
+            },
+            "example": "order.completed"
+          },
+          {
+            "in": "header",
+            "required": true,
+            "name": "BitoCard-Delivery-Attempt",
+            "description": "Which attempt this is for this endpoint, starting at 1.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "1"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CardFundedEvent"
+              },
+              "example": {
+                "id": "23d0c7d8-e9fa-4ab1-8c69-4e5f6a7b8cae",
+                "object": "event",
+                "type": "card.funded",
+                "api_version": "2026-10-01",
+                "mode": "live",
+                "created_at": "2026-12-16T09:10:02.000Z",
+                "data": {
+                  "object": {
+                    "object": "card_movement",
+                    "id": "3c4d5e6f-7a8b-4c9d-8e0f-2a3b4c5d6e7f",
+                    "card_id": "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+                    "kind": "fund",
+                    "status": "succeeded",
+                    "amount": 5000,
+                    "currency": "USD",
+                    "fee": 75,
+                    "wallet": {
+                      "amount": 8238000,
+                      "currency": "NGN"
+                    },
+                    "rate": "1620",
+                    "failure_reason": null,
+                    "created_at": "2026-12-16T09:10:00.000Z",
+                    "completed_at": "2026-12-16T09:10:02.000Z"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "Received. Reply within 10 seconds, before doing any slow work; anything else (including redirects) is retried."
+          }
+        }
+      }
+    },
+    "card.unloaded": {
+      "post": {
+        "operationId": "webhook_card_unloaded",
+        "summary": "Money came off a card",
+        "description": "Fires once money moved off a card settles into your earnings: an unload you asked for (`kind: unload`) or the balance returned when a card closed (`kind: termination_refund`).\n\nNever fires for a `preview`.\n\nComes after `card.funded`, and for a closed card around `card.terminated`.",
+        "tags": [
+          "Webhook events"
+        ],
+        "parameters": [
+          {
+            "in": "header",
+            "required": true,
+            "name": "BitoCard-Signature",
+            "description": "`t=<unix seconds>,v1=<hex HMAC-SHA256 of \"<t>.<raw body>\" keyed with your endpoint secret>`. During a secret rotation there are two `v1` values; accept either. Reject timestamps more than 300 seconds from now.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "t=1790000000,v1=176911993deece29e405d1b9d8e596d8ecc3de54476ef03eba4e466088f27de7"
+          },
+          {
+            "in": "header",
+            "required": true,
+            "name": "BitoCard-Event-Id",
+            "description": "The event ID (also in the body).",
+            "schema": {
+              "type": "string"
+            },
+            "example": "1d2e3f4a-5b6c-4d7e-8f9a-0b1c2d3e4f5a"
+          },
+          {
+            "in": "header",
+            "required": true,
+            "name": "BitoCard-Event-Type",
+            "description": "The event type (also in the body).",
+            "schema": {
+              "type": "string"
+            },
+            "example": "order.completed"
+          },
+          {
+            "in": "header",
+            "required": true,
+            "name": "BitoCard-Delivery-Attempt",
+            "description": "Which attempt this is for this endpoint, starting at 1.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "1"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CardUnloadedEvent"
+              },
+              "example": {
+                "id": "34e1d8e9-faab-4bc2-9d7a-5f6a7b8c9dbf",
+                "object": "event",
+                "type": "card.unloaded",
+                "api_version": "2026-10-01",
+                "mode": "live",
+                "created_at": "2026-12-16T09:10:02.000Z",
+                "data": {
+                  "object": {
+                    "object": "card_movement",
+                    "id": "3c4d5e6f-7a8b-4c9d-8e0f-2a3b4c5d6e7f",
+                    "card_id": "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+                    "kind": "unload",
+                    "status": "succeeded",
+                    "amount": 2000,
+                    "currency": "USD",
+                    "fee": 0,
+                    "wallet": {
+                      "amount": 3240000,
+                      "currency": "NGN"
+                    },
+                    "rate": "1620",
+                    "failure_reason": null,
+                    "created_at": "2026-12-16T09:10:00.000Z",
+                    "completed_at": "2026-12-16T09:10:02.000Z"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "Received. Reply within 10 seconds, before doing any slow work; anything else (including redirects) is retried."
+          }
+        }
+      }
+    },
+    "card_transaction.created": {
+      "post": {
+        "operationId": "webhook_card_transaction_created",
+        "summary": "A payment was made on a card",
+        "description": "Fires for each payment step our card partner reports: a payment held (`authorisation`), settled, reversed or refunded, a decline (with `decline_reason`), or the partner’s fee.\n\nDoes not fire for loads and unloads (`card.funded`, `card.unloaded`). A settlement or reversal is a new transaction of its own.\n\nComes after `card.created`. Order is not guaranteed: compare `created_at`.",
+        "tags": [
+          "Webhook events"
+        ],
+        "parameters": [
+          {
+            "in": "header",
+            "required": true,
+            "name": "BitoCard-Signature",
+            "description": "`t=<unix seconds>,v1=<hex HMAC-SHA256 of \"<t>.<raw body>\" keyed with your endpoint secret>`. During a secret rotation there are two `v1` values; accept either. Reject timestamps more than 300 seconds from now.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "t=1790000000,v1=176911993deece29e405d1b9d8e596d8ecc3de54476ef03eba4e466088f27de7"
+          },
+          {
+            "in": "header",
+            "required": true,
+            "name": "BitoCard-Event-Id",
+            "description": "The event ID (also in the body).",
+            "schema": {
+              "type": "string"
+            },
+            "example": "1d2e3f4a-5b6c-4d7e-8f9a-0b1c2d3e4f5a"
+          },
+          {
+            "in": "header",
+            "required": true,
+            "name": "BitoCard-Event-Type",
+            "description": "The event type (also in the body).",
+            "schema": {
+              "type": "string"
+            },
+            "example": "order.completed"
+          },
+          {
+            "in": "header",
+            "required": true,
+            "name": "BitoCard-Delivery-Attempt",
+            "description": "Which attempt this is for this endpoint, starting at 1.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "1"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CardTransactionCreatedEvent"
+              },
+              "example": {
+                "id": "45f2e9fa-abbc-4cd3-8e8b-6a7b8c9d0ec0",
+                "object": "event",
+                "type": "card_transaction.created",
+                "api_version": "2026-10-01",
+                "mode": "live",
+                "created_at": "2026-12-16T10:00:00.000Z",
+                "data": {
+                  "object": {
+                    "object": "card_transaction",
+                    "id": "4d5e6f7a-8b9c-4d0e-9f1a-3b4c5d6e7f8a",
+                    "card_id": "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+                    "kind": "authorisation",
+                    "status": "pending",
+                    "amount": 1200,
+                    "currency": "USD",
+                    "merchant": {
+                      "name": "Example Ads",
+                      "country": "US",
+                      "amount": 1200,
+                      "currency": "USD"
+                    },
+                    "decline_reason": null,
+                    "created_at": "2026-12-16T10:00:00.000Z",
+                    "settled_at": null
                   }
                 }
               }

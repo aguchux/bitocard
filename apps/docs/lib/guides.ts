@@ -14,6 +14,7 @@ export const guides = [
   { slug: "webhooks", title: "Webhooks", group: "Guides" },
   { slug: "support", title: "Support tickets", group: "Guides" },
   { slug: "gifts", title: "Gifts", group: "Guides" },
+  { slug: "cards", title: "Business cards", group: "Guides" },
   { slug: "errors", title: "Errors", group: "Guides" },
   { slug: "idempotency", title: "Idempotency", group: "Guides" },
   { slug: "pagination", title: "Pagination", group: "Guides" },

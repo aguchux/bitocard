@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { type CardholderInput, type CardIssuer, type IssuerCard, type IssuerCardholder, IssuerError, type IssuerDispute, type IssuerMovement, type RevealToken } from './issuer.js';
+import { type BusinessCardholderInput, type CardholderInput, type CardIssuer, type IssuerCard, type IssuerCardholder, IssuerError, type IssuerDispute, type IssuerMovement, type RevealToken } from './issuer.js';
 
 /**
  * BitoCard's sandbox issuer: test mode's stand-in for every real issuer. It never touches real money or card networks
@@ -23,6 +23,15 @@ export class SandboxCardIssuer implements CardIssuer {
     const name = input.lastName.trim().toLowerCase();
     if (name === 'reject') return { id, status: 'rejected', reason: 'Sandbox: the identity details could not be verified.' };
     if (name === 'pending') return { id, status: 'pending', reason: null };
+    return { id, status: 'approved', reason: null };
+  }
+
+  /** A business named "Reject…" is refused and "Pending…" waits; any other is approved. */
+  async enrolBusiness(input: BusinessCardholderInput): Promise<IssuerCardholder> {
+    const id = `sbx_ch_${digest(input.reference, 20)}`;
+    const name = input.businessName.trim().toLowerCase();
+    if (name.startsWith('reject')) return { id, status: 'rejected', reason: 'Sandbox: the business details could not be verified.' };
+    if (name.startsWith('pending')) return { id, status: 'pending', reason: null };
     return { id, status: 'approved', reason: null };
   }
 

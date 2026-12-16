@@ -1,6 +1,6 @@
 ---
 name: bitocard-api
-description: Build and debug integrations with the BitoCard reseller API (api.bitocard.com) for selling gift cards, airtime, data, bills, pay-TV, software, VPN and mobile money top-ups from a reseller's own website, app or back office. Use when writing code that calls BitoCard (quotes, orders, wallet top-ups, catalogue, pricing, webhooks, events, gifts, disputes, support tickets), verifying BitoCard webhook signatures, handling BitoCard errors and retries, testing in the BitoCard sandbox or going live with bc_live_ keys.
+description: Build and debug integrations with the BitoCard reseller API (api.bitocard.com) for selling gift cards, airtime, data, bills, pay-TV, software, VPN and mobile money top-ups from a reseller's own website, app or back office. Use when writing code that calls BitoCard (quotes, orders, wallet top-ups, catalogue, pricing, webhooks, events, gifts, business cards, disputes, support tickets), verifying BitoCard webhook signatures, handling BitoCard errors and retries, testing in the BitoCard sandbox or going live with bc_live_ keys.
 license: Proprietary. For BitoCard resellers and their developers.
 metadata:
   author: Golojan Ltd (BitoCard)
@@ -27,7 +27,7 @@ at `https://api.bitocard.com/v1/openapi.json`.
   secrets manager. Never put a key in a browser, a mobile app, client-side code or a repository. Calls to BitoCard belong
   on the reseller's server.
 - **Scopes** limit a key (`catalogue:read`, `quotes:write`, `orders:read`, `orders:write`, `wallet:read`, `wallet:write`,
-  `webhooks:manage`, `events:read`, `stores:manage`, `customers:verify`, `disputes:*`, `support:*`, `gifts:*`). A missing
+  `webhooks:manage`, `events:read`, `stores:manage`, `customers:verify`, `disputes:*`, `support:*`, `gifts:*`, `cards:*`). A missing
   scope is `403 not_permitted`. Ask for only what the system needs.
 - **Build in the sandbox first.** Going live is swapping the key, once BitoCard has verified and activated the account.
 
@@ -156,6 +156,7 @@ scope is [references/endpoints.md](references/endpoints.md).
 | Disputes | Customers' problems with orders, chargebacks, your own disputes with BitoCard | [disputes](references/api/disputes.md) |
 | Support | Tickets for your customers, or your own questions to BitoCard | [support](references/api/support.md) |
 | Gifts | A link your customer sends; its recipient claims it | [gifts](references/api/gifts.md) |
+| Cards | Your business's own US dollar virtual cards, loaded from withdrawable earnings | [cards](references/api/cards.md) |
 | VPN | VPN access sold through orders, and password resets | [vpn](references/api/vpn.md) |
 
 What each area needs to get right:
@@ -191,6 +192,11 @@ What each area needs to get right:
   value from your wallet and returns a link to send; preview first and pass `expected_amount`
   (`price_changed` otherwise). Each claim becomes an ordinary order on your account; unclaimed gifts return the hold at
   expiry. Events `gift.*`.
+- **Business cards** (your business's own spending, never your customers'): `GET /v1/cards/program` says whether
+  they are open to you; `POST /v1/cards/cardholder { consent: true }` once, then `POST /v1/cards { label?, preview? }`,
+  `POST /v1/cards/{id}/fund { amount, preview?, expected_amount? }` (US cents, from withdrawable earnings only) and
+  `…/unload`. Card numbers, CVVs and expiry dates never come through the API. Events `cardholder.updated`, `card.*`,
+  `card_transaction.created`.
 - **Stores:** a store needs a confirmed owner email to publish; `checkout_mode: live` needs a verified business. API
   keys and webhook endpoints belong to one store: a key sees only its store's orders.
 - **VPN orders:** username in `serial`, password in `code`, 30 days on up to 10 devices, never renewed automatically;

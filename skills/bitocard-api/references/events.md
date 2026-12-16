@@ -30,6 +30,13 @@ Every event type BitoCard can send. Each delivery's body is the event: `{ id, ob
 | `gift.failed` | A gift could not be delivered |
 | `gift.expired` | A gift was not claimed in time |
 | `gift.cancelled` | A gift was cancelled |
+| `cardholder.updated` | Your business’s card set-up changed |
+| `card.created` | A card is ready |
+| `card.updated` | A card changed |
+| `card.terminated` | A card was closed |
+| `card.funded` | A load settled |
+| `card.unloaded` | Money came off a card |
+| `card_transaction.created` | A payment was made on a card |
 
 ## `order.completed`
 
@@ -743,7 +750,7 @@ Example delivery body:
 
 A dispute was resolved
 
-Fires once when a dispute is closed, with `outcome`: `resolved_by_reseller` (you resolved it), `refunded_customer` (BitoCard refunded the customer: `order.refunded` also fires), `credited_reseller` (BitoCard credited your wallet, `outcome_amount`), `rejected`, or for chargebacks `chargeback_won` or `chargeback_lost` (the card network’s decision).
+Fires once when a dispute is closed, with `outcome`: `resolved_by_reseller` (you resolved it), `refunded_customer` (BitoCard refunded the customer: `order.refunded` also fires), `credited_reseller` (BitoCard credited your wallet, `outcome_amount`), `rejected`, or for chargebacks `chargeback_won` or `chargeback_lost` (the card network’s decision), or for a virtual card payment `card_refunded` (the card partner returned it to the card) or `card_declined`.
 
 Does not fire again: a resolved dispute takes no more messages.
 
@@ -1223,6 +1230,299 @@ Example delivery body:
       "failure_reason": null,
       "created_at": "2026-12-01T09:00:00.000Z",
       "updated_at": "2026-12-01T12:00:00.000Z"
+    }
+  }
+}
+```
+
+## `cardholder.updated`
+
+Your business’s card set-up changed
+
+Fires when our card partner decides your business’s set-up (`approved` or `rejected`), or BitoCard suspends or restores cards on your account.
+
+Does not fire for setting it up again while it is unchanged, nor for anything about your store customers’ cards.
+
+Comes after `POST /v1/cards/cardholder`. Once `approved`, cards can be made (`card.created`).
+
+Example delivery body:
+
+```json
+{
+  "id": "ef9ce3f4-a5b6-4c7d-8e25-0a1b2c3d4e6a",
+  "object": "event",
+  "type": "cardholder.updated",
+  "api_version": "2026-10-01",
+  "mode": "live",
+  "created_at": "2026-12-16T09:00:02.000Z",
+  "data": {
+    "object": {
+      "object": "cardholder",
+      "id": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+      "mode": "live",
+      "status": "approved",
+      "status_reason": null,
+      "business_name": "Ada Digital Ltd",
+      "created_at": "2026-12-16T09:00:00.000Z",
+      "updated_at": "2026-12-16T09:00:02.000Z"
+    }
+  }
+}
+```
+
+## `card.created`
+
+A card is ready
+
+Fires once when our card partner confirms a card you asked for (`POST /v1/cards`): it is `active` and can be loaded.
+
+Does not fire for a `preview`, nor for a card the partner refused: that is `card.updated` with status `failed`, its fee back in your earnings.
+
+Nothing comes before it. Followed by `card.funded`, `card_transaction.created`, `card.updated` and finally `card.terminated`.
+
+Example delivery body:
+
+```json
+{
+  "id": "f0adf4a5-b6c7-4d8e-9f36-1b2c3d4e5f7b",
+  "object": "event",
+  "type": "card.created",
+  "api_version": "2026-10-01",
+  "mode": "live",
+  "created_at": "2026-12-16T09:05:03.000Z",
+  "data": {
+    "object": {
+      "object": "card",
+      "id": "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+      "mode": "live",
+      "status": "active",
+      "status_reason": null,
+      "frozen_by": null,
+      "brand": "visa",
+      "last4": "4242",
+      "label": "Ads",
+      "currency": "USD",
+      "balance": 0,
+      "pending": 0,
+      "loading": 0,
+      "created_at": "2026-12-16T09:05:00.000Z",
+      "updated_at": "2026-12-16T09:05:03.000Z",
+      "terminated_at": null
+    }
+  }
+}
+```
+
+## `card.updated`
+
+A card changed
+
+Fires when a card is frozen or unfrozen (by you or BitoCard; `frozen_by` says which), starts closing, or fails to be made.
+
+Does not fire for balance changes, which come with `card.funded`, `card.unloaded` and `card_transaction.created`, nor for a card closing for good (`card.terminated`).
+
+Comes after `card.created` (or, for `failed`, after nothing). Can be followed by more `card.updated` events and `card.terminated`.
+
+Example delivery body:
+
+```json
+{
+  "id": "01bea5b6-c7d8-4e9f-8a47-2c3d4e5f6a8c",
+  "object": "event",
+  "type": "card.updated",
+  "api_version": "2026-10-01",
+  "mode": "live",
+  "created_at": "2026-12-16T11:00:00.000Z",
+  "data": {
+    "object": {
+      "object": "card",
+      "id": "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+      "mode": "live",
+      "status": "frozen",
+      "status_reason": null,
+      "frozen_by": "you",
+      "brand": "visa",
+      "last4": "4242",
+      "label": "Ads",
+      "currency": "USD",
+      "balance": 5000,
+      "pending": 0,
+      "loading": 0,
+      "created_at": "2026-12-16T09:05:00.000Z",
+      "updated_at": "2026-12-16T11:00:00.000Z",
+      "terminated_at": null
+    }
+  }
+}
+```
+
+## `card.terminated`
+
+A card was closed
+
+Fires once when a card is closed for good: by you (`POST /v1/cards/{id}/terminate`), by BitoCard or by our card partner. Any balance goes back to your US dollar earnings (`card.unloaded`, kind `termination_refund`).
+
+Does not fire while it is still `terminating` (waiting for payments to settle).
+
+Comes after `card.created`. Nothing follows but the balance’s `card.unloaded`.
+
+Example delivery body:
+
+```json
+{
+  "id": "12cfb6c7-d8e9-4fa0-9b58-3d4e5f6a7b9d",
+  "object": "event",
+  "type": "card.terminated",
+  "api_version": "2026-10-01",
+  "mode": "live",
+  "created_at": "2026-12-20T09:00:00.000Z",
+  "data": {
+    "object": {
+      "object": "card",
+      "id": "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+      "mode": "live",
+      "status": "terminated",
+      "status_reason": null,
+      "frozen_by": null,
+      "brand": "visa",
+      "last4": "4242",
+      "label": "Ads",
+      "currency": "USD",
+      "balance": 0,
+      "pending": 0,
+      "loading": 0,
+      "created_at": "2026-12-16T09:05:00.000Z",
+      "updated_at": "2026-12-20T09:00:00.000Z",
+      "terminated_at": "2026-12-20T09:00:00.000Z"
+    }
+  }
+}
+```
+
+## `card.funded`
+
+A load settled
+
+Fires once a load (`POST /v1/cards/{id}/fund`) settles: `succeeded` (on the card) or `failed` (the money is back in your earnings).
+
+It fires whether the load settled at once (in the request’s own answer) or later, so you can rely on it alone. Never fires for a `preview`.
+
+Comes after `card.created`.
+
+Example delivery body:
+
+```json
+{
+  "id": "23d0c7d8-e9fa-4ab1-8c69-4e5f6a7b8cae",
+  "object": "event",
+  "type": "card.funded",
+  "api_version": "2026-10-01",
+  "mode": "live",
+  "created_at": "2026-12-16T09:10:02.000Z",
+  "data": {
+    "object": {
+      "object": "card_movement",
+      "id": "3c4d5e6f-7a8b-4c9d-8e0f-2a3b4c5d6e7f",
+      "card_id": "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+      "kind": "fund",
+      "status": "succeeded",
+      "amount": 5000,
+      "currency": "USD",
+      "fee": 75,
+      "wallet": {
+        "amount": 8238000,
+        "currency": "NGN"
+      },
+      "rate": "1620",
+      "failure_reason": null,
+      "created_at": "2026-12-16T09:10:00.000Z",
+      "completed_at": "2026-12-16T09:10:02.000Z"
+    }
+  }
+}
+```
+
+## `card.unloaded`
+
+Money came off a card
+
+Fires once money moved off a card settles into your earnings: an unload you asked for (`kind: unload`) or the balance returned when a card closed (`kind: termination_refund`).
+
+Never fires for a `preview`.
+
+Comes after `card.funded`, and for a closed card around `card.terminated`.
+
+Example delivery body:
+
+```json
+{
+  "id": "34e1d8e9-faab-4bc2-9d7a-5f6a7b8c9dbf",
+  "object": "event",
+  "type": "card.unloaded",
+  "api_version": "2026-10-01",
+  "mode": "live",
+  "created_at": "2026-12-16T09:10:02.000Z",
+  "data": {
+    "object": {
+      "object": "card_movement",
+      "id": "3c4d5e6f-7a8b-4c9d-8e0f-2a3b4c5d6e7f",
+      "card_id": "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+      "kind": "unload",
+      "status": "succeeded",
+      "amount": 2000,
+      "currency": "USD",
+      "fee": 0,
+      "wallet": {
+        "amount": 3240000,
+        "currency": "NGN"
+      },
+      "rate": "1620",
+      "failure_reason": null,
+      "created_at": "2026-12-16T09:10:00.000Z",
+      "completed_at": "2026-12-16T09:10:02.000Z"
+    }
+  }
+}
+```
+
+## `card_transaction.created`
+
+A payment was made on a card
+
+Fires for each payment step our card partner reports: a payment held (`authorisation`), settled, reversed or refunded, a decline (with `decline_reason`), or the partner’s fee.
+
+Does not fire for loads and unloads (`card.funded`, `card.unloaded`). A settlement or reversal is a new transaction of its own.
+
+Comes after `card.created`. Order is not guaranteed: compare `created_at`.
+
+Example delivery body:
+
+```json
+{
+  "id": "45f2e9fa-abbc-4cd3-8e8b-6a7b8c9d0ec0",
+  "object": "event",
+  "type": "card_transaction.created",
+  "api_version": "2026-10-01",
+  "mode": "live",
+  "created_at": "2026-12-16T10:00:00.000Z",
+  "data": {
+    "object": {
+      "object": "card_transaction",
+      "id": "4d5e6f7a-8b9c-4d0e-9f1a-3b4c5d6e7f8a",
+      "card_id": "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+      "kind": "authorisation",
+      "status": "pending",
+      "amount": 1200,
+      "currency": "USD",
+      "merchant": {
+        "name": "Example Ads",
+        "country": "US",
+        "amount": 1200,
+        "currency": "USD"
+      },
+      "decline_reason": null,
+      "created_at": "2026-12-16T10:00:00.000Z",
+      "settled_at": null
     }
   }
 }

@@ -2,7 +2,7 @@
 
 Planned 16 December 2026 at the owner's request: virtual card issuing as a BitoCard product for bitocard.com's own customers (web and app), for resellers, and for resellers' customers (hosted stores and the reseller API). It replaces two earlier decisions: removing virtual cards (14 November 2026) and leaving them to Afrippa (4 December 2026). Provider research is in [`virtual-card-issuing.md`](virtual-card-issuing.md).
 
-Status: **phases 1 to 6 and 7a built** (see [Build progress](#build-progress)). Phase 0's gates (provider contract, written answers, legal view) come before any live code. Phases 1 to 6 and 7a are built against the sandbox issuer while phase 0 runs.
+Status: **phases 1 to 6, 7a and 7b built** (see [Build progress](#build-progress)). Phase 0's gates (provider contract, written answers, legal view) come before any live code. Phases 1 to 7b are built against the sandbox issuer while phase 0 runs.
 
 **The owner's answers (16 December 2026):**
 - Bitnob is the first issuer.
@@ -117,7 +117,7 @@ Status: **phases 1 to 6 and 7a built** (see [Build progress](#build-progress)). 
     - **bitocard.com:** Report a problem on each payment (`DisputePayment`, `disputeCardPayment`).
     - **The app:** Report a problem (`/cards/dispute`); a disputed payment links to its dispute.
   - **Tests:** `apps/api/test/virtual-cards.test.mjs` (card risk and disputes), `apps/admin/test/cards.test.tsx`, `apps/storefront/test/cards.test.ts`, `mobile/bitocard/test/screens/cards.test.tsx`.
-  - **Not built:** a replacement card with the balance moved (phase 9; the holder closes the card and gets a new one); disputes for API customers' cards (phase 7b).
+  - **Not built:** a replacement card with the balance moved (phase 9; the holder closes the card and gets a new one); disputes for business cards' payments.
 - **Phase 7a built** (16 December 2026): cards on resellers' hosted stores (migration `20270401000000_reseller_card_fees`).
   - **Where:** offered since phase 2 where `reseller_virtual_cards` is on for the reseller (since 16 December 2026 only where it is switched on for both their market and them; see Who gets cards), the store is published, the reseller is verified live and the store's wallets are BitoCard's (not while the reseller's own gateway collects). The store's sandbox uses BitoCard's sandbox issuer.
   - **The reseller's markup** (`resellers.card_fee_markup_bps`, 0 by default): one percentage on each of BitoCard's card fees (creation, funding, unload, and the monthly fee once charged), rounded up, held to the market's markup cap and 100% (`cardFeeMarkup` in `src/cards/card-programs.ts`). Their stores' customers see and pay the fees with it (`markedUpProgram`; quotes add it to BitoCard's exact fee, `feeMarkup` in `card-money.ts`); bitocard.com's customers never do.
@@ -126,7 +126,18 @@ Status: **phases 1 to 6 and 7a built** (see [Build progress](#build-progress)). 
   - **Seen by BitoCard:** admin Orders > Virtual cards' earnings show resellers' markup paid out of the fees (`resellers_markup`, already taken off fees earned).
   - **Tests:** `apps/api/test/virtual-cards.test.mjs` (cards on resellers' stores), `apps/shq/test/virtual-cards.test.tsx`, `apps/admin/test/cards.test.tsx`.
   - **Still owed:** the reseller terms' card section before `reseller_virtual_cards` goes on for anyone; live waits for phase 6b and G2 (the issuer's written permission to issue to resellers' customers).
-- **Next:** phase 6b, the real issuer (Bitnob's adapter against its sandbox, the sandbox test page, sign-off), which waits for the phase 0 contract; then phase 7b, resellers' business cards (SHQ and `/v1/cards`).
+- **Phase 7b built** (16 December 2026): resellers' business cards (`BusinessCardsService` and `BusinessCardsController` in `src/cards/business-cards.ts`; no migration: cardholders with `owner_kind: reseller`).
+  - **Who:** a reseller where `reseller_business_cards` is on for both their market and them; live also needs a business account whose KYB passed (`kyb_verified_at`), active and verified. The sandbox needs no checks.
+  - **The cardholder** is the business: `POST /v1/cards/cardholder { consent: true }` passes its verified name (registered, else legal, else trading), registration number, owner's email, business phone and address to the issuer (`CardIssuer.enrolBusiness`; the sandbox refuses a name starting `reject`, keeps one starting `pending` waiting). One per reseller and mode.
+  - **Money:** the creation fee and loads come from the reseller's **withdrawable earnings** only (`reseller_earnings`, never topped-up funds), in their country's currency or US dollars at BitoCard's rate; unloads go back to earnings, and a closed card's balance to US dollar earnings. BitoCard's fees, no markup. `CardOwner` in `card-money.ts` is a customer or a reseller (`walletRef`).
+  - **API** (`/v1/cards`, tag Cards, scopes `cards:read` and `cards:write`; writes owners, admins and finance, reads also developers and support): `GET program` (offered or why not, fees and limits, never the issuer: `presentPublicProgram`, now also what store customers see), `GET|POST cardholder`, `POST /v1/cards { label?, currency?, preview?, expected_amount? }`, `GET /v1/cards(/:id)`, `POST :id/fund|unload { amount, currency?, preview?, expected_amount? }`, `POST :id/freeze|unfreeze|terminate`, `GET :id/transactions`, sandbox `POST :id/simulate`. Never the card number, CVV or expiry.
+  - **Details only in SHQ:** `POST /v1/cards/:id/reveal` is session only (owners, admins, finance), recorded (`viewer_kind: reseller_member`) and the team told (`card.revealed`).
+  - **Webhook events** (documented in the OpenAPI `webhooks`, recorded through `CardsService.onChanged`, `onHolderChanged`, `CardMoneyService.onMovement` and `onApplied`, business cards only): `cardholder.updated`, `card.created`, `card.updated`, `card.terminated`, `card.funded`, `card.unloaded`, `card_transaction.created`. Inbox notices `card.declined`, `card.load_failed`, `card.frozen`, `card.revealed`.
+  - **SHQ:** Wallet > **Cards** (`/wallet/cards`: why closed, setting the business up, BitoCard's fees, making a card with the fee first, the cards; `/wallet/cards/<id>`: balance, load and move to earnings with the quote first, freeze, close, Show details (hidden after a minute), activity, sandbox payments). Hooks in `@bitocard/api-client/reseller` (`business-cards.ts`).
+  - **Docs:** the guide `apps/docs/content/cards.md` (Business cards), the Cards reference section, the changelog and the agent skill.
+  - **Tests:** `apps/api/test/virtual-cards.test.mjs` (resellers' business cards), `apps/shq/test/business-cards.test.tsx`.
+  - **Not built:** disputes of business card payments (BitoCard support handles them), admin screens beyond the existing card pages.
+- **Next:** phase 6b, the real issuer (Bitnob's adapter against its sandbox, the sandbox test page, sign-off), which waits for the phase 0 contract; Bitnob's business cardholder endpoint must be confirmed for `enrolBusiness`.
 
 ## Contents
 
@@ -425,7 +436,7 @@ What the holder pays (set per market programme by finance, audited, step-up):
 - Resellers' hosted stores' customers (phase 7a) only where an admin has switched `reseller_virtual_cards` on for the market **and** for that reseller on the reseller's page. A market switched on turns it on for no reseller; there is no global setting (`gate: market_and_reseller`, `SettingsService.isOn`).
 - **Never** cards a reseller issues to their own end customers through the API: the API table below is withdrawn.
 
-**Resellers' business cards (phase 7b).** A reseller whose business passed KYB (a business account with `kyb_verified_at`) gets cards in the business's name, loaded from the reseller wallet (topped-up funds first, then earnings) and unloaded back to its topped-up funds, with BitoCard's fees (no markup). Gated by `reseller_business_cards` (market and reseller, both needed). Managed in SHQ Wallet > **Cards** and through the API on the reseller's own keys (`/v1/cards`, scopes `cards:read` and `cards:write`, with webhook events). Card details are shown only in SHQ, after the person's two-step code; the API never returns them.
+**Resellers' business cards (phase 7b).** A reseller whose business passed KYB (a business account with `kyb_verified_at`) gets cards in the business's name, loaded from the reseller's withdrawable earnings (never topped-up funds) and unloaded back to them, with BitoCard's fees (no markup). Gated by `reseller_business_cards` (market and reseller, both needed). Managed in SHQ Wallet > **Cards** and through the API on the reseller's own keys (`/v1/cards`, scopes `cards:read` and `cards:write`, with webhook events). Card details are shown only in SHQ, to a signed-in team member; the API never returns them.
 
 **Reseller API for end customers (withdrawn 16 December 2026).** Kept for the record; not to be built.
 

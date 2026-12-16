@@ -31,6 +31,18 @@ export interface CardholderInput {
   idNumber: string;
 }
 
+export interface BusinessCardholderInput {
+  /** Our reference (bc_vch_…). */
+  reference: string;
+  businessName: string;
+  registrationNumber: string | null;
+  email: string;
+  phone: string | null;
+  /** ISO 3166 alpha-2. */
+  country: string;
+  address: { line1: string; city: string; state: string | null; postalCode: string | null; country: string } | null;
+}
+
 export type IssuerCardStatus = 'creating' | 'active' | 'frozen' | 'terminated' | 'failed';
 
 export interface IssuerCard {
@@ -96,6 +108,11 @@ export interface IssuerNotice {
 export interface CardIssuer {
   readonly code: string;
   enrol(input: CardholderInput): Promise<IssuerCardholder>;
+  /**
+   * Enrols a business for cards in its own name (a reseller's business cards, under the issuer's business programme):
+   * its KYB-verified details, never a person's identity documents.
+   */
+  enrolBusiness(input: BusinessCardholderInput): Promise<IssuerCardholder>;
   cardholder(issuerCardholderId: string): Promise<IssuerCardholder>;
   /**
    * Makes a card. `blockedMccs` are merchant categories it must never pay (the programme's; the holder cannot unblock

@@ -99,6 +99,7 @@ export const menus: Record<ShqSection, { title: string; items: ShqSubNavItem[] }
       { label: "Balance", href: "/wallet", icon: Wallet },
       { label: "Top-ups", href: "/wallet/top-ups", icon: CreditCard },
       { label: "Virtual accounts", href: "/wallet/reserved-accounts", icon: Landmark },
+      { label: "Cards", href: "/wallet/cards", icon: CreditCard },
       { label: "Withdrawals", href: "/wallet/payouts", icon: Banknote },
       { label: "Payout bank accounts", href: "/wallet/bank-accounts", icon: Building },
       { label: "Invoices", href: "/wallet/invoices", icon: ReceiptText },

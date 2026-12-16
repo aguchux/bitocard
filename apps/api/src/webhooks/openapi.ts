@@ -240,6 +240,95 @@ export const eventObjectSchemas: Record<string, Schema> = {
     description: 'A gift, without its link (the link is the gift’s value: read it with `GET /v1/gifts/{id}`).',
     additionalProperties: false,
   },
+  Cardholder: {
+    ...objectSchema('Cardholder', {
+      object: str('Always `cardholder`.', { const: 'cardholder' }),
+      id: str('Cardholder ID.', { format: 'uuid' }),
+      mode,
+      status: str('`pending` (being checked by our card partner), `approved` (cards can be made), `rejected` (see `status_reason`) or `suspended` (cards paused by BitoCard).', { enum: ['pending', 'approved', 'rejected', 'suspended'] }),
+      status_reason: nullableStr('Why it was rejected or suspended, in words you can act on.'),
+      business_name: str('The business name cards are issued in: your verified registered name.'),
+      created_at: time('When it was first set up.'),
+      updated_at: time('When it last changed.'),
+    }),
+    description: 'Your business, set up with our card partner to hold cards.',
+    additionalProperties: false,
+  },
+  Card: {
+    ...objectSchema('Card', {
+      object: str('Always `card`.', { const: 'card' }),
+      id: str('Card ID.', { format: 'uuid' }),
+      mode,
+      status: str('`creating` (asked of our card partner), `active`, `frozen`, `terminating` (being closed), `terminated` or `failed` (never made; its fee went back).', { enum: ['creating', 'active', 'frozen', 'terminating', 'terminated', 'failed'] }),
+      status_reason: nullableStr('Why it failed, was frozen by BitoCard or was closed.'),
+      frozen_by: nullableStr('Who froze it: `you` (unfreeze it yourself) or `bitocard` (contact BitoCard support). Null unless frozen.', { enum: ['you', 'bitocard', null] }),
+      brand: nullableStr('The card network, for example `visa` or `mastercard`.'),
+      last4: nullableStr('The card number’s last four digits. The full number, CVV and expiry date are never sent: view them in Seller HQ.'),
+      label: nullableStr('Your own name for the card.'),
+      currency: str('Always `USD`.', { const: 'USD' }),
+      balance: int('Spendable balance, in US cents.'),
+      pending: int('Held for payments not yet settled, in US cents.'),
+      loading: int('Loads on their way to the card, in US cents.'),
+      created_at: time('When it was asked for.'),
+      updated_at: time('When it last changed. Use it to ignore an older event that arrives after a newer one.'),
+      terminated_at: nullableTime('When it was closed.'),
+    }),
+    description: 'One of your business’s virtual cards, without its number, CVV or expiry date.',
+    additionalProperties: false,
+  },
+  CardMovement: {
+    ...objectSchema('CardMovement', {
+      object: str('Always `card_movement`.', { const: 'card_movement' }),
+      id: str('Movement ID.', { format: 'uuid' }),
+      card_id: str('The card.', { format: 'uuid' }),
+      kind: str('`fund` (a load from your earnings), `unload` (money moved back to your earnings) or `termination_refund` (the balance returned when the card closed).', { enum: ['fund', 'unload', 'termination_refund'] }),
+      status: str('`pending`, `succeeded` or `failed` (a failed load’s money is back in your earnings).', { enum: ['pending', 'succeeded', 'failed'] }),
+      amount: int('The amount onto (or off) the card, in US cents.'),
+      currency: str('Always `USD`.', { const: 'USD' }),
+      fee: int('BitoCard’s fee, in US cents.'),
+      wallet: {
+        type: 'object',
+        description: 'What your earnings paid (a load) or received (an unload), in their own currency.',
+        required: ['amount', 'currency'],
+        additionalProperties: false,
+        properties: { amount: int('In minor units of `currency`.'), currency: str('ISO 4217.') },
+      },
+      rate: nullableStr('The exchange rate used, when your earnings are not in US dollars.'),
+      failure_reason: nullableStr('Why it failed.'),
+      created_at: time('When it was asked for.'),
+      completed_at: nullableTime('When it settled.'),
+    }),
+    description: 'Money onto or off a card.',
+    additionalProperties: false,
+  },
+  CardTransaction: {
+    ...objectSchema('CardTransaction', {
+      object: str('Always `card_transaction`.', { const: 'card_transaction' }),
+      id: str('Transaction ID.', { format: 'uuid' }),
+      card_id: str('The card.', { format: 'uuid' }),
+      kind: str('`authorisation` (a payment held), `settlement`, `reversal`, `refund`, `decline` or `fee` (our card partner’s).', { enum: ['authorisation', 'settlement', 'reversal', 'refund', 'decline', 'fee'] }),
+      status: str('`pending`, `settled`, `reversed` or `declined`.', { enum: ['pending', 'settled', 'reversed', 'declined'] }),
+      amount: int('In US cents.'),
+      currency: str('Always `USD`.', { const: 'USD' }),
+      merchant: {
+        type: 'object',
+        description: 'Where it was spent.',
+        required: ['name', 'country', 'amount', 'currency'],
+        additionalProperties: false,
+        properties: {
+          name: nullableStr('The merchant’s name.'),
+          country: nullableStr('ISO 3166 alpha-2.'),
+          amount: { type: ['integer', 'null'], description: 'What the merchant charged, in minor units of its currency.' },
+          currency: nullableStr('The merchant’s currency.'),
+        },
+      },
+      decline_reason: nullableStr('Why it was declined.'),
+      created_at: time('When our card partner reported it.'),
+      settled_at: nullableTime('When it settled.'),
+    }),
+    description: 'A payment on a card, as our card partner reported it.',
+    additionalProperties: false,
+  },
   ResaleOrder: {
     ...objectSchema('ResaleOrder', {
       object: str('Always `resale_order`.', { const: 'resale_order' }),
@@ -490,6 +579,70 @@ export const exampleGift = (extra: Record<string, unknown> = {}) => ({
   failure_reason: null,
   created_at: '2026-12-01T09:00:00.000Z',
   updated_at: '2026-12-01T09:00:00.000Z',
+  ...extra,
+});
+
+export const exampleCardholder = (extra: Record<string, unknown> = {}) => ({
+  object: 'cardholder',
+  id: '1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d',
+  mode: 'live',
+  status: 'approved',
+  status_reason: null,
+  business_name: 'Ada Digital Ltd',
+  created_at: '2026-12-16T09:00:00.000Z',
+  updated_at: '2026-12-16T09:00:02.000Z',
+  ...extra,
+});
+
+export const exampleCard = (extra: Record<string, unknown> = {}) => ({
+  object: 'card',
+  id: '2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e',
+  mode: 'live',
+  status: 'active',
+  status_reason: null,
+  frozen_by: null,
+  brand: 'visa',
+  last4: '4242',
+  label: 'Ads',
+  currency: 'USD',
+  balance: 5000,
+  pending: 0,
+  loading: 0,
+  created_at: '2026-12-16T09:05:00.000Z',
+  updated_at: '2026-12-16T09:05:03.000Z',
+  terminated_at: null,
+  ...extra,
+});
+
+export const exampleCardMovement = (extra: Record<string, unknown> = {}) => ({
+  object: 'card_movement',
+  id: '3c4d5e6f-7a8b-4c9d-8e0f-2a3b4c5d6e7f',
+  card_id: '2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e',
+  kind: 'fund',
+  status: 'succeeded',
+  amount: 5000,
+  currency: 'USD',
+  fee: 75,
+  wallet: { amount: 8238000, currency: 'NGN' },
+  rate: '1620',
+  failure_reason: null,
+  created_at: '2026-12-16T09:10:00.000Z',
+  completed_at: '2026-12-16T09:10:02.000Z',
+  ...extra,
+});
+
+export const exampleCardTransaction = (extra: Record<string, unknown> = {}) => ({
+  object: 'card_transaction',
+  id: '4d5e6f7a-8b9c-4d0e-9f1a-3b4c5d6e7f8a',
+  card_id: '2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e',
+  kind: 'authorisation',
+  status: 'pending',
+  amount: 1200,
+  currency: 'USD',
+  merchant: { name: 'Example Ads', country: 'US', amount: 1200, currency: 'USD' },
+  decline_reason: null,
+  created_at: '2026-12-16T10:00:00.000Z',
+  settled_at: null,
   ...extra,
 });
 
@@ -799,6 +952,76 @@ export const eventDocs: Record<EventType, EventDoc> = {
     ].join('\n\n'),
     example: exampleGift({ status: 'cancelled', updated_at: '2026-12-01T12:00:00.000Z' }),
   },
+  'cardholder.updated': {
+    schema: 'Cardholder',
+    summary: 'Your business’s card set-up changed',
+    description: [
+      'Fires when our card partner decides your business’s set-up (`approved` or `rejected`), or BitoCard suspends or restores cards on your account.',
+      'Does not fire for setting it up again while it is unchanged, nor for anything about your store customers’ cards.',
+      'Comes after `POST /v1/cards/cardholder`. Once `approved`, cards can be made (`card.created`).',
+    ].join('\n\n'),
+    example: exampleCardholder(),
+  },
+  'card.created': {
+    schema: 'Card',
+    summary: 'A card is ready',
+    description: [
+      'Fires once when our card partner confirms a card you asked for (`POST /v1/cards`): it is `active` and can be loaded.',
+      'Does not fire for a `preview`, nor for a card the partner refused: that is `card.updated` with status `failed`, its fee back in your earnings.',
+      'Nothing comes before it. Followed by `card.funded`, `card_transaction.created`, `card.updated` and finally `card.terminated`.',
+    ].join('\n\n'),
+    example: exampleCard({ balance: 0 }),
+  },
+  'card.updated': {
+    schema: 'Card',
+    summary: 'A card changed',
+    description: [
+      'Fires when a card is frozen or unfrozen (by you or BitoCard; `frozen_by` says which), starts closing, or fails to be made.',
+      'Does not fire for balance changes, which come with `card.funded`, `card.unloaded` and `card_transaction.created`, nor for a card closing for good (`card.terminated`).',
+      'Comes after `card.created` (or, for `failed`, after nothing). Can be followed by more `card.updated` events and `card.terminated`.',
+    ].join('\n\n'),
+    example: exampleCard({ status: 'frozen', frozen_by: 'you', updated_at: '2026-12-16T11:00:00.000Z' }),
+  },
+  'card.terminated': {
+    schema: 'Card',
+    summary: 'A card was closed',
+    description: [
+      'Fires once when a card is closed for good: by you (`POST /v1/cards/{id}/terminate`), by BitoCard or by our card partner. Any balance goes back to your US dollar earnings (`card.unloaded`, kind `termination_refund`).',
+      'Does not fire while it is still `terminating` (waiting for payments to settle).',
+      'Comes after `card.created`. Nothing follows but the balance’s `card.unloaded`.',
+    ].join('\n\n'),
+    example: exampleCard({ status: 'terminated', balance: 0, terminated_at: '2026-12-20T09:00:00.000Z', updated_at: '2026-12-20T09:00:00.000Z' }),
+  },
+  'card.funded': {
+    schema: 'CardMovement',
+    summary: 'A load settled',
+    description: [
+      'Fires once a load (`POST /v1/cards/{id}/fund`) settles: `succeeded` (on the card) or `failed` (the money is back in your earnings).',
+      'It fires whether the load settled at once (in the request’s own answer) or later, so you can rely on it alone. Never fires for a `preview`.',
+      'Comes after `card.created`.',
+    ].join('\n\n'),
+    example: exampleCardMovement(),
+  },
+  'card.unloaded': {
+    schema: 'CardMovement',
+    summary: 'Money came off a card',
+    description: [
+      'Fires once money moved off a card settles into your earnings: an unload you asked for (`kind: unload`) or the balance returned when a card closed (`kind: termination_refund`).',
+      'Never fires for a `preview`.',
+      'Comes after `card.funded`, and for a closed card around `card.terminated`.',
+    ].join('\n\n'),
+    example: exampleCardMovement({ kind: 'unload', amount: 2000, fee: 0, wallet: { amount: 3240000, currency: 'NGN' } }),
+  },
+  'card_transaction.created': {
+    schema: 'CardTransaction',
+    summary: 'A payment was made on a card',
+    description: [
+      'Fires for each payment step our card partner reports: a payment held (`authorisation`), settled, reversed or refunded, a decline (with `decline_reason`), or the partner’s fee.',
+      'Does not fire for loads and unloads (`card.funded`, `card.unloaded`). A settlement or reversal is a new transaction of its own.',
+      'Comes after `card.created`. Order is not guaranteed: compare `created_at`.',
+    ].join('\n\n'),
+    example: exampleCardTransaction(),
+  },
 };
 
 const exampleEventIds: Record<EventType, string> = {
@@ -828,6 +1051,13 @@ const exampleEventIds: Record<EventType, string> = {
   'gift.failed': 'bc69b0c1-d2e3-4f4a-9bf2-7d8e9f0a1b3d',
   'gift.expired': 'cd7ac1d2-e3f4-4a5b-8c03-8e9f0a1b2c4e',
   'gift.cancelled': 'de8bd2e3-f4a5-4b6c-9d14-9f0a1b2c3d5f',
+  'cardholder.updated': 'ef9ce3f4-a5b6-4c7d-8e25-0a1b2c3d4e6a',
+  'card.created': 'f0adf4a5-b6c7-4d8e-9f36-1b2c3d4e5f7b',
+  'card.updated': '01bea5b6-c7d8-4e9f-8a47-2c3d4e5f6a8c',
+  'card.terminated': '12cfb6c7-d8e9-4fa0-9b58-3d4e5f6a7b9d',
+  'card.funded': '23d0c7d8-e9fa-4ab1-8c69-4e5f6a7b8cae',
+  'card.unloaded': '34e1d8e9-faab-4bc2-9d7a-5f6a7b8c9dbf',
+  'card_transaction.created': '45f2e9fa-abbc-4cd3-8e8b-6a7b8c9d0ec0',
 };
 
 const exampleTime = (object: object) => {

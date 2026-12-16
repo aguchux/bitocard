@@ -11,8 +11,8 @@ import { InboxService } from '../notifications/inbox.service.js';
 import { birthDateOf, testModeOnly } from '../payments/payments.service.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { CardIssuers } from './card-issuers.js';
-import { CardMoneyService, presentMovement } from './card-money.js';
-import { CardProgramsService, cardFeeMarkup, markedUpProgram, presentProgram, type ResolvedProgram } from './card-programs.js';
+import { CardMoneyService, type CardOwner, presentMovement } from './card-money.js';
+import { CardProgramsService, cardFeeMarkup, markedUpProgram, presentPublicProgram, type ResolvedProgram } from './card-programs.js';
 import { CardWebhooksService } from './card-webhooks.js';
 import { cardReference, type CardholderInput, type CardIssuer, type IssuerCard, type IssuerCardholder, IssuerError, type IssuerTransaction } from './issuers/issuer.js';
 
@@ -90,6 +90,9 @@ export class EnrolInput {
 @Injectable()
 export class CardsService implements OnModuleInit {
   private readonly logger = new Logger('Cards');
+
+  private readonly changeHandlers: Array<(before: Card | null, after: Card) => Promise<void>> = [];
+  private readonly holderHandlers: Array<(before: Cardholder, after: Cardholder) => Promise<void>> = [];
 
   constructor(
     private readonly prisma: PrismaService,
@@ -173,7 +176,7 @@ export class CardsService implements OnModuleInit {
       available: offered.reason === null,
       reason: offered.reason,
       reason_text: offered.reason ? unavailableText[offered.reason] : null,
-      program: offered.program ? presentProgram(markedUpProgram(offered.program, await this.markupBps(context))) : null,
+      program: offered.program ? presentPublicProgram(markedUpProgram(offered.program, await this.markupBps(context))) : null,
       cardholder: cardholder ? presentCardholder(cardholder) : null,
       cards: cards.map(card => presentCard(card, money.get(card.id))),
       cards_left: offered.program ? Math.max(0, offered.program.maxCardsPerHolder - cards.filter(card => openStatuses.includes(card.status)).length) : 0,
@@ -239,7 +242,7 @@ export class CardsService implements OnModuleInit {
     return presentCardholder(await this.applyHolder(row, answer));
   }
 
-  private async refreshHolder(holder: Cardholder) {
+  async refreshHolder(holder: Cardholder) {
     const issuer = this.issuers.byCode(holder.issuer);
     if (!issuer || !holder.issuerCardholderId) return holder;
     try {
@@ -250,8 +253,11 @@ export class CardsService implements OnModuleInit {
     }
   }
 
-  private async applyHolder(holder: Cardholder, answer: IssuerCardholder) {
+  async applyHolder(holder: Cardholder, answer: IssuerCardholder) {
     const updated = await this.prisma.cardholder.update({ where: { id: holder.id }, data: { issuerCardholderId: answer.id, status: answer.status, statusReason: answer.reason?.slice(0, 300) ?? null } });
+    if (holder.status !== updated.status || holder.issuerCardholderId !== updated.issuerCardholderId) {
+      for (const handler of this.holderHandlers) await handler(holder, updated).catch(error => this.logger.error({ err: error, holder: holder.id }, 'Cardholder change handler failed'));
+    }
     if (holder.status !== updated.status && updated.customerId && updated.status !== 'pending') {
       const customer = await this.prisma.customer.findUnique({ where: { id: updated.customerId }, select: { storeId: true } });
       if (customer) {
@@ -295,38 +301,82 @@ export class CardsService implements OnModuleInit {
       return { object: 'card_quote' as const, fee: Number(fee.fee), currency: 'USD', wallet: { amount: Number(fee.cost), currency: fee.currency }, rate: fee.rate };
     }
     if (input.expected_amount !== undefined && fee.cost > BigInt(input.expected_amount)) throw conflict('rate_changed', 'The fee changed. Check the new amount and try again.', 'expected_amount');
-    await this.cash.requireFloat(issuer.code, context.mode, 0n);
+    const name = context.mode === 'live' ? await this.identity.customerVerifiedName(context.seller.id, context.mode, context.customer.id) : context.customer.name;
+    return this.present(
+      await this.issueCard({
+        owner: { customerId: context.customer.id, storeId: context.customer.storeId, country: context.country, mode: context.mode },
+        holder,
+        issuer,
+        program,
+        resellerId: context.seller.id,
+        storeId: context.customer.storeId,
+        label: input.label,
+        fee,
+        name: name ?? context.customer.name,
+      }),
+    );
+  }
 
+  /**
+   * Makes a card for an approved holder: the creation fee taken from the owner's wallet with the card written, then the
+   * issuer asked. A refusal fails the card (its fee returned); an unclear answer leaves it `creating`, read back later.
+   */
+  async issueCard(input: {
+    owner: CardOwner;
+    holder: Cardholder;
+    issuer: CardIssuer;
+    program: ResolvedProgram;
+    resellerId: string;
+    storeId: string | null;
+    label?: string | null;
+    fee: Awaited<ReturnType<CardMoneyService['creationQuote']>>;
+    name: string;
+  }) {
+    const { issuer, program, holder } = input;
+    await this.cash.requireFloat(issuer.code, input.owner.mode, 0n);
     const id = randomUUID();
     const card = await this.cash.createWithFee(
-      { customerId: context.customer.id, storeId: context.customer.storeId, country: context.country, mode: context.mode },
+      input.owner,
       {
         id,
         cardholderId: holder.id,
-        resellerId: context.seller.id,
-        storeId: context.customer.storeId,
-        mode: context.mode,
+        resellerId: input.resellerId,
+        storeId: input.storeId,
+        mode: input.owner.mode,
         issuer: issuer.code,
         reference: cardReference('bc_vc', id),
         status: 'creating',
         brand: program.brand,
         label: input.label?.trim() || null,
-        creationMarkupMinor: fee.markup,
+        creationMarkupMinor: input.fee.markup,
       },
-      fee,
+      input.fee,
     );
-    const name = context.mode === 'live' ? await this.identity.customerVerifiedName(context.seller.id, context.mode, context.customer.id) : context.customer.name;
+    await this.changed(null, card);
     try {
-      const issued = await issuer.createCard({ cardholderId: holder.issuerCardholderId, reference: card.reference, nameOnCard: nameOnCard(name ?? context.customer.name), amountMinor: null, blockedMccs: program.blockedMccs, declineLimit: program.declineLimit });
-      return this.present(await this.apply(card, issued));
+      const issued = await issuer.createCard({ cardholderId: holder.issuerCardholderId!, reference: card.reference, nameOnCard: nameOnCard(input.name), amountMinor: null, blockedMccs: program.blockedMccs, declineLimit: program.declineLimit });
+      return await this.apply(card, issued);
     } catch (error) {
       if (!(error instanceof IssuerError)) throw error;
-      if (error.definite) {
-        const failed = await this.apply(card, null, `Our card partner could not make the card: ${error.message.replace(/^\w+: (\d+ )?/, '')}`);
-        return this.present(failed);
-      }
+      if (error.definite) return this.apply(card, null, `Our card partner could not make the card: ${error.message.replace(/^\w+: (\d+ )?/, '')}`);
       this.logger.warn({ card: card.id, err: error.message }, 'Card creation unclear; reading it back later');
-      return this.present(card);
+      return card;
+    }
+  }
+
+  /** Called whenever a holder's status changes with the issuer; registered by `BusinessCardsService`. */
+  onHolderChanged(handler: (before: Cardholder, after: Cardholder) => Promise<void>) {
+    this.holderHandlers.push(handler);
+  }
+
+  /** Called whenever a card is made or its status changes (`before` null for a new card); registered by `BusinessCardsService`. */
+  onChanged(handler: (before: Card | null, after: Card) => Promise<void>) {
+    this.changeHandlers.push(handler);
+  }
+
+  private async changed(before: Card | null, after: Card) {
+    for (const handler of this.changeHandlers) {
+      await handler(before, after).catch(error => this.logger.error({ err: error, card: after.id }, 'Card change handler failed'));
     }
   }
 
@@ -350,20 +400,28 @@ export class CardsService implements OnModuleInit {
 
   /** Frozen at once by the holder; nothing changes if the issuer cannot be reached. */
   async freeze(context: CardHolderContext, id: string) {
-    const card = await this.own(context, id);
-    if (card.status === 'frozen') return this.present(card);
+    return this.present(await this.holderFreeze(await this.own(context, id)));
+  }
+
+  /** The holder freezes their card (a business card's reseller too). */
+  async holderFreeze(card: Card) {
+    if (card.status === 'frozen') return card;
     if (card.status !== 'active') throw conflict('card_not_active', 'Only an active card can be frozen.');
     const answer = await this.call(card, issuer => issuer.freeze(card.issuerCardId!));
-    return this.present(await this.apply(card, { ...answer, status: answer.status === 'active' ? 'frozen' : answer.status }, null, 'holder'));
+    return this.apply(card, { ...answer, status: answer.status === 'active' ? 'frozen' : answer.status }, null, 'holder');
   }
 
   async unfreeze(context: CardHolderContext, id: string) {
-    const card = await this.own(context, id);
-    if (card.status === 'active') return this.present(card);
+    return this.present(await this.holderUnfreeze(await this.own(context, id)));
+  }
+
+  /** The holder unfreezes a card they froze themselves (never one BitoCard or the issuer froze). */
+  async holderUnfreeze(card: Card) {
+    if (card.status === 'active') return card;
     if (card.status !== 'frozen') throw conflict('card_not_frozen', 'This card is not frozen.');
     if (card.frozenBy && card.frozenBy !== 'holder') throw conflict('card_frozen_by_bitocard', 'We froze this card. Contact support to have it unfrozen.');
     const answer = await this.call(card, issuer => issuer.unfreeze(card.issuerCardId!));
-    return this.present(await this.apply(card, answer));
+    return this.apply(card, answer);
   }
 
   /**
@@ -372,8 +430,12 @@ export class CardsService implements OnModuleInit {
    * `terminating` until it is read back.
    */
   async terminate(context: CardHolderContext, id: string) {
-    const card = await this.own(context, id);
-    if (card.status === 'terminated') return this.present(card);
+    return this.present(await this.holderTerminate(await this.own(context, id)));
+  }
+
+  /** The holder closes their card for good (see `terminate`). */
+  async holderTerminate(card: Card) {
+    if (card.status === 'terminated') return card;
     if (card.status !== 'active' && card.status !== 'frozen') throw conflict('card_not_active', 'This card cannot be closed now.');
     if (card.frozenBy && card.frozenBy !== 'holder') throw conflict('card_frozen_by_bitocard', 'We froze this card. Contact support to close it.');
     const money = (await this.money([card.id], card.mode)).get(card.id);
@@ -383,11 +445,11 @@ export class CardsService implements OnModuleInit {
     const issuer = this.issuers.byCode(card.issuer);
     if (!issuer || !card.issuerCardId) throw issuerBusy();
     try {
-      return this.present(await this.apply(card, await issuer.terminate(card.issuerCardId, 'Closed by the cardholder')));
+      return await this.apply(card, await issuer.terminate(card.issuerCardId, 'Closed by the cardholder'));
     } catch (error) {
       if (!(error instanceof IssuerError)) throw error;
       if (error.definite) throw conflict('card_not_closed', `Our card partner could not close this card: ${error.message.replace(/^\w+: (\d+ )?/, '')}`);
-      return this.present(await this.prisma.card.update({ where: { id: card.id }, data: { status: 'terminating' } }));
+      return this.prisma.card.update({ where: { id: card.id }, data: { status: 'terminating' } });
     }
   }
 
@@ -474,11 +536,7 @@ export class CardsService implements OnModuleInit {
    */
   async reveal(context: CardHolderContext, id: string, viewer: { ipHash: string | null; channel: string }) {
     const card = await this.own(context, id);
-    if (card.status !== 'active' && card.status !== 'frozen') throw conflict('card_not_active', 'This card’s details cannot be shown.');
-    const shown = await this.prisma.cardReveal.count({ where: { cardId: card.id, createdAt: { gte: new Date(Date.now() - 24 * 3600_000) } } });
-    if (shown >= revealsPerDay) throw new ApiError(HttpStatus.TOO_MANY_REQUESTS, 'rate_limit_error', 'reveal_limit_reached', `Card details can be shown ${revealsPerDay} times a day. Try again tomorrow.`);
-    const token = await this.call(card, issuer => issuer.reveal(card.issuerCardId!));
-    const reveal = await this.prisma.cardReveal.create({ data: { cardId: card.id, viewerKind: 'customer', viewerId: context.customer.id, channel: viewer.channel, ipHash: viewer.ipHash } });
+    const { reveal, shown } = await this.revealCard(card, { kind: 'customer', id: context.customer.id, ...viewer });
     await this.inbox.customer({ customerId: context.customer.id, storeId: context.customer.storeId }, 'customer.security.card_revealed', {
       subject: reveal.id,
       title: `Card •••• ${card.last4} details shown`,
@@ -486,14 +544,28 @@ export class CardsService implements OnModuleInit {
       link: `/account/cards/${card.id}`,
       mode: card.mode,
     });
-    return {
+    return shown;
+  }
+
+  /**
+   * Shows a card's details to its holder through the issuer's short-lived token (see `reveal`): recorded with who saw
+   * it, at most `revealsPerDay` a day per card. The caller tells the holder.
+   */
+  async revealCard(card: Card, viewer: { kind: 'customer' | 'reseller_member'; id: string; ipHash: string | null; channel: string }) {
+    if (card.status !== 'active' && card.status !== 'frozen') throw conflict('card_not_active', 'This card’s details cannot be shown.');
+    const count = await this.prisma.cardReveal.count({ where: { cardId: card.id, createdAt: { gte: new Date(Date.now() - 24 * 3600_000) } } });
+    if (count >= revealsPerDay) throw new ApiError(HttpStatus.TOO_MANY_REQUESTS, 'rate_limit_error', 'reveal_limit_reached', `Card details can be shown ${revealsPerDay} times a day. Try again tomorrow.`);
+    const token = await this.call(card, issuer => issuer.reveal(card.issuerCardId!));
+    const reveal = await this.prisma.cardReveal.create({ data: { cardId: card.id, viewerKind: viewer.kind, viewerId: viewer.id, channel: viewer.channel, ipHash: viewer.ipHash } });
+    const shown = {
       object: 'card_reveal' as const,
       card_id: card.id,
       ...(token.kind === 'secure_view_url'
-        ? { kind: token.kind, url: token.url }
-        : { kind: token.kind, number: token.number, cvv: token.cvv, exp_month: token.expMonth, exp_year: token.expYear }),
+        ? { kind: token.kind, url: token.url, number: null, cvv: null, exp_month: null, exp_year: null }
+        : { kind: token.kind, url: null, number: token.number, cvv: token.cvv, exp_month: token.expMonth, exp_year: token.expYear }),
       expires_at: token.expiresAt.toISOString(),
     };
+    return { reveal, shown };
   }
 
   /** The `cards` job: cards and holders waiting on the issuer are read back. Safe to run twice. */
@@ -569,6 +641,7 @@ export class CardsService implements OnModuleInit {
         ...(status === 'terminated' && !card.terminatedAt ? { terminatedAt: new Date() } : {}),
       },
     });
+    if (updated.status !== card.status || (updated.status === 'frozen' && updated.frozenBy !== card.frozenBy)) await this.changed(card, updated);
     if (updated.status !== card.status) {
       if (updated.status === 'failed' && card.status === 'creating') await this.cash.returnCreationFee(updated);
       if (card.status === 'creating' && updated.status !== 'failed' && updated.issuerCardId) await this.cash.payCreationCut(updated);
@@ -619,7 +692,12 @@ export class CardsService implements OnModuleInit {
    */
   async simulate(context: CardHolderContext, id: string, input: { kind: 'authorisation' | 'settlement' | 'purchase' | 'reversal' | 'refund' | 'decline' | 'fee' | 'issuer_terminated'; amount?: number; authorisation_id?: string; merchant?: string; mcc?: string }) {
     if (context.mode !== 'test') throw testModeOnly();
-    const card = await this.own(context, id);
+    return this.simulateOn(await this.own(context, id), context.country, input);
+  }
+
+  /** Test mode only: spending on `card` as its issuer would report it (see `simulate`). */
+  async simulateOn(card: Card, country: string, input: { kind: 'authorisation' | 'settlement' | 'purchase' | 'reversal' | 'refund' | 'decline' | 'fee' | 'issuer_terminated'; amount?: number; authorisation_id?: string; merchant?: string; mcc?: string }) {
+    if (card.mode !== 'test') throw testModeOnly();
     if (input.kind === 'issuer_terminated') {
       const after = await this.apply(card, { id: card.issuerCardId ?? '', reference: card.reference, status: 'terminated', brand: card.brand, last4: card.last4, expMonth: card.expMonth, expYear: card.expYear, balanceMinor: 0n, reason: 'Closed by our card partner after repeated declines.' });
       return this.present(after);
@@ -630,7 +708,7 @@ export class CardsService implements OnModuleInit {
     const amount = BigInt(input.amount ?? (parent ? Number(parent.amountMinor) : 0));
     if (amount <= 0n && input.kind !== 'decline') throw new ApiError(HttpStatus.BAD_REQUEST, 'invalid_request_error', 'parameter_missing', 'Give an amount in US cents.', 'amount');
     // The sandbox issuer declines a payment at a merchant category the programme blocks, as a real issuer does.
-    const program = await this.programs.resolve(card.issuer, context.country, context.mode);
+    const program = await this.programs.resolve(card.issuer, country, card.mode);
     const mcc = input.mcc ?? '5734';
     const blocked = (input.kind === 'authorisation' || input.kind === 'purchase') && (program?.blockedMccs ?? []).includes(mcc);
     const kind = blocked ? 'decline' : input.kind;
