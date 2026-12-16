@@ -50,6 +50,11 @@ const walletLabels: Record<string, string> = {
   airtime_purchase: 'Airtime bought',
   airtime_refund: 'Airtime refunds',
   adjustment: 'Adjustments',
+  card_fund: 'Loaded onto cards',
+  card_fund_returned: 'Card loads returned',
+  card_unload: 'Moved from cards',
+  card_fee: 'Card fees',
+  card_fee_returned: 'Card fees returned',
 };
 export const walletLabel = (type: string) => walletLabels[type] ?? type.replace(/_/g, ' ').replace(/^./, c => c.toUpperCase());
 

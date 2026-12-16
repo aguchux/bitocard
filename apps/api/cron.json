@@ -107,6 +107,11 @@
       "product": "bitocard"
     },
     {
+      "job": "card-reconciliation",
+      "schedule": "30 3 * * *",
+      "product": "bitocard"
+    },
+    {
       "job": "push",
       "schedule": "*/5 * * * *"
     },

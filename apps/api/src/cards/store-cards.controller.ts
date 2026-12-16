@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { Body, Controller, Get, HttpCode, HttpStatus, Module, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
-import { IsBoolean, IsIn, IsOptional, IsString, Length, Matches } from 'class-validator';
+import { IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, Min } from 'class-validator';
 import type { Request } from 'express';
 import { Public } from '../auth/caller.js';
 import { CheckoutModule } from '../checkout/checkout.module.js';
@@ -10,7 +10,11 @@ import { CurrentCustomer, type CustomerCaller, CustomerGuard } from '../customer
 import { TransactionPinGuard } from '../customers/transaction-pin.js';
 import { IdentityModule } from '../identity/identity.module.js';
 import { ProductOnly } from '../products/product.js';
+import { FxModule } from '../fx/fx.module.js';
+import { PayoutsModule } from '../payouts/payouts.module.js';
 import { SettingsModule } from '../settings/settings.module.js';
+import { AdminCardFloatController } from './admin-card-float.js';
+import { CardMoneyService } from './card-money.js';
 import { AdminCardProgramsController, CardProgramsService } from './card-programs.js';
 import { CardsService } from './cards.service.js';
 
@@ -27,6 +31,29 @@ class EnrolDto {
 
 class CreateCardDto {
   @IsOptional() @IsString() @Length(1, 30) label?: string;
+  /** The wallet the creation fee is paid from (default US dollars). */
+  @IsOptional() @Matches(/^[A-Za-z]{3}$/) currency?: string;
+  @IsOptional() @IsBoolean() preview?: boolean;
+  /** The wallet amount shown for the fee: more is refused (rate_changed). */
+  @IsOptional() @IsInt() @Min(0) expected_amount?: number;
+}
+
+class MoveMoneyDto {
+  /** US cents onto (load) or off (unload) the card. */
+  @IsInt() @Min(1) @Max(100_000_000) amount!: number;
+  /** The wallet paying (load) or receiving (unload); default US dollars. */
+  @IsOptional() @Matches(/^[A-Za-z]{3}$/) currency?: string;
+  @IsOptional() @IsBoolean() preview?: boolean;
+  /** What the quote showed for the wallet: a load costing more, or an unload giving less, is refused (rate_changed). */
+  @IsOptional() @IsInt() @Min(0) expected_amount?: number;
+}
+
+class SimulateCardDto {
+  @IsIn(['authorisation', 'settlement', 'purchase', 'reversal', 'refund', 'decline', 'fee', 'issuer_terminated'])
+  kind!: 'authorisation' | 'settlement' | 'purchase' | 'reversal' | 'refund' | 'decline' | 'fee' | 'issuer_terminated';
+  @IsOptional() @IsInt() @Min(1) @Max(100_000_000) amount?: number;
+  @IsOptional() @IsUUID() authorisation_id?: string;
+  @IsOptional() @IsString() @Length(1, 60) merchant?: string;
 }
 
 class RenameCardDto {
@@ -101,6 +128,34 @@ export class StoreCardsController {
     return this.cards.terminate(await this.cards.context(caller.customer), id);
   }
 
+  /** Loads the card from a wallet (withdrawable money only); `preview` quotes it without the PIN. */
+  @Post(':id/fund')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(TransactionPinGuard)
+  async fund(@CurrentCustomer() caller: CustomerCaller, @Param('id', ParseUUIDPipe) id: string, @Body() body: MoveMoneyDto) {
+    return this.cards.fund(await this.cards.context(caller.customer), id, body);
+  }
+
+  /** Moves money off the card into a wallet; `preview` quotes it without the PIN. */
+  @Post(':id/unload')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(TransactionPinGuard)
+  async unload(@CurrentCustomer() caller: CustomerCaller, @Param('id', ParseUUIDPipe) id: string, @Body() body: MoveMoneyDto) {
+    return this.cards.unload(await this.cards.context(caller.customer), id, body);
+  }
+
+  @Get(':id/activity')
+  async activity(@CurrentCustomer() caller: CustomerCaller, @Param('id', ParseUUIDPipe) id: string) {
+    return this.cards.activity(await this.cards.context(caller.customer), id);
+  }
+
+  /** Test mode only: spending on the card as the issuer would report it. */
+  @Post(':id/simulate')
+  @HttpCode(HttpStatus.OK)
+  async simulate(@CurrentCustomer() caller: CustomerCaller, @Param('id', ParseUUIDPipe) id: string, @Body() body: SimulateCardDto) {
+    return this.cards.simulate(await this.cards.context(caller.customer), id, body);
+  }
+
   @Post(':id/archive')
   @HttpCode(HttpStatus.OK)
   async archive(@CurrentCustomer() caller: CustomerCaller, @Param('id', ParseUUIDPipe) id: string, @Body() body: ArchiveCardDto) {
@@ -121,9 +176,9 @@ export class StoreCardsController {
 
 /** Cardholders and cards for store customers, and the card programmes admins set. */
 @Module({
-  imports: [CheckoutModule, IdentityModule, SettingsModule],
-  controllers: [StoreCardsController, AdminCardProgramsController],
-  providers: [CardsService, CardProgramsService],
-  exports: [CardsService, CardProgramsService],
+  imports: [CheckoutModule, FxModule, IdentityModule, PayoutsModule, SettingsModule],
+  controllers: [StoreCardsController, AdminCardProgramsController, AdminCardFloatController],
+  providers: [CardsService, CardProgramsService, CardMoneyService],
+  exports: [CardsService, CardProgramsService, CardMoneyService],
 })
 export class CardLifecycleModule {}

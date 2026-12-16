@@ -2,6 +2,8 @@
 // an issuer, Bitnob's signed client and Test connection, and issuers' notifications (verified, stored sealed once,
 // dispatched to their handler, kept when nothing handles them yet). Phase 2: store customers enrolling and their cards'
 // lives (made, frozen, unfrozen, details shown, closed, archived), card programmes and the cards job's read-backs.
+// Phase 3: the creation fee, loads (withdrawable money only, with FX and the funding fee) and unloads, spending posted
+// to the ledger, a closed card's balance returned, the daily reconciliation and the float.
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
@@ -13,6 +15,8 @@ let prisma;
 let ledger;
 let issuers;
 let webhooks;
+let money;
+let withdrawals;
 
 const bitnobState = { environment: 'production', balance: '1234560000', refuse: false };
 
@@ -43,6 +47,12 @@ before(async () => {
   ledger = server.app.get((await import('../dist/ledger/ledger.service.js')).LedgerService);
   issuers = server.app.get((await import('../dist/cards/card-issuers.js')).CardIssuers);
   webhooks = server.app.get((await import('../dist/cards/card-webhooks.js')).CardWebhooksService);
+  money = server.app.get((await import('../dist/cards/card-money.js')).CardMoneyService);
+  withdrawals = server.app.get((await import('../dist/payouts/wallet-payouts.js')).CustomerWalletPayoutsService);
+  const fresh = new Date(Date.now() + 3600_000);
+  for (const source of ['open_exchange_rates', 'flutterwave']) {
+    await prisma.exchangeRate.upsert({ where: { currency_source: { currency: 'NGN', source } }, create: { currency: 'NGN', source, unitsPerUsd: 1500, fetchedAt: fresh }, update: { unitsPerUsd: 1500, fetchedAt: fresh } });
+  }
 });
 
 after(async () => {
@@ -198,7 +208,7 @@ describe('Bitnob', () => {
 
 describe('issuers’ notifications', () => {
   test('a forged one is refused; a real one is stored sealed once and kept while nothing handles it', async () => {
-    const body = JSON.stringify({ event: 'virtualcard.topup.completed', event_id: 'evt_unhandled_1', data: { card_id: 'card_1', reference: 'bc_vcf_x', card_number: '4111111111111111' } });
+    const body = JSON.stringify({ event: 'virtualcard.limit.updated', event_id: 'evt_unhandled_1', data: { card_id: 'card_1', reference: 'bc_vcf_x', card_number: '4111111111111111' } });
     assert.equal((await notify(body, '00')).status, 401);
     assert.equal((await fetch(`${server.base}/v1/webhooks/cards/bitnob`, { method: 'POST', headers: { 'content-type': 'application/json' }, body })).status, 401);
 
@@ -207,7 +217,7 @@ describe('issuers’ notifications', () => {
     assert.deepEqual(await first.json(), { received: true });
     assert.deepEqual(await (await notify(body)).json(), { received: true, duplicate: true });
     // The same event sent again with another body is still one event.
-    const again = JSON.stringify({ event: 'virtualcard.topup.completed', event_id: 'evt_unhandled_1', data: { card_id: 'card_1' }, retried: true });
+    const again = JSON.stringify({ event: 'virtualcard.limit.updated', event_id: 'evt_unhandled_1', data: { card_id: 'card_1' }, retried: true });
     assert.deepEqual(await (await notify(again)).json(), { received: true, duplicate: true });
 
     const rows = await prisma.cardWebhook.findMany({ where: { eventId: 'evt_unhandled_1' } });
@@ -295,7 +305,30 @@ async function shopper(name = 'Ada Okafor') {
   assert.equal((await browser.post('/v1/store/account/transaction-pin/code')).status, 200);
   assert.equal((await browser.post('/v1/store/account/transaction-pin', { code: await lastEmailCode(server.app, email), pin: '246802' })).status, 200);
   browser.pin('246802');
+  // US$100 in the wallet from a top-up past the payout hold (withdrawable), for card fees and loads.
+  await topUp(signup.json.customer.id, 10_000);
   return { browser, id: signup.json.customer.id, email };
+}
+
+/** Money into the customer's wallet from a top-up; `aged` puts it past the payout hold, so it can be withdrawn or loaded. */
+async function topUp(customerId, amount, currency = 'USD', { aged = true } = {}) {
+  const reference = `test_top_up:${customerId}:${Date.now()}:${Math.random()}`;
+  await ledger.post({
+    mode: 'test',
+    type: 'customer_top_up',
+    reference,
+    description: 'Test top-up',
+    lines: [
+      { account: { kind: 'provider_balance', currency, provider: 'sandbox' }, debit: BigInt(amount) },
+      { account: { kind: 'customer_wallet', currency, customerId }, credit: BigInt(amount) },
+    ],
+  });
+  if (aged) await prisma.$executeRaw`UPDATE "journal_entries" SET "created_at" = now() - interval '40 days' WHERE "reference" = ${reference}`;
+}
+
+async function walletBalance(customerId, currency) {
+  const account = await prisma.ledgerAccount.findFirst({ where: { kind: 'customer_wallet', customerId, currency, mode: 'test' } });
+  return account?.balanceMinor ?? 0n;
 }
 
 const details = { consent: true, date_of_birth: '1990-04-12', id_type: 'bvn', id_number: '22233344455', address_line1: '12 Allen Avenue', city: 'Ikeja', state: 'Lagos' };
@@ -364,35 +397,34 @@ describe('store customers’ cards', () => {
 
     assert.equal((await browser.patch(`/v1/store/cards/${card.id}`, { label: 'Subscriptions' })).json.label, 'Subscriptions');
 
-    // A card with money on it cannot be closed (until phase 3 moves it to the wallet first).
+    // A payment still held on the card stops it closing; once settled or released, closing returns the balance to
+    // the US dollar wallet.
     await ledger.post({
       mode: 'test',
-      type: 'card_fund',
-      reference: `card_fund:test:${card.id}`,
-      description: 'Test load',
+      type: 'card_refund',
+      reference: `card_refund:test:${card.id}`,
+      description: 'Test money on the card',
       lines: [
         { account: { kind: 'card_float', currency: 'USD', provider: 'sandbox' }, debit: 1_000n },
         { account: { kind: 'card_balance', currency: 'USD', cardId: card.id }, credit: 1_000n },
       ],
     });
     assert.equal((await browser.get(`/v1/store/cards/${card.id}`)).json.balance, 1_000);
-    assert.equal((await browser.post(`/v1/store/cards/${card.id}/terminate`)).json.error.code, 'card_has_balance');
-    await ledger.post({
-      mode: 'test',
-      type: 'card_unload',
-      reference: `card_unload:test:${card.id}`,
-      description: 'Test unload',
-      lines: [
-        { account: { kind: 'card_balance', currency: 'USD', cardId: card.id }, debit: 1_000n },
-        { account: { kind: 'card_float', currency: 'USD', provider: 'sandbox' }, credit: 1_000n },
-      ],
-    });
+    const held = await browser.post(`/v1/store/cards/${card.id}/simulate`, { kind: 'authorisation', amount: 400 });
+    assert.equal(held.status, 200, JSON.stringify(held.json));
+    assert.equal(held.json.card.pending, 400);
+    assert.equal((await browser.post(`/v1/store/cards/${card.id}/terminate`)).json.error.code, 'card_has_pending');
+    assert.equal((await browser.post(`/v1/store/cards/${card.id}/simulate`, { kind: 'reversal', authorisation_id: held.json.transaction_id })).json.card.balance, 1_000);
+    const usdBefore = await walletBalance(id, 'USD');
 
     assert.equal((await browser.post(`/v1/store/cards/${card.id}/archive`, { archived: true })).json.error.code, 'card_not_closed');
     const closed = await browser.post(`/v1/store/cards/${card.id}/terminate`);
     assert.equal(closed.json.status, 'terminated');
     assert.ok(closed.json.terminated_at);
     assert.ok(await prisma.notification.findFirst({ where: { customerId: id, type: 'customer.card.terminated' } }));
+    assert.equal(closed.json.balance, 0);
+    assert.equal(await walletBalance(id, 'USD'), usdBefore + 1_000n, 'the closed card’s balance is back in the wallet');
+    assert.equal((await prisma.cardMovement.findFirstOrThrow({ where: { cardId: card.id, kind: 'termination_refund' } })).amountMinor, 1_000n);
     assert.equal((await browser.post(`/v1/store/cards/${card.id}/archive`, { archived: true })).json.archived, true);
     const list = (await browser.get('/v1/store/cards')).json;
     assert.equal(list.cards.length, 0);
@@ -467,5 +499,226 @@ describe('card programmes', () => {
     const { browser } = await shopper();
     assert.equal((await browser.get('/v1/store/cards')).json.program.fees.creation, 250);
     await prisma.cardProgram.deleteMany({ where: { issuer: 'sandbox', country: 'NG', mode: 'test' } });
+  });
+});
+
+const runReconciliation = () => fetch(`${server.base}/v1/cron/card-reconciliation`, { headers: { authorization: 'Bearer cron-secret' } }).then(response => response.json());
+const canWithdraw = async (customerId, currency = 'USD') => (await withdrawals.withdrawable(customerId, 'test', currency, 15)).available;
+/** Lets the next load through the one-load-per-2-minutes rule. */
+const spaceLoads = cardId => prisma.$executeRaw`UPDATE "card_movements" SET "created_at" = now() - interval '3 minutes' WHERE "card_id" = ${cardId}::uuid`;
+
+async function cardFor(name = 'Ada Okafor') {
+  const person = await shopper(name);
+  await person.browser.post('/v1/store/cards/cardholder', details);
+  const made = await person.browser.post('/v1/store/cards', {});
+  assert.equal(made.status, 201, JSON.stringify(made.json));
+  return { ...person, card: made.json };
+}
+
+describe('card money', () => {
+  before(async () => {
+    if (!(await prisma.featureSwitch.findFirst({ where: { key: 'virtual_cards', resellerId: null, countryCode: null } }))) await prisma.featureSwitch.create({ data: { key: 'virtual_cards', enabled: true } });
+  });
+
+  test('the creation fee is quoted, taken from the chosen wallet with the card, and refused when the wallet is short', async () => {
+    const { browser, id } = await shopper();
+    await browser.post('/v1/store/cards/cardholder', details);
+    const quote = await browser.post('/v1/store/cards', { preview: true }, { withPin: false });
+    assert.equal(quote.status, 201, JSON.stringify(quote.json));
+    assert.deepEqual([quote.json.fee, quote.json.wallet], [300, { amount: 300, currency: 'USD' }]);
+    assert.equal(await prisma.card.count({ where: { cardholder: { customerId: id } } }), 0, 'a quote makes nothing');
+    const made = await browser.post('/v1/store/cards', { label: 'Fees' });
+    assert.equal(made.status, 201);
+    assert.equal(await walletBalance(id, 'USD'), 9_700n);
+    assert.ok(await prisma.journalEntry.findUnique({ where: { reference: `card_fee:create:${made.json.id}` } }));
+
+    // From the naira wallet at BitoCard's rate (with its margin), refused when the rate moved past what was shown.
+    await topUp(id, 2_000_000, 'NGN');
+    const naira = await browser.post('/v1/store/cards', { currency: 'NGN', preview: true }, { withPin: false });
+    assert.equal(naira.json.wallet.currency, 'NGN');
+    assert.ok(naira.json.wallet.amount > 450_000, JSON.stringify(naira.json));
+    assert.equal((await browser.post('/v1/store/cards', { currency: 'NGN', expected_amount: 450_000 })).json.error.code, 'rate_changed');
+    const second = await browser.post('/v1/store/cards', { currency: 'NGN', expected_amount: naira.json.wallet.amount });
+    assert.equal(second.status, 201, JSON.stringify(second.json));
+    assert.equal(await walletBalance(id, 'NGN'), 2_000_000n - BigInt(naira.json.wallet.amount));
+    assert.equal((await browser.post('/v1/store/cards', { currency: 'KES' })).json.error.code, 'currency_not_held');
+
+    // Not enough in the wallet: nothing is made.
+    const poor = await shopper();
+    await prisma.$executeRaw`UPDATE "ledger_accounts" SET "balance_minor" = 100 WHERE "kind" = 'customer_wallet' AND "customer_id" = ${poor.id}::uuid`;
+    await poor.browser.post('/v1/store/cards/cardholder', details);
+    const short = await poor.browser.post('/v1/store/cards', {});
+    assert.equal(short.status, 402);
+    assert.equal(short.json.error.code, 'wallet_balance_low');
+    assert.equal(await prisma.card.count({ where: { cardholder: { customerId: poor.id } } }), 0);
+    await prisma.$executeRaw`UPDATE "ledger_accounts" SET "balance_minor" = 10000 WHERE "kind" = 'customer_wallet' AND "customer_id" = ${poor.id}::uuid`;
+  });
+
+  test('loads take only withdrawable money, with the funding fee; refused loads come back, unclear ones are read back', async () => {
+    const { browser, id, card } = await cardFor();
+    assert.equal(await canWithdraw(id), 9_700n);
+
+    const quote = await browser.post(`/v1/store/cards/${card.id}/fund`, { amount: 2_000, preview: true }, { withPin: false });
+    assert.equal(quote.status, 200, JSON.stringify(quote.json));
+    assert.deepEqual([quote.json.amount, quote.json.fee, quote.json.total, quote.json.wallet.amount], [2_000, 100, 2_100, 2_100]);
+    assert.equal((await browser.post(`/v1/store/cards/${card.id}/fund`, { amount: 2_000 }, { withPin: false })).status, 403);
+    assert.equal((await browser.post(`/v1/store/cards/${card.id}/fund`, { amount: 100 })).json.error.code, 'amount_too_small');
+
+    const loaded = await browser.post(`/v1/store/cards/${card.id}/fund`, { amount: 2_000, expected_amount: 2_100 });
+    assert.equal(loaded.status, 200, JSON.stringify(loaded.json));
+    assert.equal(loaded.json.movement.status, 'succeeded');
+    assert.equal(loaded.json.card.balance, 2_000);
+    assert.equal(await walletBalance(id, 'USD'), 7_600n);
+    assert.equal(await canWithdraw(id), 7_600n, 'a load counts like a withdrawal');
+    assert.ok(await prisma.notification.findFirst({ where: { customerId: id, type: 'customer.card.funded' } }));
+    assert.equal((await browser.post(`/v1/store/cards/${card.id}/fund`, { amount: 600 })).json.error.code, 'card_load_too_soon');
+
+    // Money still inside the payout hold, or spend-only, cannot go onto a card.
+    await topUp(id, 50_000, 'USD', { aged: false });
+    await spaceLoads(card.id);
+    const tooMuch = await browser.post(`/v1/store/cards/${card.id}/fund`, { amount: 9_000 });
+    assert.equal(tooMuch.status, 402, JSON.stringify(tooMuch.json));
+    assert.equal(tooMuch.json.error.code, 'insufficient_funds');
+
+    // Refused (13 cents): the movement fails and the wallet gets it all back, fee included.
+    const refused = await browser.post(`/v1/store/cards/${card.id}/fund`, { amount: 513 });
+    assert.equal(refused.json.movement.status, 'failed');
+    assert.equal(refused.json.card.balance, 2_000);
+    assert.equal(await walletBalance(id, 'USD'), 57_600n);
+    assert.equal(await canWithdraw(id), 7_600n);
+    assert.ok(await prisma.notification.findFirst({ where: { customerId: id, type: 'customer.card.load_failed' } }));
+
+    // Unclear (99 cents): waits, locked, then the job reads it back by our reference.
+    await spaceLoads(card.id);
+    const unclear = await browser.post(`/v1/store/cards/${card.id}/fund`, { amount: 599 });
+    assert.equal(unclear.json.movement.status, 'pending');
+    assert.equal(unclear.json.card.loading, 599);
+    await prisma.$executeRaw`UPDATE "card_movements" SET "next_check_at" = now() - interval '1 minute' WHERE "id" = ${unclear.json.movement.id}::uuid`;
+    const run = await runCards();
+    assert.ok(run.result.money.settled >= 1, JSON.stringify(run.result));
+    const after = (await browser.get(`/v1/store/cards/${card.id}`)).json;
+    assert.deepEqual([after.balance, after.loading], [2_599, 0]);
+
+    // The card's most.
+    await spaceLoads(card.id);
+    const limit = await browser.post(`/v1/store/cards/${card.id}/fund`, { amount: 250_000 });
+    assert.equal(limit.json.error.code, 'card_balance_limit');
+    const activity = (await browser.get(`/v1/store/cards/${card.id}/activity`)).json.data;
+    assert.ok(activity.filter(item => item.object === 'card_movement').length >= 3);
+  });
+
+  test('unloads go to any wallet at BitoCard’s rate and are withdrawable again; refused ones stay on the card', async () => {
+    const { browser, id, card } = await cardFor();
+    await browser.post(`/v1/store/cards/${card.id}/fund`, { amount: 5_000 });
+    const before = await canWithdraw(id);
+    assert.equal((await browser.post(`/v1/store/cards/${card.id}/unload`, { amount: 9_000 })).json.error.code, 'card_balance_low');
+
+    const back = await browser.post(`/v1/store/cards/${card.id}/unload`, { amount: 1_000 });
+    assert.equal(back.status, 200, JSON.stringify(back.json));
+    assert.equal(back.json.movement.status, 'succeeded');
+    assert.equal(back.json.card.balance, 4_000);
+    assert.equal(await canWithdraw(id), before + 1_000n, 'money back from a card can be withdrawn at once');
+
+    const quote = await browser.post(`/v1/store/cards/${card.id}/unload`, { amount: 1_000, currency: 'NGN', preview: true }, { withPin: false });
+    assert.equal(quote.json.wallet.currency, 'NGN');
+    assert.ok(quote.json.wallet.amount > 0 && quote.json.wallet.amount < 1_500_000, JSON.stringify(quote.json));
+    const naira = await browser.post(`/v1/store/cards/${card.id}/unload`, { amount: 1_000, currency: 'NGN', expected_amount: quote.json.wallet.amount });
+    assert.equal(naira.json.movement.status, 'succeeded');
+    assert.equal(await walletBalance(id, 'NGN'), BigInt(quote.json.wallet.amount));
+
+    const refused = await browser.post(`/v1/store/cards/${card.id}/unload`, { amount: 313 });
+    assert.equal(refused.json.movement.status, 'failed');
+    assert.equal(refused.json.card.balance, 3_000);
+    assert.ok(await prisma.notification.findFirst({ where: { customerId: id, type: 'customer.card.unloaded' } }));
+  });
+
+  test('spending reaches the ledger: holds, settlements (with differences), reversals, refunds, fees and declines', async () => {
+    const { browser, id, card } = await cardFor();
+    await browser.post(`/v1/store/cards/${card.id}/fund`, { amount: 5_000 });
+    const simulate = body => browser.post(`/v1/store/cards/${card.id}/simulate`, body).then(res => res.json);
+
+    const auth = await simulate({ kind: 'authorisation', amount: 700, merchant: 'Netflix' });
+    assert.deepEqual([auth.card.balance, auth.card.pending], [4_300, 700]);
+    const settled = await simulate({ kind: 'settlement', amount: 650, authorisation_id: auth.transaction_id });
+    assert.deepEqual([settled.card.balance, settled.card.pending], [4_350, 0], 'settled for less: the difference comes back');
+    assert.equal((await prisma.cardTransaction.findUniqueOrThrow({ where: { id: auth.transaction_id } })).status, 'settled');
+
+    assert.equal((await simulate({ kind: 'purchase', amount: 200 })).card.balance, 4_150);
+    assert.equal((await simulate({ kind: 'refund', amount: 100 })).card.balance, 4_250);
+    assert.equal((await simulate({ kind: 'fee', amount: 50 })).card.balance, 4_200);
+    const declined = await simulate({ kind: 'decline', amount: 9_999 });
+    assert.equal(declined.card.balance, 4_200);
+    assert.equal((await prisma.card.findUniqueOrThrow({ where: { id: card.id } })).declineCount, 1);
+    assert.ok(await prisma.notification.findFirst({ where: { customerId: id, type: 'customer.card.declined' } }));
+
+    // Each transaction posts once, however often it is reported.
+    const row = await prisma.cardTransaction.findUniqueOrThrow({ where: { id: auth.transaction_id } });
+    assert.equal(await money.applyTransaction(await prisma.card.findUniqueOrThrow({ where: { id: card.id } }), { id: row.issuerTransactionId, cardId: card.id, kind: 'settlement', status: 'settled', amountMinor: 650n, merchantAmountMinor: null, merchantCurrency: null, merchantName: null, merchantCountry: null, mcc: null, declineReason: null, parentId: null, at: new Date() }), null);
+    assert.equal((await browser.get(`/v1/store/cards/${card.id}`)).json.balance, 4_200);
+    const kinds = (await browser.get(`/v1/store/cards/${card.id}/activity`)).json.data.filter(item => item.object === 'card_transaction').map(item => item.kind);
+    assert.ok(['authorisation', 'refund', 'fee', 'decline'].every(kind => kinds.includes(kind)), kinds.join());
+    assert.equal((await ledger.check()).ok, true, 'the books still balance');
+  });
+
+  test('a card the issuer closes returns its balance to the wallet, and later refunds follow it', async () => {
+    const { browser, id, card } = await cardFor();
+    await browser.post(`/v1/store/cards/${card.id}/fund`, { amount: 3_000 });
+    const usd = await walletBalance(id, 'USD');
+    const closed = (await browser.post(`/v1/store/cards/${card.id}/simulate`, { kind: 'issuer_terminated' })).json;
+    assert.equal(closed.status, 'terminated');
+    assert.equal(closed.balance, 0);
+    assert.equal(await walletBalance(id, 'USD'), usd + 3_000n);
+    const late = (await browser.post(`/v1/store/cards/${card.id}/simulate`, { kind: 'refund', amount: 250 })).json;
+    assert.equal(late.card.balance, 0);
+    assert.equal(await walletBalance(id, 'USD'), usd + 3_250n);
+    assert.equal(await prisma.cardMovement.count({ where: { cardId: card.id, kind: 'termination_refund' } }), 2);
+  });
+
+  test('a card the issuer refuses to make gets its fee back', async () => {
+    const { browser, id } = await shopper();
+    await browser.post('/v1/store/cards/cardholder', details);
+    const made = await browser.post('/v1/store/cards', {});
+    await prisma.card.update({ where: { id: made.json.id }, data: { status: 'creating', issuerCardId: null, reference: `bc_vc_never${Date.now()}` } });
+    await prisma.$executeRaw`UPDATE "cards" SET "created_at" = now() - interval '1 hour', "updated_at" = now() - interval '1 hour' WHERE "id" = ${made.json.id}::uuid`;
+    issuers.byCode('sandbox').findCardByReference = async () => null;
+    try {
+      await runCards();
+    } finally {
+      delete issuers.byCode('sandbox').findCardByReference;
+    }
+    assert.equal((await prisma.card.findUniqueOrThrow({ where: { id: made.json.id } })).status, 'failed');
+    assert.equal(await walletBalance(id, 'USD'), 10_000n);
+    assert.ok(await prisma.journalEntry.findUnique({ where: { reference: `card_fee:create:${made.json.id}:returned` } }));
+  });
+
+  test('the daily reconciliation records each issuer’s books and flags a settled movement with no entry', async () => {
+    const { card } = await cardFor();
+    const clean = await runReconciliation();
+    const sandbox = clean.result.results.find(item => item.issuer === 'sandbox' && item.mode === 'test');
+    assert.ok(sandbox, JSON.stringify(clean.result));
+    assert.ok(sandbox.cards_checked >= 1);
+    assert.equal(sandbox.mismatches.filter(item => item.kind === 'card_balance').length, 0, 'the sandbox issuer agrees with the books');
+
+    await prisma.cardMovement.create({ data: { cardId: card.id, mode: 'test', kind: 'fund', reference: `bc_vcf_ghost${Date.now()}`, amountMinor: 500n, sourceCurrency: 'USD', sourceAmountMinor: 500n, status: 'succeeded', completedAt: new Date() } });
+    const flagged = (await runReconciliation()).result.results.find(item => item.issuer === 'sandbox' && item.mode === 'test');
+    assert.equal(flagged.status, 'mismatch');
+    assert.ok(flagged.mismatches.some(item => item.kind === 'movement_unposted'));
+    assert.ok(await prisma.notification.findFirst({ where: { type: 'admin.card.reconciliation_mismatch' } }));
+    await prisma.cardMovement.deleteMany({ where: { reference: { startsWith: 'bc_vcf_ghost' } } });
+  });
+
+  test('finance records money sent to an issuer; a real issuer’s cards pause below the float’s floor', async () => {
+    await assert.rejects(money.requireFloat('bitnob', 'live', 0n), error => error.code === 'card_service_busy');
+    assert.ok(await prisma.notification.findFirst({ where: { type: 'admin.card.float_low' } }));
+    const finance = await adminClient(server, ['finance']);
+    const support = await adminClient(server, ['support']);
+    assert.equal((await support.post('/v1/admin/cards/float', { mode: 'live', issuer: 'bitnob', amount: 100_000, reason: 'Treasury transfer' })).status, 403);
+    const added = await finance.post('/v1/admin/cards/float', { mode: 'live', issuer: 'bitnob', amount: 100_000, reason: 'Treasury transfer' });
+    assert.equal(added.status, 201, JSON.stringify(added.json));
+    assert.ok(await prisma.auditLog.findFirst({ where: { action: 'card.float_funded', targetId: added.json.id } }));
+    await money.requireFloat('bitnob', 'live', 0n);
+    await assert.rejects(money.requireFloat('bitnob', 'live', 60_000n), error => error.code === 'card_service_busy');
+    const report = (await support.get('/v1/admin/cards/float?mode=live')).json.data.find(item => item.issuer === 'bitnob');
+    assert.deepEqual([report.float, report.company, report.floor, report.below_floor], [100_000, 100_000, 50_000, false]);
   });
 });

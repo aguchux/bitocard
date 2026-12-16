@@ -2,7 +2,7 @@
 
 Planned 16 December 2026 at the owner's request: virtual card issuing as a BitoCard product for bitocard.com's own customers (web and app), for resellers, and for resellers' customers (hosted stores and the reseller API). It replaces two earlier decisions: removing virtual cards (14 November 2026) and leaving them to Afrippa (4 December 2026). Provider research is in [`virtual-card-issuing.md`](virtual-card-issuing.md).
 
-Status: **phase 1 built** (see [Build progress](#build-progress)). Phase 0's gates (provider contract, written answers, legal view) come before any live code. Phases 1 to 3 are built against the sandbox issuer while phase 0 runs.
+Status: **phases 1 to 3 built** (see [Build progress](#build-progress)). Phase 0's gates (provider contract, written answers, legal view) come before any live code. Phases 1 to 3 are built against the sandbox issuer while phase 0 runs.
 
 **The owner's answers (16 December 2026):**
 - Bitnob is the first issuer.
@@ -42,8 +42,28 @@ Status: **phase 1 built** (see [Build progress](#build-progress)). Phase 0's gat
   - **Card programmes** (`CardProgramsService`): admin `GET /v1/admin/cards/programs` (finance, operations, support) and `PUT /v1/admin/cards/programs/:issuer/:country/:mode` (finance, step-up, audited `card_program.changed`). Test mode with the sandbox issuer falls back to the defaults when none is saved.
   - **Notices:** `customer.card.holder_updated`, `customer.card.ready`, `customer.card.failed`, `customer.card.frozen`, `customer.card.terminated`.
   - **Account deletion** is blocked while a live card is open (`account_has_cards`).
-  - Card fees and loads come with phase 3.
-- **Next, phase 3:** loading and unloading cards (the creation fee, funding with FX from withdrawable money), transactions to the ledger, reconciliation and the float.
+- **Phase 3, money (built 16 December 2026):** `CardMoneyService` in `apps/api/src/cards/card-money.ts`.
+  - **The creation fee:** `POST /v1/store/cards { currency?, preview?, expected_amount? }` quotes the programme's fee in the paying wallet's currency at BitoCard's rate, then takes it from the wallet in the same transaction that writes the card (`card_fee`, `card_fee:create:<card>`, to `card_revenue`). It is BitoCard's fee, so any wallet money pays it. A card the issuer refuses, or never makes, gets it back (`card_fee_returned`). Short wallets get `wallet_balance_low`; a fee past what was shown, `rate_changed`.
+  - **Loading:** `POST /v1/store/cards/:id/fund { amount, currency?, preview?, expected_amount? }` (US cents; PIN unless `preview`). Only an active card. Checks: the programme's minimum, the card's most (balance, held and moving together), the holder's daily and monthly totals, at most 5 loads a day, one load per card per 2 minutes (`card_load_too_soon`).
+    - The funding fee is the programme's share of the amount (rounded up), at least its minimum.
+    - The amount plus the fee comes from the chosen wallet at BitoCard's rate (`FxService.covering`). It must be **withdrawable money** (`CustomerWalletPayoutsService.withdrawable`, checked with the wallet locked): top-ups and sales past the payout hold. Loads count as withdrawals there (`cardOutTypes`); refused loads and unloads count as money returned (`cardBackTypes`), withdrawable again at once.
+    - Locked first with the movement (`card_fund`, `card_fund:<id>:lock`: wallet to `card_funding_pending`, the fee to `card_revenue`, through `currency_exchange`), then the issuer is asked. Settled: `card_fund_settled` (`card_fund:<id>`) to `card_balance`, with the issuer's own fee to `card_costs`. Refused: the lock is reversed (`card_fund_returned`). Unclear: the movement waits `unclear`, read back by our reference by the `cards` job (1, 2, 5, 10, then every 30 minutes), failed after 30 minutes with no record, and finance told after an hour (`admin.card.movement_unclear`).
+  - **Unloading:** `POST /v1/store/cards/:id/unload { amount, currency?, preview?, expected_amount? }` (PIN unless `preview`) moves money off an open card (not one BitoCard froze) to any wallet the customer holds at BitoCard's rate (`FxService.convert`), less the programme's unload fee. Set aside on the card first (`card_unload_lock`), then the issuer is asked; settled is `card_unload` into the wallet, refused puts it back on the card (`card_unload_returned`).
+  - **Closing a card with money on it:** allowed once no payment is held and nothing is moving (`card_has_pending`). When the issuer has closed the card (the holder, BitoCard or the issuer itself), its balance goes back to the US dollar wallet (`refundClosed`, a `termination_refund` movement, `card_unload`), again whenever a late reversal or refund adds to it.
+  - **Spending to the ledger** (`applyTransaction`, once per card and issuer ID, each entry referenced by the row):
+    - an authorisation holds money (`card_balance` to `card_authorised`);
+    - its settlement pays the merchant from `card_float`, with any difference from what was held put right;
+    - a reversal releases the hold, a merchant refund comes back to the card, and an issuer's fee is passed on at cost;
+    - a decline moves nothing, counts towards the card's declines and tells the holder why (`customer.card.declined`);
+    - spending beyond what BitoCard's books hold is recorded without moving money and finance told.
+    - Transactions are read back from the issuer on its `virtualcard.transaction` notifications, and swept hourly by the `cards` job (closed cards for 30 days).
+  - **Test mode:** `POST /v1/store/cards/:id/simulate { kind, amount?, authorisation_id?, merchant? }` (authorisation, settlement, purchase, reversal, refund, decline, fee, issuer_terminated) runs spending through the same path.
+  - **Activity:** `GET /v1/store/cards/:id/activity` gives loads, unloads and spending, newest first.
+  - **The float:** admin `GET /v1/admin/cards/float?mode` (finance, operations, support) gives each issuer's float, what is on cards, BitoCard's own balance there, the floor and the latest reconciliations. `POST /v1/admin/cards/float { mode, issuer, amount, reason }` (finance, step-up, audited `card.float_funded`) records money sent to an issuer (`card_float_funded`, from `provider_balance` under `manual`). Below the floor (`CARD_FLOAT_MIN_USD`), a real issuer's new cards and loads are paused (`card_service_busy`) and finance told once a day (`admin.card.float_low`); the sandbox issuer has no float.
+  - **The daily reconciliation** (job `card-reconciliation`, 03:30 UTC; `POST /v1/admin/cards/reconcile` runs it now): per issuer and mode, each open card's issuer balance against `card_balance`, the issuer's own balance against the float less what is on cards, and every movement settled in the last two days against its entry. Recorded in `card_reconciliations`; finance and operations told of any difference (`admin.card.reconciliation_mismatch`). Nothing is corrected automatically.
+  - **Notices:** `customer.card.funded`, `customer.card.load_failed`, `customer.card.unloaded`, `customer.card.declined`.
+  - **Not yet:** the monthly fee and a first load at creation (programmes default both to none), resellers' cut of card fees (phase 7a).
+- **Next, phase 4:** the customer screens (the app's Home cards, getting a card, the card page with loads, unloads and reveal; bitocard.com).
 
 ## Contents
 
@@ -284,7 +304,7 @@ Two layers, both needed for a live card:
 - **Events handled:** cardholder approved or rejected; card created, failed, frozen, unfrozen, terminated; funding and unload succeeded or failed; authorisation; settlement; reversal; refund; decline (with reason); fee; balance-low; 3DS/OTP (forwarded to the holder by push and SMS, never stored).
 - **Missed webhooks:** the `cards` job (every 5 minutes) reads back cards `creating`, movements `pending` or `unclear`, and each active card's transactions since its last sweep (paged and rate-limited).
 - **Daily reconciliation** (`card-reconciliation`, 03:30 UTC) checks three things:
-  - each card's issuer balance equals `card_balance` plus `card_authorised`;
+  - each card's balance at the issuer (what can be spent, held payments excluded) equals `card_balance`;
   - the issuer's float equals `card_float` minus the sum of card balances, or the equivalent the issuer reports (decided at G5);
   - every settled movement has its entry.
   Mismatches go to `card_reconciliations` and finance and operations are told (`admin.card.reconciliation_mismatch`). No automatic correction: finance fixes it with an audited adjustment.

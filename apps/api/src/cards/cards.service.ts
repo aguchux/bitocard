@@ -8,12 +8,13 @@ import { PrismaService } from '../database/prisma.service.js';
 import type { Card, Cardholder, CardStatus, LedgerMode, Reseller } from '../generated/prisma/client.js';
 import { IdentityService } from '../identity/identity.service.js';
 import { InboxService } from '../notifications/inbox.service.js';
-import { birthDateOf } from '../payments/payments.service.js';
+import { birthDateOf, testModeOnly } from '../payments/payments.service.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { CardIssuers } from './card-issuers.js';
+import { CardMoneyService, presentMovement } from './card-money.js';
 import { CardProgramsService, presentProgram, type ResolvedProgram } from './card-programs.js';
 import { CardWebhooksService } from './card-webhooks.js';
-import { cardReference, type CardholderInput, type CardIssuer, type IssuerCard, type IssuerCardholder, IssuerError } from './issuers/issuer.js';
+import { cardReference, type CardholderInput, type CardIssuer, type IssuerCard, type IssuerCardholder, IssuerError, type IssuerTransaction } from './issuers/issuer.js';
 
 /** Whoever is asking for a card: a store customer in their store's mode, and the seller the card is through. */
 export type CardHolderContext = {
@@ -52,7 +53,7 @@ const unavailableText: Record<CardsUnavailable, string> = {
 
 const unavailable = (reason: CardsUnavailable) => new ApiError(HttpStatus.FORBIDDEN, 'permission_error', reason, unavailableText[reason]);
 const notFound = () => new ApiError(HttpStatus.NOT_FOUND, 'not_found_error', 'resource_missing', 'No such card.');
-const conflict = (code: string, message: string) => new ApiError(HttpStatus.CONFLICT, 'conflict_error', code, message);
+const conflict = (code: string, message: string, param?: string) => new ApiError(HttpStatus.CONFLICT, 'conflict_error', code, message, param);
 const issuerBusy = () => new ApiError(HttpStatus.SERVICE_UNAVAILABLE, 'api_error', 'card_issuer_unavailable', 'We could not reach our card partner. Nothing has changed: try again in a moment.');
 
 /** The ledger accounts a card's money is in. */
@@ -80,7 +81,7 @@ export class EnrolInput {
 /**
  * Virtual cards for store customers (phase 2 of docs/BITOCARD_VIRTUAL_CARDS_PLAN.md): who may have one, enrolling the
  * cardholder with the issuer, and each card's life (made, frozen, unfrozen, closed, archived, its details shown).
- * Money onto and off cards, and the card fees, come in phase 3: until then a card can only be closed while empty.
+ * The money (fees, loads, unloads, spending, reconciliation) is `CardMoneyService`'s (phase 3).
  *
  * Every issuer call follows "unclear is not failed": a definite refusal is recorded at once; anything unclear leaves
  * the card as it was (freeze, unfreeze) or waiting (`creating`, `terminating`) for the `cards` job and the issuer's
@@ -100,6 +101,7 @@ export class CardsService implements OnModuleInit {
     private readonly identity: IdentityService,
     private readonly settings: SettingsService,
     private readonly inbox: InboxService,
+    private readonly cash: CardMoneyService,
   ) {}
 
   onModuleInit() {
@@ -260,8 +262,20 @@ export class CardsService implements OnModuleInit {
     return updated;
   }
 
-  /** Makes a new card. Shown only once the issuer confirms it; an unclear answer is read back by our reference. */
-  async create(context: CardHolderContext, input: { label?: string }) {
+  /** The wallet currencies the customer holds; `currency` must be one of them. */
+  private async heldWallet(context: CardHolderContext, currency: string | undefined) {
+    const { held } = await this.wallets.walletsOf(context.customer);
+    const chosen = (currency ?? 'USD').toUpperCase();
+    if (!held.includes(chosen)) throw new ApiError(HttpStatus.BAD_REQUEST, 'invalid_request_error', 'currency_not_held', `You have no ${chosen} wallet.`, 'currency');
+    return chosen;
+  }
+
+  /**
+   * Makes a new card. The creation fee is quoted first (`preview`), then taken from the chosen wallet in the same
+   * transaction that writes the card, and returned if the issuer refuses it. Shown only once the issuer confirms it;
+   * an unclear answer is read back by our reference.
+   */
+  async create(context: CardHolderContext, input: { label?: string; currency?: string; preview?: boolean; expected_amount?: number }) {
     const { issuer, program } = await this.ready(context);
     let holder = await this.cardholderOf(context);
     if (holder?.status === 'pending') holder = await this.refreshHolder(holder);
@@ -270,10 +284,18 @@ export class CardsService implements OnModuleInit {
     }
     const open = await this.prisma.card.count({ where: { cardholderId: holder.id, status: { in: openStatuses } } });
     if (open >= program.maxCardsPerHolder) throw conflict('card_limit_reached', `You can have ${program.maxCardsPerHolder} cards at a time. Close one first.`);
+    const currency = await this.heldWallet(context, input.currency);
+    const fee = await this.cash.creationQuote(program, currency);
+    if (input.preview) {
+      return { object: 'card_quote' as const, fee: Number(fee.fee), currency: 'USD', wallet: { amount: Number(fee.cost), currency: fee.currency }, rate: fee.rate };
+    }
+    if (input.expected_amount !== undefined && fee.cost > BigInt(input.expected_amount)) throw conflict('rate_changed', 'The fee changed. Check the new amount and try again.', 'expected_amount');
+    await this.cash.requireFloat(issuer.code, context.mode, 0n);
 
     const id = randomUUID();
-    const card = await this.prisma.card.create({
-      data: {
+    const card = await this.cash.createWithFee(
+      { customerId: context.customer.id, storeId: context.customer.storeId, country: context.country, mode: context.mode },
+      {
         id,
         cardholderId: holder.id,
         resellerId: context.seller.id,
@@ -285,7 +307,8 @@ export class CardsService implements OnModuleInit {
         brand: program.brand,
         label: input.label?.trim() || null,
       },
-    });
+      fee,
+    );
     const name = context.mode === 'live' ? await this.identity.customerVerifiedName(context.seller.id, context.mode, context.customer.id) : context.customer.name;
     try {
       const issued = await issuer.createCard({ cardholderId: holder.issuerCardholderId, reference: card.reference, nameOnCard: nameOnCard(name ?? context.customer.name), amountMinor: null });
@@ -338,8 +361,9 @@ export class CardsService implements OnModuleInit {
   }
 
   /**
-   * Closes the card for good. Until loads and unloads arrive (phase 3) only an empty card can be closed; then its
-   * balance will be moved to the wallet first. An unclear answer leaves it `terminating` until it is read back.
+   * Closes the card for good. Its balance goes back to the US dollar wallet once the issuer has closed it (the issuer
+   * returns it to BitoCard); payments still held or money still moving must finish first. An unclear answer leaves it
+   * `terminating` until it is read back.
    */
   async terminate(context: CardHolderContext, id: string) {
     const card = await this.own(context, id);
@@ -347,8 +371,8 @@ export class CardsService implements OnModuleInit {
     if (card.status !== 'active' && card.status !== 'frozen') throw conflict('card_not_active', 'This card cannot be closed now.');
     if (card.frozenBy && card.frozenBy !== 'holder') throw conflict('card_frozen_by_bitocard', 'We froze this card. Contact support to close it.');
     const money = (await this.money([card.id], card.mode)).get(card.id);
-    if (money && (money.balance > 0n || money.pending > 0n || money.loading > 0n)) {
-      throw conflict('card_has_balance', 'Move the money on this card to your wallet before closing it.');
+    if (money && (money.pending > 0n || money.loading > 0n)) {
+      throw conflict('card_has_pending', 'Payments on this card are still being settled, or money is moving. Try closing it again later.');
     }
     const issuer = this.issuers.byCode(card.issuer);
     if (!issuer || !card.issuerCardId) throw issuerBusy();
@@ -470,8 +494,82 @@ export class CardsService implements OnModuleInit {
         ...(status === 'terminated' && !card.terminatedAt ? { terminatedAt: new Date() } : {}),
       },
     });
-    if (updated.status !== card.status) await this.tell(card, updated);
+    if (updated.status !== card.status) {
+      if (updated.status === 'failed' && card.status === 'creating') await this.cash.returnCreationFee(updated);
+      await this.tell(card, updated);
+    }
+    if (updated.status === 'terminated') await this.cash.refundClosed(updated);
     return updated;
+  }
+
+  /** A load quoted (`preview`) or made, from the wallet in `currency` (withdrawable money only). */
+  async fund(context: CardHolderContext, id: string, input: { amount: number; currency?: string; preview?: boolean; expected_amount?: number }) {
+    const { program } = await this.ready(context);
+    const card = await this.own(context, id);
+    if (card.status !== 'active') throw conflict('card_not_active', card.status === 'frozen' ? 'Unfreeze the card to load it.' : 'Only an active card can be loaded.');
+    const currency = await this.heldWallet(context, input.currency);
+    const quote = await this.cash.fundQuote(card, program, { amount: input.amount, currency });
+    const shown = { object: 'card_load_quote' as const, card_id: card.id, amount: Number(quote.amount), fee: Number(quote.fee), total: Number(quote.total), currency: 'USD', wallet: { amount: Number(quote.cost), currency }, rate: quote.rate };
+    if (input.preview) return shown;
+    if (input.expected_amount !== undefined && quote.cost > BigInt(input.expected_amount)) throw conflict('rate_changed', 'The rate changed. Check the new amount and try again.', 'expected_amount');
+    const movement = await this.cash.fund(card, { customerId: context.customer.id, storeId: context.customer.storeId, country: context.country, mode: context.mode }, quote);
+    return { object: 'card_load' as const, movement: presentMovement(movement), card: await this.present(await this.prisma.card.findUniqueOrThrow({ where: { id: card.id } })) };
+  }
+
+  /** Money off the card into the wallet in `currency`, quoted first (`preview`). */
+  async unload(context: CardHolderContext, id: string, input: { amount: number; currency?: string; preview?: boolean; expected_amount?: number }) {
+    const card = await this.own(context, id);
+    if (card.status !== 'active' && card.status !== 'frozen') throw conflict('card_not_active', 'Money can only be moved off an open card.');
+    if (card.frozenBy && card.frozenBy !== 'holder') throw conflict('card_frozen_by_bitocard', 'We froze this card. Contact support to move its money.');
+    const program = await this.programs.resolve(card.issuer, context.country, context.mode);
+    if (!program) throw unavailable('cards_not_offered');
+    const currency = await this.heldWallet(context, input.currency);
+    const quote = await this.cash.unloadQuote(card, program, { amount: input.amount, currency });
+    const shown = { object: 'card_unload_quote' as const, card_id: card.id, amount: Number(quote.amount), fee: Number(quote.fee), currency: 'USD', wallet: { amount: Number(quote.gets), currency }, rate: quote.rate };
+    if (input.preview) return shown;
+    if (input.expected_amount !== undefined && quote.gets < BigInt(input.expected_amount)) throw conflict('rate_changed', 'The rate changed. Check the new amount and try again.', 'expected_amount');
+    const movement = await this.cash.unload(card, quote);
+    return { object: 'card_unload' as const, movement: presentMovement(movement), card: await this.present(await this.prisma.card.findUniqueOrThrow({ where: { id: card.id } })) };
+  }
+
+  /** The card's loads, unloads and spending, newest first. */
+  async activity(context: CardHolderContext, id: string) {
+    return this.cash.activity(await this.own(context, id));
+  }
+
+  /**
+   * Test mode only: card spending (and an issuer closing the card) as the issuer would report it, through the same path
+   * as real transactions, so every ledger step can be tried.
+   */
+  async simulate(context: CardHolderContext, id: string, input: { kind: 'authorisation' | 'settlement' | 'purchase' | 'reversal' | 'refund' | 'decline' | 'fee' | 'issuer_terminated'; amount?: number; authorisation_id?: string; merchant?: string }) {
+    if (context.mode !== 'test') throw testModeOnly();
+    const card = await this.own(context, id);
+    if (input.kind === 'issuer_terminated') {
+      const after = await this.apply(card, { id: card.issuerCardId ?? '', reference: card.reference, status: 'terminated', brand: card.brand, last4: card.last4, expMonth: card.expMonth, expYear: card.expYear, balanceMinor: 0n, reason: 'Closed by our card partner after repeated declines.' });
+      return this.present(after);
+    }
+    if (!card.issuerCardId) throw conflict('card_not_active', 'This card is not ready.');
+    const parent = input.authorisation_id ? await this.prisma.cardTransaction.findFirst({ where: { id: input.authorisation_id, cardId: card.id } }) : null;
+    if (input.authorisation_id && !parent) throw notFound();
+    const amount = BigInt(input.amount ?? (parent ? Number(parent.amountMinor) : 0));
+    if (amount <= 0n && input.kind !== 'decline') throw new ApiError(HttpStatus.BAD_REQUEST, 'invalid_request_error', 'parameter_missing', 'Give an amount in US cents.', 'amount');
+    const item: IssuerTransaction = {
+      id: `sbx_tx_${randomUUID().replace(/-/g, '')}`,
+      cardId: card.issuerCardId,
+      kind: input.kind === 'purchase' ? 'authorisation' : input.kind,
+      status: input.kind === 'purchase' ? 'settled' : input.kind === 'decline' ? 'declined' : input.kind === 'authorisation' ? 'pending' : input.kind === 'reversal' ? 'reversed' : 'settled',
+      amountMinor: amount,
+      merchantAmountMinor: amount,
+      merchantCurrency: 'USD',
+      merchantName: input.merchant ?? 'Sandbox merchant',
+      merchantCountry: 'US',
+      mcc: '5734',
+      declineReason: input.kind === 'decline' ? 'Insufficient balance on the card.' : null,
+      parentId: parent?.issuerTransactionId ?? null,
+      at: new Date(),
+    };
+    const row = await this.cash.applyTransaction(card, item);
+    return { object: 'card_simulation' as const, transaction_id: row?.id ?? null, card: await this.present(await this.prisma.card.findUniqueOrThrow({ where: { id: card.id } })) };
   }
 
   private async tell(before: Card, card: Card) {
@@ -539,7 +637,6 @@ export function presentCardholder(holder: Cardholder) {
 }
 
 export function presentCard(card: Card, money: { balance: bigint; pending: bigint; loading: bigint } = { balance: 0n, pending: 0n, loading: 0n }) {
-  const empty = money.balance === 0n && money.pending === 0n && money.loading === 0n;
   const byHolder = !card.frozenBy || card.frozenBy === 'holder';
   return {
     object: 'card' as const,
@@ -559,7 +656,9 @@ export function presentCard(card: Card, money: { balance: bigint; pending: bigin
     can_freeze: card.status === 'active',
     can_unfreeze: card.status === 'frozen' && byHolder,
     can_reveal: card.status === 'active' || card.status === 'frozen',
-    can_terminate: (card.status === 'active' || card.status === 'frozen') && byHolder && empty,
+    can_terminate: (card.status === 'active' || card.status === 'frozen') && byHolder && money.pending === 0n && money.loading === 0n,
+    can_fund: card.status === 'active',
+    can_unload: (card.status === 'active' || card.status === 'frozen') && byHolder && money.balance > 0n,
     can_archive: (card.status === 'terminated' || card.status === 'failed') && !card.archivedAt,
     archived: Boolean(card.archivedAt),
     created_at: card.createdAt.toISOString(),

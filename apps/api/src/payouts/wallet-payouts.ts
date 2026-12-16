@@ -45,6 +45,10 @@ export const openDeliveries = ['SCHEDULED', 'PENDING', 'FAILED'];
 export const withdrawableEntryTypes = ['customer_top_up', 'customer_deposit', 'funding_release', 'gift_card_sale', 'airtime_sale'];
 const payoutType = 'customer_wallet_payout';
 const reversalType = 'customer_wallet_payout_reversal';
+/** Money loaded onto a virtual card (with its funding fee) leaves BitoCard like a withdrawal, so it is counted as one. */
+export const cardOutTypes = ['card_fund'];
+/** Money back from a card (a refused load, an unload, a closed card's balance) is withdrawable again at once. */
+export const cardBackTypes = ['card_fund_returned', 'card_unload'];
 
 const maxAccounts = 3;
 const coolingOffMs = 24 * 60 * 60 * 1000;
@@ -157,15 +161,15 @@ export class CustomerWalletPayoutsService {
     const accountId = walletId ?? (await this.ledger.accountId(mode, { kind: 'customer_wallet', currency, customerId }));
     const account = await db.ledgerAccount.findUniqueOrThrow({ where: { id: accountId } });
     const cutoff = new Date(Date.now() - Math.max(holdDays, 0) * dayMs);
-    const payouts = [payoutType, reversalType];
+    const payouts = [payoutType, reversalType, ...cardOutTypes, ...cardBackTypes];
     // One after another: inside a transaction the queries share its one connection.
     const total = async (where: Prisma.LedgerPostingWhereInput) => sum(await db.ledgerPosting.aggregate({ where: { accountId, ...where }, _sum: { amountMinor: true } }));
     const matured = await total({ amountMinor: { lt: 0n }, entry: { type: { in: withdrawableEntryTypes }, createdAt: { lte: cutoff } } });
     const waiting = await total({ amountMinor: { lt: 0n }, entry: { type: { in: withdrawableEntryTypes }, createdAt: { gt: cutoff } } });
     const other = await total({ amountMinor: { lt: 0n }, entry: { type: { notIn: [...withdrawableEntryTypes, ...payouts] } } });
     const spent = await total({ amountMinor: { gt: 0n }, entry: { type: { notIn: payouts } } });
-    const withdrawn = await total({ amountMinor: { gt: 0n }, entry: { type: payoutType } });
-    const returned = await total({ amountMinor: { lt: 0n }, entry: { type: reversalType } });
+    const withdrawn = await total({ amountMinor: { gt: 0n }, entry: { type: { in: [payoutType, ...cardOutTypes] } } });
+    const returned = await total({ amountMinor: { lt: 0n }, entry: { type: { in: [reversalType, ...cardBackTypes] } } });
     // Spending takes the spend-only money first, then money already past its hold.
     const fromWithdrawable = spent + other > 0n ? spent + other : 0n;
     const net = -matured - fromWithdrawable - (withdrawn + returned);

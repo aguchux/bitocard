@@ -12,6 +12,7 @@ export const jobOwners: Readonly<Record<string, Product>> = {
   'supplier-sync': 'bitocard',
   'supplier-webhooks': 'bitocard',
   cards: 'bitocard',
+  'card-reconciliation': 'bitocard',
   vpn: 'bitocard',
   'vpn-reconcile': 'bitocard',
   'gift-card-sales': 'bitocard',

@@ -51,6 +51,7 @@ import { TicketsService } from '../support/tickets.service.js';
 import { ShopAssistantsService } from '../classifieds/assistant/shop-assistants.service.js';
 import { jobRunsFor } from '../products/jobs.js';
 import { CardWebhooksService } from '../cards/card-webhooks.js';
+import { CardMoneyService } from '../cards/card-money.js';
 import { CardsService } from '../cards/cards.service.js';
 
 /**
@@ -112,6 +113,7 @@ export class CronController {
     requestLogs: RequestLogsService,
     cardWebhooks: CardWebhooksService,
     cards: CardsService,
+    cardMoney: CardMoneyService,
   ) {
     this.jobs = {
       /** Hourly. */
@@ -189,8 +191,13 @@ export class CronController {
       identity: async () => ({ ...(await identity.checkOpen()), verify: await kyc.job() }),
       /** Every 5 minutes: retry supplier notifications that are due, and drop old processed ones. */
       'supplier-webhooks': () => supplierWebhooks.processDue(),
-      /** Every 5 minutes: card issuers' notifications not yet processed, and cards and cardholders waiting on the issuer read back. */
-      cards: async () => ({ notifications: await cardWebhooks.processDue(), ...(await cards.job()) }),
+      /**
+       * Every 5 minutes: card issuers' notifications not yet processed, cards and cardholders waiting on the issuer read
+       * back, unclear loads and unloads checked, and cards' transactions swept.
+       */
+      cards: async () => ({ notifications: await cardWebhooks.processDue(), ...(await cards.job()), money: await cardMoney.job() }),
+      /** Daily: each card issuer's balances against BitoCard's books. */
+      'card-reconciliation': () => cardMoney.reconcile(),
       /** Daily: delete events older than 30 days and expired rotated secrets. */
       'webhooks-cleanup': async () => ({ ...(await webhooks.purge()), ...(await requestLogs.purge()) }),
       /** Every 5 minutes: retry push notifications that are due (pushes start right after each notification). */
