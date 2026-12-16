@@ -443,6 +443,8 @@ model Reseller {
   /// Who collects their hosted stores' customer payments: `own` (their own payment gateway, where they may use and have
   /// one, switched on for them or their market) or `bitocard` (BitoCard's gateways, the money reaching their wallet).
   paymentCollector       String                 @default("own") @map("payment_collector")
+  /// Their markup on BitoCard's virtual card fees for their stores' customers (basis points, held to the market's markup cap).
+  cardFeeMarkupBps       Int                    @default(0) @map("card_fee_markup_bps")
   name                   String
   /// ISO 3166-1 alpha-2 (NG, GH, KE during the pilot). Set at sign-up or during onboarding.
   country                String?                @db.Char(2)
@@ -6118,37 +6120,37 @@ enum CardWebhookStatus {
 
 /// What is offered in a market, by which issuer, and at what price (US cents; set by finance).
 model CardProgram {
-  id                 String     @id @default(uuid()) @db.Uuid
-  issuer             String
-  country            String     @db.Char(2)
-  mode               LedgerMode
-  enabled            Boolean    @default(false)
+  id                       String     @id @default(uuid()) @db.Uuid
+  issuer                   String
+  country                  String     @db.Char(2)
+  mode                     LedgerMode
+  enabled                  Boolean    @default(false)
   /// visa or mastercard, as the issuer's programme gives.
-  brand              String     @default("visa")
+  brand                    String     @default("visa")
   /// The issuer's own programme name (Bitnob: prepaid, prepaid_platinum…).
-  issuerProgram      String?    @map("issuer_program")
-  maxCardsPerHolder  Int        @default(3) @map("max_cards_per_holder")
-  minLoadCents       Int        @default(500) @map("min_load_cents")
-  maxBalanceCents    Int        @default(250000) @map("max_balance_cents")
-  dailyLoadCents     Int        @default(250000) @map("daily_load_cents")
-  monthlyLoadCents   Int        @default(1000000) @map("monthly_load_cents")
-  creationFeeCents   Int        @default(300) @map("creation_fee_cents")
+  issuerProgram            String?    @map("issuer_program")
+  maxCardsPerHolder        Int        @default(3) @map("max_cards_per_holder")
+  minLoadCents             Int        @default(500) @map("min_load_cents")
+  maxBalanceCents          Int        @default(250000) @map("max_balance_cents")
+  dailyLoadCents           Int        @default(250000) @map("daily_load_cents")
+  monthlyLoadCents         Int        @default(1000000) @map("monthly_load_cents")
+  creationFeeCents         Int        @default(300) @map("creation_fee_cents")
   /// Funding fee in basis points of the amount loaded, with a minimum.
-  fundingFeeBps      Int        @default(150) @map("funding_fee_bps")
-  fundingFeeMinCents Int        @default(100) @map("funding_fee_min_cents")
-  monthlyFeeCents    Int        @default(0) @map("monthly_fee_cents")
-  unloadFeeCents     Int        @default(0) @map("unload_fee_cents")
+  fundingFeeBps            Int        @default(150) @map("funding_fee_bps")
+  fundingFeeMinCents       Int        @default(100) @map("funding_fee_min_cents")
+  monthlyFeeCents          Int        @default(0) @map("monthly_fee_cents")
+  unloadFeeCents           Int        @default(0) @map("unload_fee_cents")
   /// Declines the issuer allows before it terminates a card (Bitnob: 2 to 11, 3 by default).
-  declineLimit       Int        @default(3) @map("decline_limit")
+  declineLimit             Int        @default(3) @map("decline_limit")
   /// New holders (their first 30 days, until 3 loads have succeeded) load at most this a day and hold at most this on a card.
-  newHolderDailyLoadCents  Int      @default(50000) @map("new_holder_daily_load_cents")
-  newHolderMaxBalanceCents Int      @default(50000) @map("new_holder_max_balance_cents")
+  newHolderDailyLoadCents  Int        @default(50000) @map("new_holder_daily_load_cents")
+  newHolderMaxBalanceCents Int        @default(50000) @map("new_holder_max_balance_cents")
   /// Loads a holder may make a day, across their cards.
-  holderDailyLoads   Int        @default(5) @map("holder_daily_loads")
+  holderDailyLoads         Int        @default(5) @map("holder_daily_loads")
   /// Merchant category codes the cards never pay (gambling, crypto and money transfer); the holder cannot unblock them.
-  blockedMccs        String[]   @default(["4829", "6051", "6540", "7800", "7801", "7802", "7995"]) @map("blocked_mccs")
-  createdAt          DateTime   @default(now()) @map("created_at")
-  updatedAt          DateTime   @updatedAt @map("updated_at")
+  blockedMccs              String[]   @default(["4829", "6051", "6540", "7800", "7801", "7802", "7995"]) @map("blocked_mccs")
+  createdAt                DateTime   @default(now()) @map("created_at")
+  updatedAt                DateTime   @updatedAt @map("updated_at")
 
   @@unique([issuer, country, mode])
   @@map("card_programs")
@@ -6188,41 +6190,43 @@ model Cardholder {
 
 /// One virtual card. `balanceMinor` mirrors the ledger's `card_balance` for lists; the ledger is the truth.
 model Card {
-  id           String            @id @default(uuid()) @db.Uuid
-  cardholderId String            @map("cardholder_id") @db.Uuid
-  resellerId   String            @map("reseller_id") @db.Uuid
-  storeId      String?           @map("store_id") @db.Uuid
-  mode         LedgerMode
-  issuer       String
-  issuerCardId String?           @map("issuer_card_id")
+  id                  String            @id @default(uuid()) @db.Uuid
+  cardholderId        String            @map("cardholder_id") @db.Uuid
+  resellerId          String            @map("reseller_id") @db.Uuid
+  storeId             String?           @map("store_id") @db.Uuid
+  mode                LedgerMode
+  issuer              String
+  issuerCardId        String?           @map("issuer_card_id")
   /// Our reference with the issuer (bc_vc_…): an unclear create is found again by it, never made twice.
-  reference    String            @unique
-  status       CardStatus        @default(creating)
-  brand        String?
-  last4        String?           @db.Char(4)
-  expMonth     Int?              @map("exp_month")
-  expYear      Int?              @map("exp_year")
+  reference           String            @unique
+  status              CardStatus        @default(creating)
+  brand               String?
+  last4               String?           @db.Char(4)
+  expMonth            Int?              @map("exp_month")
+  expYear             Int?              @map("exp_year")
   /// The holder's own name for it (Shopping, Subscriptions…).
-  label        String?
-  currency     String            @default("USD") @db.Char(3)
-  balanceMinor BigInt            @default(0) @map("balance_minor")
-  limits       Json?
-  frozenBy     String?           @map("frozen_by")
-  declineCount Int               @default(0) @map("decline_count")
-  statusReason String?           @map("status_reason")
-  lastSweptAt  DateTime?         @map("last_swept_at")
+  /// The reseller's part of the creation fee (their markup, US cents), paid into their earnings once the card is made.
+  creationMarkupMinor BigInt            @default(0) @map("creation_markup_minor")
+  label               String?
+  currency            String            @default("USD") @db.Char(3)
+  balanceMinor        BigInt            @default(0) @map("balance_minor")
+  limits              Json?
+  frozenBy            String?           @map("frozen_by")
+  declineCount        Int               @default(0) @map("decline_count")
+  statusReason        String?           @map("status_reason")
+  lastSweptAt         DateTime?         @map("last_swept_at")
   /// Hidden from the holder's list (terminated with nothing on it); kept in the records.
-  archivedAt   DateTime?         @map("archived_at")
-  terminatedAt DateTime?         @map("terminated_at")
-  createdAt    DateTime          @default(now()) @map("created_at")
-  updatedAt    DateTime          @updatedAt @map("updated_at")
-  cardholder   Cardholder        @relation(fields: [cardholderId], references: [id])
-  reseller     Reseller          @relation(fields: [resellerId], references: [id])
-  store        Store?            @relation(fields: [storeId], references: [id])
-  movements    CardMovement[]
-  transactions CardTransaction[]
-  reveals      CardReveal[]
-  disputes     CardDispute[]
+  archivedAt          DateTime?         @map("archived_at")
+  terminatedAt        DateTime?         @map("terminated_at")
+  createdAt           DateTime          @default(now()) @map("created_at")
+  updatedAt           DateTime          @updatedAt @map("updated_at")
+  cardholder          Cardholder        @relation(fields: [cardholderId], references: [id])
+  reseller            Reseller          @relation(fields: [resellerId], references: [id])
+  store               Store?            @relation(fields: [storeId], references: [id])
+  movements           CardMovement[]
+  transactions        CardTransaction[]
+  reveals             CardReveal[]
+  disputes            CardDispute[]
 
   @@unique([issuer, mode, issuerCardId])
   @@index([cardholderId])
@@ -6245,6 +6249,8 @@ model CardMovement {
   sourceAmountMinor BigInt             @map("source_amount_minor")
   rate              String?
   feeMinor          BigInt             @default(0) @map("fee_minor")
+  /// The reseller's part of `feeMinor` (their markup), paid into their earnings once the movement settles.
+  feeMarkupMinor    BigInt             @default(0) @map("fee_markup_minor")
   status            CardMovementStatus @default(pending)
   issuerMovementId  String?            @map("issuer_movement_id")
   attempts          Int                @default(0)

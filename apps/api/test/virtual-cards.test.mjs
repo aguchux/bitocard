@@ -6,6 +6,7 @@
 // to the ledger, a closed card's balance returned, the daily reconciliation and the float.
 // Phase 5: admin Orders > Virtual cards. Phase 6: new holders’ limits, loads a day, blocked merchant categories, the
 // decline guard, suspended and fraud accounts’ cards, Helen’s card signals, and holders’ disputes of card payments.
+// Phase 7a: cards on resellers' stores, with the reseller's markup on fees paid into their earnings, and SHQ's Cards.
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
@@ -270,13 +271,14 @@ describe('issuers’ notifications', () => {
 });
 
 /** A bitocard.com customer with a confirmed email and a transaction PIN. */
-function shopperClient() {
+function shopperClient(store = null) {
   let token = null;
   let pin = null;
   const request = async (method, path, body, { withPin = true } = {}) => {
     const res = await fetch(`${server.base}${path}`, {
       method,
       headers: {
+        ...(store ? { 'bitocard-store': store } : {}),
         ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
         ...(token ? { 'bitocard-customer-session': token } : {}),
         ...(token && pin && withPin ? { 'bitocard-transaction-pin': pin } : {}),
@@ -298,8 +300,8 @@ function shopperClient() {
 }
 
 let shoppers = 0;
-async function shopper(name = 'Ada Okafor') {
-  const browser = shopperClient();
+async function shopper(name = 'Ada Okafor', store = null) {
+  const browser = shopperClient(store);
   const email = `cards${(shoppers += 1)}-${Date.now()}@example.com`;
   const signup = await browser.post('/v1/store/account/signup', { name, email, password: 'correct horse battery', country: 'NG' });
   assert.equal(signup.status, 201, JSON.stringify(signup.json));
@@ -973,5 +975,120 @@ describe('card risk and disputes', () => {
     assert.deepEqual([lost.json.status, lost.json.fee, lost.json.holder_at_fault], ['lost', 1_500, true]);
     assert.equal((await cardRow(card.id)).balanceMinor, 1_500n);
     assert.equal((await prisma.dispute.findUniqueOrThrow({ where: { id: other.json.dispute_id } })).outcome, 'card_declined');
+  });
+});
+
+describe('cards on resellers’ stores', () => {
+  before(async () => {
+    if (!(await prisma.featureSwitch.findFirst({ where: { key: 'virtual_cards', resellerId: null, countryCode: null } }))) await prisma.featureSwitch.create({ data: { key: 'virtual_cards', enabled: true } });
+  });
+
+  test('their customers pay BitoCard’s fees plus the reseller’s markup, paid into the reseller’s earnings; SHQ shows the cards', async t => {
+    const admin = await adminClient(server);
+    const owner = await resellerClient(server);
+    await owner.browser.post('/v1/auth/email/verify', { code: await lastEmailCode(server.app, owner.email) });
+    await prisma.reseller.update({ where: { id: owner.resellerId }, data: { status: 'active', country: 'NG' } });
+    const subdomain = `cards${Date.now().toString(36)}`.slice(0, 30);
+    const store = await owner.browser.post('/v1/stores', { name: 'Ada Cards', subdomain });
+    assert.equal(store.status, 201, JSON.stringify(store.json));
+    assert.equal((await owner.browser.post(`/v1/stores/${store.json.id}/publish`)).status, 200);
+    const sandbox = { 'bitocard-mode': 'test' };
+    const shq = () => owner.browser.get('/v1/hosted-cards', sandbox);
+
+    // Off for resellers until an admin switches it on: SHQ says why and the store offers nothing.
+    let view = await shq();
+    assert.equal(view.status, 200, JSON.stringify(view.json));
+    assert.deepEqual([view.json.available, view.json.reason, view.json.stores[0].offered], [false, 'not_enabled', false]);
+    const early = await shopper('Bola Store', subdomain);
+    assert.equal((await early.browser.get('/v1/store/cards')).json.reason, 'cards_not_enabled');
+    assert.equal((await admin.put('/v1/admin/switches/reseller_virtual_cards', { reseller_id: owner.resellerId, enabled: true })).status, 200);
+
+    // The markup: at most the market's markup cap (and 100%), owners and admins only.
+    assert.equal((await owner.browser.put('/v1/hosted-cards/markup', { markup_bps: 20_000 })).status, 400);
+    await prisma.country.update({ where: { code: 'NG' }, data: { markupCapPercent: 20 } });
+    t.after(() => prisma.country.update({ where: { code: 'NG' }, data: { markupCapPercent: 100 } }));
+    const capped = await owner.browser.put('/v1/hosted-cards/markup', { markup_bps: 5_000 });
+    assert.deepEqual([capped.status, capped.json.error?.code], [400, 'markup_above_cap']);
+    await prisma.country.update({ where: { code: 'NG' }, data: { markupCapPercent: 100 } });
+    const set = await owner.browser.put('/v1/hosted-cards/markup', { markup_bps: 5_000 });
+    assert.equal(set.status, 200, JSON.stringify(set.json));
+    assert.deepEqual([set.json.markup_bps, set.json.cap_bps, set.json.effective_bps], [5_000, 10_000, 5_000]);
+    assert.ok(await prisma.auditLog.findFirst({ where: { action: 'reseller.card_markup_set', targetId: owner.resellerId } }));
+
+    view = await shq();
+    assert.deepEqual([view.json.available, view.json.stores[0].offered], [true, true]);
+    // BitoCard's US$3 creation fee and 1.5% (at least US$1) funding fee; the customer pays half as much again.
+    assert.deepEqual([view.json.fees.bitocard.creation, view.json.fees.customers.creation, view.json.fees.customers.funding_bps], [300, 450, 225]);
+
+    // The store's customer: the fees shown and charged with the markup.
+    const { browser, id } = await shopper('Chi Store', subdomain);
+    const summary = await browser.get('/v1/store/cards');
+    assert.equal(summary.json.available, true, JSON.stringify(summary.json));
+    assert.equal(summary.json.program.fees.creation, 450);
+    await browser.post('/v1/store/cards/cardholder', details);
+    const quote = await browser.post('/v1/store/cards', { preview: true }, { withPin: false });
+    assert.equal(quote.json.fee, 450, JSON.stringify(quote.json));
+    const made = await browser.post('/v1/store/cards', {});
+    assert.equal(made.status, 201, JSON.stringify(made.json));
+    assert.equal(made.json.status, 'active');
+    assert.equal(await walletBalance(id, 'USD'), 9_550n);
+    const card = await prisma.card.findUniqueOrThrow({ where: { id: made.json.id } });
+    assert.deepEqual([card.resellerId, card.creationMarkupMinor], [owner.resellerId, 150n]);
+
+    // The reseller's US$1.50 is paid into their held earnings in naira, released after the payout hold.
+    const creationLot = await prisma.earningsLot.findUniqueOrThrow({ where: { reference: `card_fee:create:${card.id}` } });
+    assert.equal(creationLot.currency, 'NGN');
+    assert.ok(creationLot.amountMinor > 200_000n && creationLot.amountMinor <= 225_000n, String(creationLot.amountMinor));
+    assert.ok(creationLot.releaseAt > new Date());
+    const cut = await prisma.journalEntry.findUniqueOrThrow({ where: { reference: `card_fee_cut:create:${card.id}` }, include: { postings: { include: { account: true } } } });
+    assert.equal(cut.resellerId, owner.resellerId);
+    assert.equal(cut.postings.find(row => row.account.kind === 'card_revenue').amountMinor, 150n, 'out of BitoCard’s card fees');
+    // Paid once, however often the card is read back.
+    await money.payCreationCut(card);
+    assert.equal(await prisma.earningsLot.count({ where: { reference: `card_fee:create:${card.id}` } }), 1);
+
+    // A US$50 load: BitoCard's fee is US$1 (its minimum), the customer pays US$1.50.
+    const load = await browser.post(`/v1/store/cards/${card.id}/fund`, { amount: 5_000, preview: true }, { withPin: false });
+    assert.deepEqual([load.json.fee, load.json.total], [150, 5_150], JSON.stringify(load.json));
+    const loaded = await browser.post(`/v1/store/cards/${card.id}/fund`, { amount: 5_000 });
+    assert.equal(loaded.json.movement.status, 'succeeded', JSON.stringify(loaded.json));
+    const movement = await prisma.cardMovement.findUniqueOrThrow({ where: { id: loaded.json.movement.id } });
+    assert.equal(movement.feeMarkupMinor, 50n);
+    assert.ok(await prisma.earningsLot.findUnique({ where: { reference: `card_fee:fund:${movement.id}` } }));
+
+    // A load the issuer refuses (13 cents) pays the reseller nothing.
+    await spaceLoads(card.id);
+    const refused = await browser.post(`/v1/store/cards/${card.id}/fund`, { amount: 1_013 });
+    assert.equal(refused.json.movement.status, 'failed', JSON.stringify(refused.json));
+    assert.equal(await prisma.earningsLot.count({ where: { reference: `card_fee:fund:${refused.json.movement.id}` } }), 0);
+
+    // SHQ: the card with what it earned the reseller, never its expiry or number; its story and disputes.
+    view = await shq();
+    assert.equal(view.json.totals.open_cards, 1);
+    const row = view.json.cards.find(item => item.id === card.id);
+    assert.deepEqual([row.markup_earned, row.balance, row.customer.id, row.store.name], [200, 5_000, id, 'Ada Cards']);
+    assert.equal(row.exp_month, undefined);
+    assert.equal(view.json.earned.find(item => item.currency === 'NGN').held > 0, true);
+    assert.equal((await owner.browser.get(`/v1/hosted-cards?q=${row.last4}`, sandbox)).json.cards.some(item => item.id === card.id), true);
+    assert.equal((await owner.browser.get('/v1/hosted-cards?status=terminated', sandbox)).json.cards.length, 0);
+    const detail = await owner.browser.get(`/v1/hosted-cards/${card.id}`, sandbox);
+    assert.equal(detail.status, 200, JSON.stringify(detail.json));
+    assert.ok(detail.json.activity.some(item => item.kind === 'fund'));
+    assert.deepEqual(detail.json.disputes, []);
+    assert.equal(JSON.stringify(detail.json).includes('exp_year'), false);
+    // Another reseller sees nothing of it; live has none.
+    const other = await resellerClient(server);
+    assert.equal((await other.browser.get(`/v1/hosted-cards/${card.id}`, sandbox)).status, 404);
+    assert.equal((await owner.browser.get('/v1/hosted-cards')).json.cards.length, 0);
+
+    // The P&L counts the markup as revenue; BitoCard's admin sees what was paid out of its card fees.
+    const range = `from=${new Date(Date.now() - 86_400_000).toISOString().slice(0, 10)}&to=${new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)}`;
+    const pnl = await owner.browser.get(`/v1/reports/pnl?${range}&currency=NGN`, sandbox);
+    assert.ok(pnl.json.breakdown.find(item => item.kind === 'card_fees').amount > 0, JSON.stringify(pnl.json));
+    const overview = await admin.get('/v1/admin/cards/overview?mode=test&days=7');
+    assert.ok(overview.json.period.resellers_markup >= 200, JSON.stringify(overview.json.period));
+
+    // bitocard.com's own customers pay BitoCard's fees only.
+    assert.equal((await (await shopper('Dayo House')).browser.get('/v1/store/cards')).json.program.fees.creation, 300);
   });
 });

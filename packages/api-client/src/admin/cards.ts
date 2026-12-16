@@ -100,6 +100,8 @@ export type AdminCardOverview = {
     declines: number;
     decline_rate: number;
     fees_earned: number;
+    /** Resellers' markup on card fees paid out of them (already taken off `fees_earned`). */
+    resellers_markup?: number;
     issuer_costs: number;
     margin: number;
   };

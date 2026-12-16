@@ -193,3 +193,36 @@ export class AdminCardProgramsController {
     return this.programs.save(adminId(caller), issuer, country.toUpperCase(), mode, body);
   }
 }
+
+/** Markups above this are never allowed on card fees, whatever the market's cap (the Markup Protection Scheme's most). */
+export const maxCardFeeMarkupBps = 10_000;
+
+/**
+ * A reseller's markup on card fees as it applies now: their setting held to their market's markup cap (and 100%).
+ * BitoCard's own stores (house accounts) add none.
+ */
+export async function cardFeeMarkup(prisma: Pick<PrismaService, 'country'>, reseller: { house: boolean; country: string | null; cardFeeMarkupBps: number }) {
+  if (reseller.house) return { markup_bps: 0, cap_bps: 0, effective_bps: 0 };
+  const country = reseller.country ? await prisma.country.findUnique({ where: { code: reseller.country }, select: { markupCapPercent: true } }) : null;
+  const cap = Math.min((country?.markupCapPercent ?? 100) * 100, maxCardFeeMarkupBps);
+  return { markup_bps: reseller.cardFeeMarkupBps, cap_bps: cap, effective_bps: Math.min(reseller.cardFeeMarkupBps, cap) };
+}
+
+/** One of BitoCard's fees with a markup on it (rounded up, as charged). */
+const markedUp = (fee: number, bps: number) => (fee > 0 && bps > 0 ? fee + Math.ceil((fee * bps) / 10_000) : fee);
+
+/**
+ * The programme as a reseller's store's customer sees it: every fee with the reseller's markup on it. The funding fee's
+ * share is shown marked up too; the exact fee on each load is quoted (BitoCard's fee, then the markup on it).
+ */
+export function markedUpProgram(program: ResolvedProgram, bps: number): ResolvedProgram {
+  if (bps <= 0) return program;
+  return {
+    ...program,
+    creationFeeCents: markedUp(program.creationFeeCents, bps),
+    fundingFeeBps: markedUp(program.fundingFeeBps, bps),
+    fundingFeeMinCents: markedUp(program.fundingFeeMinCents, bps),
+    monthlyFeeCents: markedUp(program.monthlyFeeCents, bps),
+    unloadFeeCents: markedUp(program.unloadFeeCents, bps),
+  };
+}

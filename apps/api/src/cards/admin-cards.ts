@@ -93,7 +93,7 @@ export class AdminCardsService {
     const days = input.days ?? 30;
     const from = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - (days - 1) * dayMs);
     const range = { gte: from, lte: now };
-    const [statusRows, holderRows, created, movements, transactions, revenue, costs, terminated, unclear, floats] = await Promise.all([
+    const [statusRows, holderRows, created, movements, transactions, revenue, costs, terminated, unclear, floats, cuts] = await Promise.all([
       this.prisma.card.groupBy({ by: ['status'], where: { mode }, _count: { _all: true } }),
       this.prisma.cardholder.groupBy({ by: ['status'], where: { mode }, _count: { _all: true } }),
       this.prisma.card.findMany({ where: { mode, createdAt: range }, select: { createdAt: true, status: true, reseller: { select: { house: true } }, cardholder: { select: { customer: { select: { country: true } } } } }, take: 50_000 }),
@@ -104,6 +104,7 @@ export class AdminCardsService {
       this.prisma.card.count({ where: { mode, terminatedAt: range } }),
       this.prisma.cardMovement.count({ where: { mode, status: { in: ['pending', 'unclear'] }, createdAt: { lt: new Date(now.getTime() - unclearAfterMs) } } }),
       this.cash.floatReport(mode),
+      this.prisma.ledgerPosting.aggregate({ _sum: { amountMinor: true }, where: { account: { mode, kind: 'card_revenue' }, entry: { type: 'card_fee_cut', createdAt: range } } }),
     ]);
     const count = (rows: { status: string; _count: { _all: number } }[], status: string) => rows.find(row => row.status === status)?._count._all ?? 0;
     const sum = (rows: { amountMinor: bigint }[]) => rows.reduce((total, row) => total + row.amountMinor, 0n);
@@ -166,6 +167,8 @@ export class AdminCardsService {
         declines,
         decline_rate: attempts ? Math.round((declines / attempts) * 1000) / 10 : 0,
         fees_earned: minor(earned),
+        /** Resellers' markup on card fees paid out of the fees (already taken off `fees_earned`). */
+        resellers_markup: minor(cuts._sum.amountMinor ?? 0n),
         issuer_costs: minor(spentOnCosts),
         margin: minor(earned - spentOnCosts),
       },

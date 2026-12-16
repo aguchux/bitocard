@@ -47,6 +47,15 @@ const rateText = (walletAmount: bigint, currency: string, usdAmount: bigint) =>
     ? '1'
     : new Prisma.Decimal(walletAmount.toString()).div(new Prisma.Decimal(10).pow(digits(currency))).div(new Prisma.Decimal(usdAmount.toString()).div(100)).toSignificantDigits(8).toString();
 
+/**
+ * A reseller's markup on one of BitoCard's card fees (rounded up): their part of what their store's customer pays.
+ * Nothing on a fee BitoCard does not charge.
+ */
+export function feeMarkup(fee: bigint, markupBps: number) {
+  if (fee <= 0n || markupBps <= 0) return 0n;
+  return (fee * BigInt(markupBps) + 9_999n) / 10_000n;
+}
+
 /** The funding fee on a load: the programme's share of the amount (rounded up), at least its minimum. */
 export function fundingFee(program: Pick<ResolvedProgram, 'fundingFeeBps' | 'fundingFeeMinCents'>, amount: bigint) {
   if (program.fundingFeeBps <= 0 && program.fundingFeeMinCents <= 0) return 0n;
@@ -204,10 +213,12 @@ export class CardMoneyService implements OnModuleInit {
   }
 
   /** The creation fee, quoted in the paying wallet's currency. */
-  async creationQuote(program: ResolvedProgram, currency: string) {
-    const fee = BigInt(program.creationFeeCents);
+  async creationQuote(program: ResolvedProgram, currency: string, markupBps = 0) {
+    const base = BigInt(program.creationFeeCents);
+    const markup = feeMarkup(base, markupBps);
+    const fee = base + markup;
     const cost = fee > 0n ? await this.walletCost(fee, currency) : 0n;
-    return { fee, currency, cost, rate: rateText(cost, currency, fee) };
+    return { fee, markup, currency, cost, rate: rateText(cost, currency, fee) };
   }
 
   /**
@@ -250,10 +261,69 @@ export class CardMoneyService implements OnModuleInit {
   }
 
   /**
+   * The reseller's cut of a card fee (their markup), once the fee is final: out of `card_revenue` into their held
+   * earnings in their own currency (at BitoCard's rate, rounded down; US dollars when there is no rate), with an earnings
+   * lot released after the payout hold. Nothing for BitoCard's own stores.
+   */
+  private async prepareCut(card: Card, amount: bigint, kind: 'create' | 'fund' | 'unload', sourceId: string) {
+    if (amount <= 0n) return null;
+    const reseller = await this.prisma.reseller.findUnique({ where: { id: card.resellerId }, select: { id: true, house: true, countryRef: { select: { currency: true, payoutHoldDays: true } } } });
+    if (!reseller || reseller.house) return null;
+    let currency = reseller.countryRef?.currency ?? usd;
+    let gets = amount;
+    if (currency !== usd) {
+      try {
+        gets = (await this.fx.convert(amount, usd, currency)).amount;
+      } catch {
+        currency = usd;
+        gets = amount;
+      }
+    }
+    if (gets <= 0n) return null;
+    const label = kind === 'create' ? 'card fee' : kind === 'fund' ? 'card load fee' : 'card unload fee';
+    const entry = await this.ledger.prepare({
+      mode: card.mode,
+      type: 'card_fee_cut',
+      reference: `card_fee_cut:${kind}:${sourceId}`,
+      resellerId: reseller.id,
+      description: `Your markup on a ${label}${card.last4 ? ` (•••• ${card.last4})` : ''}`,
+      metadata: { card_id: card.id, fee: { kind, usd: String(amount), currency, amount: String(gets) } },
+      lines: [
+        { account: { kind: 'card_revenue', currency: usd, provider: card.issuer }, debit: amount },
+        ...(currency === usd
+          ? [{ account: { kind: 'reseller_earnings_held' as const, currency: usd, resellerId: reseller.id }, credit: amount }]
+          : [
+              { account: { kind: 'currency_exchange' as const, currency: usd }, credit: amount },
+              { account: { kind: 'currency_exchange' as const, currency }, debit: gets },
+              { account: { kind: 'reseller_earnings_held' as const, currency, resellerId: reseller.id }, credit: gets },
+            ]),
+      ],
+    });
+    const holdDays = reseller.countryRef?.payoutHoldDays ?? 15;
+    return { entry, lot: { resellerId: reseller.id, mode: card.mode, currency, amountMinor: gets, reference: `card_fee:${kind}:${sourceId}`, releaseAt: new Date(Date.now() + holdDays * 24 * 3600_000) } };
+  }
+
+  private async writeCut(tx: Tx, cut: NonNullable<Awaited<ReturnType<CardMoneyService['prepareCut']>>>) {
+    await this.ledger.write(tx, cut.entry);
+    await tx.earningsLot.create({ data: cut.lot });
+  }
+
+  /** Pays the reseller their part of the creation fee once the card is made. Once. */
+  async payCreationCut(card: Card) {
+    const cut = await this.prepareCut(card, card.creationMarkupMinor, 'create', card.id);
+    if (!cut) return;
+    try {
+      await this.prisma.$transaction(tx => this.writeCut(tx, cut));
+    } catch (error) {
+      if (!isUnique(error)) throw error;
+    }
+  }
+
+  /**
    * A load quoted: the funding fee, the US cents taken in all, and what that costs from the wallet in `currency`, with
    * the checks that refuse it (minimum, the card's most, daily and monthly limits, one load per card per 2 minutes).
    */
-  async fundQuote(card: Card, program: ResolvedProgram, input: { amount: number; currency: string }) {
+  async fundQuote(card: Card, program: ResolvedProgram, input: { amount: number; currency: string }, markupBps = 0) {
     const amount = BigInt(input.amount);
     const currency = input.currency.toUpperCase();
     if (amount < BigInt(program.minLoadCents)) throw badRequest('amount_too_small', `The smallest load is ${formatMoney(BigInt(program.minLoadCents), usd)}.`, 'amount');
@@ -278,10 +348,12 @@ export class CardMoneyService implements OnModuleInit {
     const daily = BigInt(fresh ? Math.min(program.dailyLoadCents, program.newHolderDailyLoadCents) : program.dailyLoadCents);
     if ((today._sum.amountMinor ?? 0n) + amount > daily) throw badRequest('card_daily_limit', `${fresh ? 'While your cards are new, you' : 'You'} can load up to ${formatMoney(daily, usd)} a day onto cards.`, 'amount');
     if ((thisMonth._sum.amountMinor ?? 0n) + amount > BigInt(program.monthlyLoadCents)) throw badRequest('card_monthly_limit', `You can load up to ${formatMoney(BigInt(program.monthlyLoadCents), usd)} a month onto cards.`, 'amount');
-    const fee = fundingFee(program, amount);
+    const base = fundingFee(program, amount);
+    const markup = feeMarkup(base, markupBps);
+    const fee = base + markup;
     const total = amount + fee;
     const cost = await this.walletCost(total, currency);
-    return { amount, fee, total, currency, cost, rate: rateText(cost, currency, total) };
+    return { amount, fee, markup, total, currency, cost, rate: rateText(cost, currency, total) };
   }
 
   /**
@@ -332,7 +404,7 @@ export class CardMoneyService implements OnModuleInit {
           );
         }
         const row = await tx.cardMovement.create({
-          data: { id, cardId: card.id, mode: card.mode, kind: 'fund', reference, amountMinor: quote.amount, sourceCurrency: quote.currency, sourceAmountMinor: quote.cost, rate: quote.rate, feeMinor: quote.fee, nextCheckAt: new Date(Date.now() + minuteMs) },
+          data: { id, cardId: card.id, mode: card.mode, kind: 'fund', reference, amountMinor: quote.amount, sourceCurrency: quote.currency, sourceAmountMinor: quote.cost, rate: quote.rate, feeMinor: quote.fee, feeMarkupMinor: quote.markup, nextCheckAt: new Date(Date.now() + minuteMs) },
         });
         await this.ledger.write(tx, entry);
         return row;
@@ -348,17 +420,19 @@ export class CardMoneyService implements OnModuleInit {
   }
 
   /** An unload quoted: the fee, what reaches the wallet in `currency` (rounded down). */
-  async unloadQuote(card: Card, program: ResolvedProgram, input: { amount: number; currency: string }) {
+  async unloadQuote(card: Card, program: ResolvedProgram, input: { amount: number; currency: string }, markupBps = 0) {
     const amount = BigInt(input.amount);
     const currency = input.currency.toUpperCase();
     const money = await this.balances(card.id, card.mode);
     if (amount > money.balance) throw badRequest('card_balance_low', `This card has ${formatMoney(money.balance, usd)} to move.`, 'amount');
-    const fee = BigInt(program.unloadFeeCents);
+    const base = BigInt(program.unloadFeeCents);
+    const markup = feeMarkup(base, markupBps);
+    const fee = base + markup;
     const net = amount - fee;
     if (net <= 0n) throw badRequest('amount_too_small', `Moving money off a card costs ${formatMoney(fee, usd)}: move more than that.`, 'amount');
     const gets = await this.walletGets(net, currency);
     if (gets <= 0n) throw badRequest('amount_too_small', 'This amount is too small to move.', 'amount');
-    return { amount, fee, net, currency, gets, rate: rateText(gets, currency, net) };
+    return { amount, fee, markup, net, currency, gets, rate: rateText(gets, currency, net) };
   }
 
   /** Moves money off a card into a wallet: set aside on the card first, then the issuer is asked. */
@@ -379,7 +453,7 @@ export class CardMoneyService implements OnModuleInit {
     const movement = await this.prisma
       .$transaction(async tx => {
         const row = await tx.cardMovement.create({
-          data: { id, cardId: card.id, mode: card.mode, kind: 'unload', reference, amountMinor: quote.amount, sourceCurrency: quote.currency, sourceAmountMinor: quote.gets, rate: quote.rate, feeMinor: quote.fee, nextCheckAt: new Date(Date.now() + minuteMs) },
+          data: { id, cardId: card.id, mode: card.mode, kind: 'unload', reference, amountMinor: quote.amount, sourceCurrency: quote.currency, sourceAmountMinor: quote.gets, rate: quote.rate, feeMinor: quote.fee, feeMarkupMinor: quote.markup, nextCheckAt: new Date(Date.now() + minuteMs) },
         });
         await this.ledger.write(tx, entry);
         return row;
@@ -435,6 +509,7 @@ export class CardMoneyService implements OnModuleInit {
                 ],
         })
       : null;
+    const cut = succeeded ? await this.prepareCut(card, movement.feeMarkupMinor, movement.kind === 'fund' ? 'fund' : 'unload', movement.id) : null;
     const updated = await this.prisma.$transaction(async tx => {
       const claimed = await tx.cardMovement.updateMany({
         where: { id: movement.id, status: { in: ['pending', 'unclear'] } },
@@ -442,8 +517,9 @@ export class CardMoneyService implements OnModuleInit {
       });
       if (claimed.count !== 1) return null;
       if (settled) await this.ledger.write(tx, settled);
-      else if (movement.kind === 'fund') await this.reverse(tx, `card_fund:${movement.id}:lock`, 'card_fund_returned', `card_fund:${movement.id}:returned`, 'Card load returned');
-      else await this.reverse(tx, `card_unload:${movement.id}:lock`, 'card_unload_returned', `card_unload:${movement.id}:returned`, 'Card unload returned to the card');
+      if (cut) await this.writeCut(tx, cut);
+      if (!settled && movement.kind === 'fund') await this.reverse(tx, `card_fund:${movement.id}:lock`, 'card_fund_returned', `card_fund:${movement.id}:returned`, 'Card load returned');
+      else if (!settled) await this.reverse(tx, `card_unload:${movement.id}:lock`, 'card_unload_returned', `card_unload:${movement.id}:returned`, 'Card unload returned to the card');
       return tx.cardMovement.findUniqueOrThrow({ where: { id: movement.id } });
     });
     if (!updated) return this.prisma.cardMovement.findUniqueOrThrow({ where: { id: movement.id } });

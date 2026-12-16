@@ -83,6 +83,7 @@ export const menus: Record<ShqSection, { title: string; items: ShqSubNavItem[] }
       { label: "Gifts", href: "/gifts", icon: Gift },
       { label: "Cards sold to you", href: "/gift-card-sales", icon: Gift },
       { label: "Airtime trades", href: "/airtime-trades", icon: Smartphone },
+      { label: "Virtual cards", href: "/virtual-cards", icon: CreditCard },
     ],
   },
   catalogue: {

@@ -209,7 +209,7 @@ function Cards() {
           </div>
         </Card>
         <Card>
-          <CardHeader title="Earnings" description={`Fees charged to holders less the issuer's costs, ${days} days.`} />
+          <CardHeader title="Earnings" description={`Fees charged to holders, less resellers' markup and the issuer's costs, ${days} days.`} />
           <div className="space-y-5 p-5 sm:p-6">
             <Bars
               empty="Nothing earned in this period."
@@ -218,6 +218,7 @@ function Cards() {
                   ? [
                       { label: "Fees earned", value: data.period.fees_earned, display: usd(data.period.fees_earned) },
                       { label: "of which funding fees", value: data.period.funding_fees, display: usd(data.period.funding_fees) },
+                      { label: "Resellers' markup paid", value: data.period.resellers_markup ?? 0, display: usd(data.period.resellers_markup ?? 0) },
                       { label: "Issuer costs", value: data.period.issuer_costs, display: usd(data.period.issuer_costs) },
                     ].filter(item => item.value > 0)
                   : []

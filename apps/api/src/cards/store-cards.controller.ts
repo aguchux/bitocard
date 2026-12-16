@@ -1,3 +1,4 @@
+import { ResellerCardsController, ResellerCardsService } from './reseller-cards.js';
 import { createHash } from 'node:crypto';
 import { Body, Controller, Get, HttpCode, HttpStatus, Module, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
@@ -199,8 +200,8 @@ export class StoreCardsController {
 @Module({
   imports: [CheckoutModule, DisputesModule, FxModule, IdentityModule, PayoutsModule, SettingsModule],
   // AdminCardsController last: its `:id` routes come after the named ones (`float`, `programs`, `reconcile`, `disputes`).
-  controllers: [StoreCardsController, AdminCardProgramsController, AdminCardFloatController, AdminCardDisputesController, AdminCardsController],
-  providers: [CardsService, CardProgramsService, CardMoneyService, AdminCardsService, CardDisputesService, CardRiskService],
+  controllers: [StoreCardsController, ResellerCardsController, AdminCardProgramsController, AdminCardFloatController, AdminCardDisputesController, AdminCardsController],
+  providers: [CardsService, CardProgramsService, CardMoneyService, AdminCardsService, CardDisputesService, CardRiskService, ResellerCardsService],
   exports: [CardsService, CardProgramsService, CardMoneyService, CardDisputesService, CardRiskService],
 })
 export class CardLifecycleModule {}

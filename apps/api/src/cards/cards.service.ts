@@ -12,7 +12,7 @@ import { birthDateOf, testModeOnly } from '../payments/payments.service.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { CardIssuers } from './card-issuers.js';
 import { CardMoneyService, presentMovement } from './card-money.js';
-import { CardProgramsService, presentProgram, type ResolvedProgram } from './card-programs.js';
+import { CardProgramsService, cardFeeMarkup, markedUpProgram, presentProgram, type ResolvedProgram } from './card-programs.js';
 import { CardWebhooksService } from './card-webhooks.js';
 import { cardReference, type CardholderInput, type CardIssuer, type IssuerCard, type IssuerCardholder, IssuerError, type IssuerTransaction } from './issuers/issuer.js';
 
@@ -147,6 +147,11 @@ export class CardsService implements OnModuleInit {
     return { issuer: chosen.issuer, program, reason: null };
   }
 
+  /** The reseller's markup on card fees for this customer (none at BitoCard's own stores). */
+  async markupBps(context: CardHolderContext) {
+    return (await cardFeeMarkup(this.prisma, context.seller)).effective_bps;
+  }
+
   private async ready(context: CardHolderContext) {
     const offered = await this.availability(context);
     if (!offered.issuer) throw unavailable(offered.reason);
@@ -168,7 +173,7 @@ export class CardsService implements OnModuleInit {
       available: offered.reason === null,
       reason: offered.reason,
       reason_text: offered.reason ? unavailableText[offered.reason] : null,
-      program: offered.program ? presentProgram(offered.program) : null,
+      program: offered.program ? presentProgram(markedUpProgram(offered.program, await this.markupBps(context))) : null,
       cardholder: cardholder ? presentCardholder(cardholder) : null,
       cards: cards.map(card => presentCard(card, money.get(card.id))),
       cards_left: offered.program ? Math.max(0, offered.program.maxCardsPerHolder - cards.filter(card => openStatuses.includes(card.status)).length) : 0,
@@ -285,7 +290,7 @@ export class CardsService implements OnModuleInit {
     const open = await this.prisma.card.count({ where: { cardholderId: holder.id, status: { in: openStatuses } } });
     if (open >= program.maxCardsPerHolder) throw conflict('card_limit_reached', `You can have ${program.maxCardsPerHolder} cards at a time. Close one first.`);
     const currency = await this.heldWallet(context, input.currency);
-    const fee = await this.cash.creationQuote(program, currency);
+    const fee = await this.cash.creationQuote(program, currency, await this.markupBps(context));
     if (input.preview) {
       return { object: 'card_quote' as const, fee: Number(fee.fee), currency: 'USD', wallet: { amount: Number(fee.cost), currency: fee.currency }, rate: fee.rate };
     }
@@ -306,6 +311,7 @@ export class CardsService implements OnModuleInit {
         status: 'creating',
         brand: program.brand,
         label: input.label?.trim() || null,
+        creationMarkupMinor: fee.markup,
       },
       fee,
     );
@@ -565,6 +571,7 @@ export class CardsService implements OnModuleInit {
     });
     if (updated.status !== card.status) {
       if (updated.status === 'failed' && card.status === 'creating') await this.cash.returnCreationFee(updated);
+      if (card.status === 'creating' && updated.status !== 'failed' && updated.issuerCardId) await this.cash.payCreationCut(updated);
       await this.tell(card, updated);
     }
     if (updated.status === 'terminated') await this.cash.refundClosed(updated);
@@ -577,7 +584,7 @@ export class CardsService implements OnModuleInit {
     const card = await this.own(context, id);
     if (card.status !== 'active') throw conflict('card_not_active', card.status === 'frozen' ? 'Unfreeze the card to load it.' : 'Only an active card can be loaded.');
     const currency = await this.heldWallet(context, input.currency);
-    const quote = await this.cash.fundQuote(card, program, { amount: input.amount, currency });
+    const quote = await this.cash.fundQuote(card, program, { amount: input.amount, currency }, await this.markupBps(context));
     const shown = { object: 'card_load_quote' as const, card_id: card.id, amount: Number(quote.amount), fee: Number(quote.fee), total: Number(quote.total), currency: 'USD', wallet: { amount: Number(quote.cost), currency }, rate: quote.rate };
     if (input.preview) return shown;
     if (input.expected_amount !== undefined && quote.cost > BigInt(input.expected_amount)) throw conflict('rate_changed', 'The rate changed. Check the new amount and try again.', 'expected_amount');
@@ -593,7 +600,7 @@ export class CardsService implements OnModuleInit {
     const program = await this.programs.resolve(card.issuer, context.country, context.mode);
     if (!program) throw unavailable('cards_not_offered');
     const currency = await this.heldWallet(context, input.currency);
-    const quote = await this.cash.unloadQuote(card, program, { amount: input.amount, currency });
+    const quote = await this.cash.unloadQuote(card, program, { amount: input.amount, currency }, await this.markupBps(context));
     const shown = { object: 'card_unload_quote' as const, card_id: card.id, amount: Number(quote.amount), fee: Number(quote.fee), currency: 'USD', wallet: { amount: Number(quote.gets), currency }, rate: quote.rate };
     if (input.preview) return shown;
     if (input.expected_amount !== undefined && quote.gets < BigInt(input.expected_amount)) throw conflict('rate_changed', 'The rate changed. Check the new amount and try again.', 'expected_amount');
