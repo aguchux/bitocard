@@ -128,6 +128,9 @@ export class IntegrationsAdminService {
           mismatch ? `These are ${reported} credentials but the Sandbox switch is ${environment === 'sandbox' ? 'on' : 'off'}: change one of them.` : null,
           `US dollar balance: ${balance === null ? 'not reported' : `US$${(Number(balance) / 100).toFixed(2)}`}.`,
           config.BITNOB_WEBHOOK_SECRET?.trim() ? null : 'Set the webhook secret so card updates arrive at once.',
+          environment === 'live' && !['prepaid_platinum', 'prepaid_premium'].includes(config.BITNOB_CARD_PROGRAM ?? 'prepaid')
+            ? 'Live card details need the prepaid_platinum or prepaid_premium programme and the card details key (Orders > Virtual cards).'
+            : null,
         ]
           .filter(Boolean)
           .join(' ');

@@ -11,7 +11,8 @@ export function CardState({ card }: { card: Pick<AdminCard, "status" | "frozen_b
 }
 
 /** The issuer's name for admins (BitoCard's own sandbox issuer included). */
-export const issuerName = (code: string) => (code === "sandbox" ? "BitoCard sandbox" : code === "bitnob" ? "Bitnob" : code.charAt(0).toUpperCase() + code.slice(1));
+export const issuerName = (code: string) =>
+  code === "sandbox" ? "BitoCard sandbox" : code === "bitnob" ? "Bitnob" : code === "bitnob_sandbox" ? "Bitnob sandbox" : code.charAt(0).toUpperCase() + code.slice(1);
 
 /** Dollars typed in a form ("12.50") as US cents, or null when not a number of dollars. */
 export function dollarsToCents(text: string): number | null {

@@ -16,6 +16,7 @@ import { FxModule } from '../fx/fx.module.js';
 import { PayoutsModule } from '../payouts/payouts.module.js';
 import { SettingsModule } from '../settings/settings.module.js';
 import { AdminCardFloatController } from './admin-card-float.js';
+import { AdminCardIssuerKeyController, CardIssuerKeyService } from './card-issuer-key.js';
 import { CardMoneyService } from './card-money.js';
 import { AdminCardsController, AdminCardsService } from './admin-cards.js';
 import { AdminCardProgramsController, CardProgramsService } from './card-programs.js';
@@ -205,9 +206,9 @@ export class StoreCardsController {
 /** Cardholders and cards for store customers, and the card programmes admins set. */
 @Module({
   imports: [CheckoutModule, DisputesModule, FxModule, IdentityModule, PayoutsModule, SettingsModule],
-  // AdminCardsController last: its `:id` routes come after the named ones (`float`, `programs`, `reconcile`, `disputes`).
-  controllers: [StoreCardsController, ResellerCardsController, AdminCardProgramsController, AdminCardFloatController, AdminCardDisputesController, AdminCardsController, BusinessCardsController],
-  providers: [CardsService, CardProgramsService, CardMoneyService, AdminCardsService, CardDisputesService, CardRiskService, ResellerCardsService, BusinessCardsService],
+  // AdminCardsController last: its `:id` routes come after the named ones (`float`, `programs`, `reconcile`, `issuer-key`, `disputes`).
+  controllers: [StoreCardsController, ResellerCardsController, AdminCardProgramsController, AdminCardFloatController, AdminCardIssuerKeyController, AdminCardDisputesController, AdminCardsController, BusinessCardsController],
+  providers: [CardsService, CardProgramsService, CardMoneyService, CardIssuerKeyService, AdminCardsService, CardDisputesService, CardRiskService, ResellerCardsService, BusinessCardsService],
   exports: [CardsService, CardProgramsService, CardMoneyService, CardDisputesService, CardRiskService],
 })
 export class CardLifecycleModule {}

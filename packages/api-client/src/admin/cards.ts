@@ -277,12 +277,39 @@ export const adminCardsApi = bitocardApi.injectEndpoints({
       query: ({ id, ...body }) => ({ url: `/v1/admin/cards/disputes/${id}/decide`, method: 'POST', body }),
       invalidatesTags: ['Cards', 'Activity', 'Dispute'],
     }),
+    cardIssuerKey: build.query<CardIssuerKey, void>({
+      query: () => '/v1/admin/cards/issuer-key',
+      providesTags: ['Cards'],
+    }),
+    registerCardIssuerKey: build.mutation<CardIssuerKey, { reason: string }>({
+      query: body => ({ url: '/v1/admin/cards/issuer-key', method: 'POST', body }),
+      invalidatesTags: ['Cards', 'Activity'],
+    }),
     saveCardProgram: build.mutation<AdminCardProgram, { issuer: string; country: string; mode: Mode; body: AdminCardProgramInput }>({
       query: ({ issuer, country, mode, body }) => ({ url: `/v1/admin/cards/programs/${issuer}/${country}/${mode}`, method: 'PUT', body }),
       invalidatesTags: ['Cards', 'Activity'],
     }),
   }),
 });
+
+/**
+ * The key Bitnob encrypts card details with: BitoCard registers only its public half and never keeps the private one,
+ * so a plain card number never reaches BitoCard. Live card details also need a programme with Bitnob's secure page.
+ */
+export interface CardIssuerKey {
+  object: 'card_issuer_key';
+  issuer: string;
+  environment: 'live' | 'sandbox';
+  configured: boolean;
+  program: string;
+  secure_view: boolean;
+  registered: boolean;
+  registered_at: string | null;
+  registered_by: string | null;
+  fingerprint: string | null;
+  ready_for_live: boolean;
+  problems: string[];
+}
 
 export const {
   useCardOverviewQuery,
@@ -296,6 +323,8 @@ export const {
   useReconcileCardsMutation,
   useCardProgramsQuery,
   useSaveCardProgramMutation,
+  useCardIssuerKeyQuery,
+  useRegisterCardIssuerKeyMutation,
   useFileCardDisputeMutation,
   useDecideCardDisputeMutation,
 } = adminCardsApi;

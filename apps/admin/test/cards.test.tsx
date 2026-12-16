@@ -103,6 +103,10 @@ beforeEach(() => {
     if (url.pathname === "/v1/admin/cards/cardholders") return ok({ object: "list", data: [], total: 0, has_more: false });
     if (url.pathname === "/v1/admin/cards/programs") return ok({ object: "list", data: [], defaults: null });
     if (url.pathname === "/v1/admin/cards/float") return ok({ id: "f1" });
+    if (url.pathname === "/v1/admin/cards/issuer-key") {
+      const registered = input.method === "POST";
+      return ok({ object: "card_issuer_key", issuer: "bitnob", environment: "sandbox", configured: true, program: "prepaid", secure_view: false, registered, registered_at: registered ? "2026-12-16T10:00:00Z" : null, registered_by: registered ? "a1" : null, fingerprint: registered ? "ab".repeat(32) : null, ready_for_live: false, problems: registered ? ["Choose Bitnob’s prepaid_platinum or prepaid_premium programme."] : ["Register the card details key.", "Choose Bitnob’s prepaid_platinum or prepaid_premium programme."] });
+    }
     if (url.pathname === `/v1/admin/cards/${card.id}`) return ok(detail);
     if (url.pathname === `/v1/admin/cards/${card.id}/freeze`) return ok({ ...detail, card: { ...card, status: "frozen", frozen_by: "bitocard" }, can: { freeze: false, unfreeze: true, terminate: true } });
     if (url.pathname === `/v1/admin/cards/${card.id}/check`) return ok({ object: "card_check", status_before: "active", status: "active", transactions_posted: 2, movements_settled: 1, balance_returned: 0, detail });
@@ -125,6 +129,27 @@ const render_ = (node: React.ReactNode) =>
   );
 
 describe("Virtual cards in the admin app", () => {
+  test(
+    "the card details key: super admins register it with a reason; others only see where it stands",
+    slow,
+    async () => {
+      roles = ["super_admin"];
+      render_(<CardsPage />);
+      expect(await screen.findByText("No key registered")).toBeTruthy();
+      expect(screen.getByText("No secure page")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: /Register key/ }));
+      const dialog = await screen.findByRole("dialog");
+      fireEvent.change(within(dialog).getByLabelText(/reason/i), { target: { value: "Sandbox first" } });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Register key" }));
+      await waitFor(() => expect(sent.find(call => call.method === "POST" && call.path === "/v1/admin/cards/issuer-key")?.body).toEqual({ reason: "Sandbox first" }));
+      cleanup();
+      roles = ["support"];
+      render_(<CardsPage />);
+      expect(await screen.findByText("Card details key")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /Register key|Replace key/ })).toBeNull();
+    },
+  );
+
   test(
     "the figures, the float below its floor, the list with its filters, and finance recording money sent",
     slow,

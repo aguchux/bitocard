@@ -10,7 +10,7 @@ const { BitnobCardIssuer, linkParents } = await import('../dist/cards/issuers/bi
 const { IssuerError } = await import('../dist/cards/issuers/issuer.js');
 
 let bitnob;
-const state = { customers: new Map(), cards: new Map(), transactions: [], secure: null };
+const state = { customers: new Map(), cards: new Map(), transactions: [], secure: null, key: null };
 const ok = data => ({ body: { success: true, message: 'ok', data, timestamp: new Date().toISOString() } });
 const problem = (status, code, detail) => ({ status, body: { type: `https://api.bitnob.com/errors/${code}`, title: code, status, code, detail, request_id: 'req_1' } });
 
@@ -20,6 +20,11 @@ before(async () => {
     if (headers['x-auth-signature'] !== expected) return problem(401, 'UNAUTHORIZED', 'Invalid HMAC signature');
     const [path, query = ''] = url.split('?');
     const params = new URLSearchParams(query);
+    if (method === 'POST' && path === '/api/cards/encryption-key') {
+      if (!/^-----BEGIN PUBLIC KEY-----/.test(body.public_key_pem ?? '')) return problem(400, 'BAD_REQUEST', 'Invalid PEM format');
+      state.key = body.public_key_pem;
+      return ok({ message: 'Encryption key registered successfully', success: true });
+    }
     if (method === 'POST' && path === '/api/cards/kyc') {
       const id = `cus_${state.customers.size + 1}`;
       const status = body.customer.last_name === 'Reject' ? 'rejected' : 'approved';
@@ -199,6 +204,29 @@ describe('test mode on Bitnob’s sandbox', () => {
     assert.equal(issuers.byCode('bitnob'), null);
     const programs = server.app.get((await import('../dist/cards/card-programs.js')).CardProgramsService);
     assert.equal((await programs.resolve('bitnob_sandbox', 'NG', 'test')).enabled, true);
+  });
+
+  test('the card details key: only the public half goes to Bitnob, nothing private is kept, and it is audited', async () => {
+    const keys = server.app.get((await import('../dist/cards/card-issuer-key.js')).CardIssuerKeyService);
+    const before = await keys.status();
+    assert.equal(before.registered, false);
+    assert.equal(before.environment, 'sandbox');
+    assert.equal(before.ready_for_live, false);
+    assert.equal(before.problems.length, 2);
+    const after = await keys.register(null, 'Sandbox first');
+    assert.equal(after.registered, true);
+    assert.match(after.fingerprint, /^[0-9a-f]{64}$/);
+    assert.match(state.key, /^-----BEGIN PUBLIC KEY-----/);
+    const sent = bitnob.calls.filter(call => call.url === '/api/cards/encryption-key');
+    assert.equal(sent.length, 1);
+    assert.doesNotMatch(sent[0].raw.toString('utf8'), /PRIVATE/);
+    // Still not ready for live: plain prepaid has no secure page.
+    assert.equal(after.ready_for_live, false);
+    assert.deepEqual(after.problems.length, 1);
+    const prisma = server.app.get((await import('../dist/database/prisma.service.js')).PrismaService);
+    const audit = await prisma.auditLog.findFirst({ where: { action: 'card.issuer_key_registered' } });
+    assert.equal(audit.after.environment, 'sandbox');
+    assert.doesNotMatch(JSON.stringify(audit), /PRIVATE|BEGIN/);
   });
 
   test('its notifications are stored as the sandbox’s, and KYC outcomes name the cardholder', async () => {

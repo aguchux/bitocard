@@ -46,6 +46,7 @@ import {
   useReconcileCardsMutation,
   useSaveCardProgramMutation,
 } from "@bitocard/api-client/admin";
+import { CardIssuerKeyCard } from "@/components/card-issuer-key";
 import { CardState, centsToDollars, dollarsToCents, issuerName } from "@/components/cards";
 import { usd } from "@/components/tremendous";
 
@@ -301,6 +302,8 @@ function Cards() {
         />
       </Card>
 
+      <CardIssuerKeyCard />
+
       <Card>
         <CardHeader title="Cards" description="Newest first. Open one for its story, to check it with the issuer, or to freeze or close it." />
         <div className="flex flex-col gap-3 px-5 pt-4 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
@@ -455,6 +458,7 @@ function Cards() {
           <Select id={`${filterId}-issuer`} value={floatIssuer} onChange={event => setFloatIssuer(event.target.value)}>
             <option value="sandbox">BitoCard sandbox</option>
             <option value="bitnob">Bitnob</option>
+            <option value="bitnob_sandbox">Bitnob sandbox</option>
           </Select>
         </Field>
         <Field label="Amount sent (US$)" htmlFor={`${filterId}-amount`}>
@@ -548,6 +552,7 @@ function ProgramDialog({ program, defaults, mode, onClose }: { program: AdminCar
           <Select id={`${id}-issuer`} value={issuer} disabled={Boolean(program)} onChange={event => setIssuer(event.target.value)}>
             <option value="sandbox">BitoCard sandbox</option>
             <option value="bitnob">Bitnob</option>
+            <option value="bitnob_sandbox">Bitnob sandbox</option>
           </Select>
         </Field>
         <Field label="Card network" htmlFor={`${id}-brand`}>
