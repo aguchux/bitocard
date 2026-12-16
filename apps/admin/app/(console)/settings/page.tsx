@@ -46,14 +46,18 @@ export default function SwitchesPage() {
                     />
                   </li>
                 ) : null}
+                {definition.gate === "market_and_reseller" ? (
+                  <li className="py-3 text-xs text-muted">On for a reseller only when switched on for their market here and for them on their page. A market on its own turns it on for no reseller.</li>
+                ) : null}
                 {definition.scopes.includes("country")
                   ? countries.data?.data.map(country => {
                       const set = value(key, country.code);
+                      const gated = definition.gate === "market_and_reseller";
                       return (
                         <li key={country.code} className="flex min-h-14 items-center justify-between gap-3">
                           <span className="text-sm">
                             {country.name}
-                            <span className="ml-2 text-xs text-muted">{set === undefined ? "uses global" : "set for this country"}</span>
+                            <span className="ml-2 text-xs text-muted">{gated ? (set ? "market on" : "market off") : set === undefined ? "uses global" : "set for this country"}</span>
                           </span>
                           <span className="flex items-center gap-3">
                             {set !== undefined && editable ? (
@@ -67,7 +71,7 @@ export default function SwitchesPage() {
                             ) : null}
                             <Toggle
                               label={`${humanise(key)} in ${country.name}`}
-                              checked={set ?? value(key) ?? definition.default}
+                              checked={gated ? set === true : (set ?? value(key) ?? definition.default)}
                               disabled={!editable}
                               onChange={enabled => setSwitch({ key, country_code: country.code, enabled })}
                             />

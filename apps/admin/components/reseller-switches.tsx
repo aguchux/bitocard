@@ -7,7 +7,8 @@ import { useSetSwitchMutation, useSwitchesQuery } from "@bitocard/api-client/adm
 /**
  * A reseller's own feature switches (those that can be set per reseller, such as customer wallets): each shows what
  * applies now (`features`, from the reseller, their country, global or the default) and whether it is set for them; a
- * reseller setting wins over the country and global ones, and Reset removes it.
+ * reseller setting wins over the country and global ones, and Reset removes it. A switch gated by market and reseller
+ * (virtual cards) is off for every reseller until it is switched on here, and then on only while their market is too.
  */
 export function ResellerSwitchesCard({ resellerId, features }: { resellerId: string; features: Record<string, boolean> }) {
   const admin = useAdmin();
@@ -28,11 +29,21 @@ export function ResellerSwitchesCard({ resellerId, features }: { resellerId: str
       <ul className="divide-y divide-line px-5 py-2 sm:px-6">
         {definitions.map(([key, definition]) => {
           const set = own(key);
+          const gated = definition.gate === "market_and_reseller";
+          const hint = gated
+            ? set !== true
+              ? "Off until switched on here (and for their market)"
+              : features[key]
+                ? "On: switched on here and for their market"
+                : "Switched on here; waiting for their market to be switched on"
+            : set === undefined
+              ? "Follows their country or the global setting"
+              : "Set for this reseller";
           return (
             <li key={key} className="flex min-h-14 items-center justify-between gap-3 py-2">
               <span className="min-w-0 text-sm">
                 <span className="block font-medium">{humanise(key)}</span>
-                <span className="block text-xs text-muted">{set === undefined ? "Follows their country or the global setting" : "Set for this reseller"}</span>
+                <span className="block text-xs text-muted">{hint}</span>
               </span>
               <span className="flex shrink-0 items-center gap-3">
                 {set !== undefined && editable ? (
@@ -42,7 +53,7 @@ export function ResellerSwitchesCard({ resellerId, features }: { resellerId: str
                 ) : null}
                 <Toggle
                   label={`${humanise(key)} for this reseller`}
-                  checked={set ?? features[key] ?? definition.default}
+                  checked={gated ? set === true : (set ?? features[key] ?? definition.default)}
                   disabled={!editable}
                   onChange={enabled => setSwitch({ key, reseller_id: resellerId, enabled })}
                 />

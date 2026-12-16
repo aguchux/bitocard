@@ -196,14 +196,16 @@ export const switchDefinitions = {
       "Customers of BitoCard's own stores (bitocard.com and the app) get prepaid US dollar virtual cards, loaded from wallet money they could withdraw, once their identity check has passed. Needs the market's card programme and the card issuer set up. Off until cards are cleared in the market.",
   },
   reseller_virtual_cards: {
-    scopes: ['global', 'country', 'reseller'],
+    scopes: ['country', 'reseller'],
+    gate: 'market_and_reseller',
     description:
-      "Customers of a verified reseller's hosted stores get virtual cards there too, under the store's name, loaded from their wallet at that store; the reseller earns their markup on the card fees. Needs virtual_cards' card programme in the market. Off until the reseller terms cover cards.",
+      "Customers of a verified reseller's hosted stores get virtual cards there too, under the store's name, loaded from their wallet at that store; the reseller earns their markup on the card fees. On only where it is switched on for the market AND for that reseller (on the reseller's page): switching a market on turns it on for no reseller. Needs the market's card programme. Off until the reseller terms cover cards.",
   },
-  reseller_cards_api: {
-    scopes: ['global', 'country', 'reseller'],
+  reseller_business_cards: {
+    scopes: ['country', 'reseller'],
+    gate: 'market_and_reseller',
     description:
-      "Resellers issue virtual cards to their own customers through the API (/v1/cards), loaded from the reseller's wallet; card details are shown to the customer only on a hosted card page, never to the reseller. Off until the issuer has confirmed cards through resellers' systems.",
+      "A reseller whose business passed KYB gets virtual cards in the business's name for its own spending, loaded from the reseller wallet, in Seller HQ and through the API (/v1/cards). Never cards for the reseller's own customers. On only where it is switched on for the market AND for that reseller (on the reseller's page). Needs the market's card programme and the issuer's business cards.",
   },
   classifieds_install_prompt: {
     scopes: ['global', 'country'],
@@ -241,6 +243,8 @@ export const switchKeysFor = (product: Product) =>
 export const bitocardSwitchKeys = switchKeysFor('bitocard');
 
 export const switchDefault = (key: SwitchKey): boolean => ('default' in switchDefinitions[key] ? Boolean(switchDefinitions[key].default) : false);
+/** How a switch is gated: `market_and_reseller` needs both its market's and the reseller's own switch on. */
+export const switchGate = (key: SwitchKey): string | null => ('gate' in switchDefinitions[key] ? String(switchDefinitions[key].gate) : null);
 
 const unknownSetting = (param: string) => new ApiError(HttpStatus.NOT_FOUND, 'not_found_error', 'resource_missing', 'No such setting.', param);
 
@@ -306,11 +310,18 @@ export class SettingsService {
     return { object: 'country_option' as const, country: code, key, allowed: after.allowed, default: after.defaultValue };
   }
 
-  /** Whether a switch is on for a reseller: their own switch, else their country's, else the global one, else its default. */
+  /**
+   * Whether a switch is on for a reseller: their own switch, else their country's, else the global one, else its default.
+   * A switch gated by market and reseller (`gate: 'market_and_reseller'`) is on only when it is switched on for both
+   * their country and them: a market switched on turns it on for no reseller by itself.
+   */
   async isOn(key: SwitchKey, resellerId: string) {
     const reseller = await this.prisma.reseller.findUniqueOrThrow({ where: { id: resellerId } });
     const rows = await this.prisma.featureSwitch.findMany({ where: { key } });
     const pick = (match: (row: (typeof rows)[number]) => boolean) => rows.find(match)?.enabled;
+    if (switchGate(key) === 'market_and_reseller') {
+      return pick(row => row.resellerId === resellerId) === true && reseller.country !== null && pick(row => row.countryCode === reseller.country) === true;
+    }
     return (
       pick(row => row.resellerId === resellerId) ??
       pick(row => row.countryCode !== null && row.countryCode === reseller.country) ??

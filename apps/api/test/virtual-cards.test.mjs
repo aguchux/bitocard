@@ -1001,7 +1001,15 @@ describe('cards on resellers’ stores', () => {
     assert.deepEqual([view.json.available, view.json.reason, view.json.stores[0].offered], [false, 'not_enabled', false]);
     const early = await shopper('Bola Store', subdomain);
     assert.equal((await early.browser.get('/v1/store/cards')).json.reason, 'cards_not_enabled');
+    // Both gates: the reseller alone is not enough, nor the market alone; never everyone at once.
+    assert.equal((await admin.put('/v1/admin/switches/reseller_virtual_cards', { enabled: true })).json.error.code, 'scope_not_allowed');
     assert.equal((await admin.put('/v1/admin/switches/reseller_virtual_cards', { reseller_id: owner.resellerId, enabled: true })).status, 200);
+    assert.equal((await shq()).json.reason, 'not_enabled', 'the market is not on');
+    const other = await resellerClient(server);
+    await prisma.reseller.update({ where: { id: other.resellerId }, data: { country: 'NG' } });
+    assert.equal((await admin.put('/v1/admin/switches/reseller_virtual_cards', { country_code: 'NG', enabled: true })).status, 200);
+    t.after(() => admin.put('/v1/admin/switches/reseller_virtual_cards', { country_code: 'NG', enabled: null }));
+    assert.equal((await other.browser.get('/v1/hosted-cards', sandbox)).json.reason, 'not_enabled', 'the market alone turns it on for no reseller');
 
     // The markup: at most the market's markup cap (and 100%), owners and admins only.
     assert.equal((await owner.browser.put('/v1/hosted-cards/markup', { markup_bps: 20_000 })).status, 400);
@@ -1077,7 +1085,6 @@ describe('cards on resellers’ stores', () => {
     assert.deepEqual(detail.json.disputes, []);
     assert.equal(JSON.stringify(detail.json).includes('exp_year'), false);
     // Another reseller sees nothing of it; live has none.
-    const other = await resellerClient(server);
     assert.equal((await other.browser.get(`/v1/hosted-cards/${card.id}`, sandbox)).status, 404);
     assert.equal((await owner.browser.get('/v1/hosted-cards')).json.cards.length, 0);
 

@@ -21,7 +21,7 @@ Status: **phases 1 to 6 and 7a built** (see [Build progress](#build-progress)). 
   - Settings > Integrations > **Virtual cards (Bitnob)**: `BITNOB_CLIENT_ID`, `BITNOB_CLIENT_SECRET`, `BITNOB_WEBHOOK_SECRET`, `BITNOB_CARD_PROGRAM`, `BITNOB_SANDBOX`, `BITNOB_API_URL` and `CARD_FLOAT_MIN_USD`. Test connection names the environment the credentials belong to, warns when they don't match the Sandbox switch, and shows the US dollar balance.
   - Notifications: `POST /v1/webhooks/cards/bitnob` checks `x-bitnob-signature` (HMAC-SHA512 with the webhook secret), stores the body sealed once per body and per event ID, and processes it after the reply. Each kind of notification goes to the handler registered for it (`CardWebhooksService.on`). A kind nothing handles yet is kept as `unhandled` and looked at again daily without spending its retries.
   - The **`cards`** job runs every 5 minutes.
-  - Switches: `virtual_cards`, `reseller_virtual_cards` and `reseller_cards_api`, all off.
+  - Switches: `virtual_cards`, `reseller_virtual_cards` and `reseller_cards_api` (renamed `reseller_business_cards` in phase 7b), all off.
   - Helen: a `card` source, with only the last four digits.
   - Tests: `apps/api/test/virtual-cards.test.mjs`.
 - **Phase 2, cardholders and cards (built 16 December 2026):**
@@ -119,14 +119,14 @@ Status: **phases 1 to 6 and 7a built** (see [Build progress](#build-progress)). 
   - **Tests:** `apps/api/test/virtual-cards.test.mjs` (card risk and disputes), `apps/admin/test/cards.test.tsx`, `apps/storefront/test/cards.test.ts`, `mobile/bitocard/test/screens/cards.test.tsx`.
   - **Not built:** a replacement card with the balance moved (phase 9; the holder closes the card and gets a new one); disputes for API customers' cards (phase 7b).
 - **Phase 7a built** (16 December 2026): cards on resellers' hosted stores (migration `20270401000000_reseller_card_fees`).
-  - **Where:** offered since phase 2 where `reseller_virtual_cards` is on for the reseller, the store is published, the reseller is verified live and the store's wallets are BitoCard's (not while the reseller's own gateway collects). The store's sandbox uses BitoCard's sandbox issuer.
+  - **Where:** offered since phase 2 where `reseller_virtual_cards` is on for the reseller (since 16 December 2026 only where it is switched on for both their market and them; see Who gets cards), the store is published, the reseller is verified live and the store's wallets are BitoCard's (not while the reseller's own gateway collects). The store's sandbox uses BitoCard's sandbox issuer.
   - **The reseller's markup** (`resellers.card_fee_markup_bps`, 0 by default): one percentage on each of BitoCard's card fees (creation, funding, unload, and the monthly fee once charged), rounded up, held to the market's markup cap and 100% (`cardFeeMarkup` in `src/cards/card-programs.ts`). Their stores' customers see and pay the fees with it (`markedUpProgram`; quotes add it to BitoCard's exact fee, `feeMarkup` in `card-money.ts`); bitocard.com's customers never do.
   - **The reseller's cut** is kept with what it is for (`cards.creation_markup_minor`, `card_movements.fee_markup_minor`) and paid only once the fee is final: the card made, the load or unload settled (a refused load or a card never made pays nothing, so nothing is ever taken back). One `card_fee_cut` entry (`card_fee_cut:<create|fund|unload>:<id>`) moves it out of `card_revenue` into the reseller's `reseller_earnings_held` in their currency at BitoCard's rate (rounded down; US dollars when there is no rate), with an earnings lot `card_fee:<kind>:<id>` released after the payout hold.
   - **Seen by the reseller:** SHQ Orders > **Virtual cards** (`/virtual-cards`, `/virtual-cards/<id>`; `GET /v1/hosted-cards?status&q`, `GET /v1/hosted-cards/:id`, sessions only, owners, admins, finance and support; `PUT /v1/hosted-cards/markup { markup_bps }`, owners and admins, audited `reseller.card_markup_set`, `markup_above_cap`; left out of the OpenAPI document): whether cards are offered and on which stores, their markup with BitoCard's fees and their customers', what they earned (held and released), the open cards, cardholders and money on cards, and each customer's card (status, last four digits, balance, what it earned, its loads, unloads and payments, and its disputes in BitoCard's terms). Never card numbers, expiry dates, the issuer or BitoCard's costs. Their P&L counts it (`card_fees`, "Markup on virtual card fees").
   - **Seen by BitoCard:** admin Orders > Virtual cards' earnings show resellers' markup paid out of the fees (`resellers_markup`, already taken off fees earned).
   - **Tests:** `apps/api/test/virtual-cards.test.mjs` (cards on resellers' stores), `apps/shq/test/virtual-cards.test.tsx`, `apps/admin/test/cards.test.tsx`.
   - **Still owed:** the reseller terms' card section before `reseller_virtual_cards` goes on for anyone; live waits for phase 6b and G2 (the issuer's written permission to issue to resellers' customers).
-- **Next:** phase 6b, the real issuer (Bitnob's adapter against its sandbox, the sandbox test page, sign-off), which waits for the phase 0 contract; then phase 7b, the reseller API (`/v1/cards`).
+- **Next:** phase 6b, the real issuer (Bitnob's adapter against its sandbox, the sandbox test page, sign-off), which waits for the phase 0 contract; then phase 7b, resellers' business cards (SHQ and `/v1/cards`).
 
 ## Contents
 
@@ -418,7 +418,16 @@ What the holder pays (set per market programme by finance, audited, step-up):
 
 **Resellers' hosted stores (phase 7a).** Cards are offered where `reseller_virtual_cards` is on for the reseller (off by default), the store is published, the reseller is verified live, and the store's wallets are BitoCard's (not while the reseller's own gateway collects). Cards carry the store's name in the app UI; the card itself is BitoCard's programme. The reseller sees their customers' cards in SHQ (status, last 4 digits, balance and fees earned, never card data) and handles first-line support.
 
-**Reseller API (phase 7b).** This is part of API-first: the public, versioned endpoints come before any screen needs them.
+**Who gets cards (the owner's decision, 16 December 2026, replacing the API for resellers' end customers below):**
+
+- BitoCard's own customers (bitocard.com and the app).
+- Resellers themselves: a card in the reseller business's name, for its own spending (phase 7b, below).
+- Resellers' hosted stores' customers (phase 7a) only where an admin has switched `reseller_virtual_cards` on for the market **and** for that reseller on the reseller's page. A market switched on turns it on for no reseller; there is no global setting (`gate: market_and_reseller`, `SettingsService.isOn`).
+- **Never** cards a reseller issues to their own end customers through the API: the API table below is withdrawn.
+
+**Resellers' business cards (phase 7b).** A reseller whose business passed KYB (a business account with `kyb_verified_at`) gets cards in the business's name, loaded from the reseller wallet (topped-up funds first, then earnings) and unloaded back to its topped-up funds, with BitoCard's fees (no markup). Gated by `reseller_business_cards` (market and reseller, both needed). Managed in SHQ Wallet > **Cards** and through the API on the reseller's own keys (`/v1/cards`, scopes `cards:read` and `cards:write`, with webhook events). Card details are shown only in SHQ, after the person's two-step code; the API never returns them.
+
+**Reseller API for end customers (withdrawn 16 December 2026).** Kept for the record; not to be built.
 
 | Endpoint | Scope |
 |---|---|
@@ -470,7 +479,7 @@ Helen indexes cardholders and cards (last 4 digits, status, balances, never PANs
 
 ## 17. Switches, settings and integrations
 
-- **Switches:** `virtual_cards` (global or country; off) for bitocard.com customers; `reseller_virtual_cards` (global, country or reseller; off); `reseller_cards_api` (global, country or reseller; off).
+- **Switches:** `virtual_cards` (global or country; off) for bitocard.com customers; `reseller_virtual_cards` (country and reseller, both needed; off); `reseller_business_cards` (country and reseller, both needed; off).
 - **Market programme** (Settings > Markets > **Virtual cards**, finance, step-up, audited): the issuer, brand, caps, fees and decline limit.
 - **Integration:** Settings > Integrations > Virtual cards (<issuer>) with credentials, webhook secret, sandbox, Test connection (reads the float), the float floor, and description and links.
 - **Jobs:** `cards` (every 5 minutes: read-backs, sweeps, expiring-card notices) and `card-reconciliation` (daily), in `cron.json` and the controller table.

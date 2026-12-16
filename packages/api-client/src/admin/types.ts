@@ -535,7 +535,7 @@ export type AdminPricePreviewArgs = {
 
 export type SwitchRow = { object: 'switch'; key: string; scope: 'global' | 'country' | 'reseller'; country_code: string | null; reseller_id: string | null; enabled: boolean };
 /** `default`: the switch's value where no admin has set it. */
-export type Switches = List<SwitchRow> & { definitions: Record<string, { scopes: string[]; description: string; default: boolean }> };
+export type Switches = List<SwitchRow> & { definitions: Record<string, { scopes: string[]; description: string; default: boolean; /** `market_and_reseller`: on only when switched on for both the reseller's market and the reseller. */ gate?: 'market_and_reseller' }> };
 export type DvaGateway = 'flutterwave' | 'paystack';
 
 export type Country = {
