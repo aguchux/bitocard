@@ -385,6 +385,75 @@ export class CardsService implements OnModuleInit {
     }
   }
 
+  /**
+   * Admins: freezes a card for BitoCard (`frozen_by: bitocard`); only BitoCard can unfreeze it, and its holder is told.
+   * Nothing changes if the issuer cannot be reached.
+   */
+  async adminFreeze(card: Card, reason: string) {
+    if (card.status === 'frozen' && card.frozenBy !== 'holder') return card;
+    if (card.status !== 'active' && card.status !== 'frozen') throw conflict('card_not_active', 'Only an active card can be frozen.');
+    const answer = card.status === 'frozen' ? await this.call(card, issuer => issuer.card(card.issuerCardId!)) : await this.call(card, issuer => issuer.freeze(card.issuerCardId!));
+    return this.apply(card, { ...answer, status: answer.status === 'active' || answer.status === 'frozen' ? 'frozen' : answer.status, reason }, null, 'bitocard');
+  }
+
+  /** Admins: unfreezes a card whoever froze it. */
+  async adminUnfreeze(card: Card) {
+    if (card.status === 'active') return card;
+    if (card.status !== 'frozen') throw conflict('card_not_frozen', 'This card is not frozen.');
+    const answer = await this.call(card, issuer => issuer.unfreeze(card.issuerCardId!));
+    return this.apply(card, { ...answer, reason: null });
+  }
+
+  /**
+   * Admins: closes a card for good (also one BitoCard froze); its balance goes back to the holder's US dollar wallet
+   * once the issuer has closed it. Payments still held or money still moving must settle first.
+   */
+  async adminTerminate(card: Card, reason: string) {
+    if (card.status === 'terminated') return card;
+    if (card.status !== 'active' && card.status !== 'frozen' && card.status !== 'terminating') throw conflict('card_not_active', 'This card cannot be closed now.');
+    const money = (await this.money([card.id], card.mode)).get(card.id);
+    if (money && (money.pending > 0n || money.loading > 0n)) {
+      throw conflict('card_has_pending', 'Payments on this card are still being settled, or money is moving. Check with the issuer, then close it once they settle.');
+    }
+    const issuer = this.issuers.byCode(card.issuer);
+    if (!issuer || !card.issuerCardId) throw issuerBusy();
+    try {
+      return await this.apply(card, await issuer.terminate(card.issuerCardId, `Closed by BitoCard: ${reason}`.slice(0, 200)));
+    } catch (error) {
+      if (!(error instanceof IssuerError)) throw error;
+      if (error.definite) throw conflict('card_not_closed', `The card partner could not close this card: ${error.message.replace(/^\w+: (\d+ )?/, '')}`);
+      return this.prisma.card.update({ where: { id: card.id }, data: { status: 'terminating' } });
+    }
+  }
+
+  /**
+   * Admins: reads the card again from its issuer and puts right whatever BitoCard has not caught up with: its status
+   * (a card being made or closed is read back by our reference), transactions not yet posted, loads and unloads still
+   * unclear, and a closed card's balance still to return to the wallet (a failed unload tried again).
+   */
+  async adminCheck(card: Card) {
+    const before = card;
+    let after = card;
+    if (card.status === 'creating' || card.status === 'terminating') after = await this.readBack(card);
+    else if (card.issuerCardId && card.status !== 'terminated' && card.status !== 'failed') {
+      // Only a close the issuer made itself is taken from a plain read: a freeze or unfreeze is always BitoCard's or
+      // the holder's own action, already recorded.
+      const issuer = this.issuers.byCode(card.issuer);
+      const answer = issuer ? await issuer.card(card.issuerCardId).catch(error => (error instanceof IssuerError ? null : Promise.reject(error))) : null;
+      if (answer?.status === 'terminated') after = await this.apply(card, answer);
+    }
+    const posted = after.issuerCardId ? await this.cash.sweep(after) : 0;
+    const open = await this.prisma.cardMovement.findMany({ where: { cardId: card.id, status: { in: ['pending', 'unclear'] } } });
+    let settled = 0;
+    for (const movement of open) {
+      const next = await this.cash.check(movement);
+      if (next.status === 'succeeded' || next.status === 'failed') settled += 1;
+    }
+    after = await this.prisma.card.findUniqueOrThrow({ where: { id: card.id } });
+    const returned = after.status === 'terminated' ? await this.cash.refundClosed(after) : null;
+    return { card: after, status_before: before.status, transactions_posted: posted, movements_settled: settled, balance_returned: returned ? Number(returned.amountMinor) : 0 };
+  }
+
   /** Hides a closed, empty card from the holder's list, or shows it again. */
   async archive(context: CardHolderContext, id: string, archived: boolean) {
     const card = await this.own(context, id);

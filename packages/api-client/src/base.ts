@@ -172,6 +172,7 @@ export function createBaseQuery(baseUrl: () => string = apiBaseUrl): BaseQueryFn
 export const tagTypes = [
   'Session',
   'Tremendous',
+  'Cards',
   'ApiRequest',
   'Insights',
   'EmailDomains',

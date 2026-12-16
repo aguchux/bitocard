@@ -53,6 +53,7 @@ const protectedRoutes = [
   ['post', `/v1/admin/tremendous/payouts/customer/${randomId}/cancel`, { reason: 'bounced email' }],
   ['put', '/v1/admin/cards/programs/sandbox/NG/test', { enabled: true }],
   ['post', '/v1/admin/cards/float', { mode: 'test', issuer: 'sandbox', amount: 100, reason: 'Step-up test' }],
+  ['post', '/v1/admin/cards/00000000-0000-4000-8000-000000000000/terminate', { reason: 'Step-up test' }],
   ['post', `/v1/admin/storefront/customers/${randomId}/make-reseller`, { business_name: 'x', reason: 'x' }],
   ['post', `/v1/admin/resellers/${randomId}/members/${randomId}/two-step/reset`, { reason: 'x' }],
   ['post', '/v1/admin/team', { name: 'Support Staff', email: 'support@bitocard.com', roles: ['support'] }],

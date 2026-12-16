@@ -722,3 +722,100 @@ describe('card money', () => {
     assert.deepEqual([report.float, report.company, report.floor, report.below_floor], [100_000, 100_000, 50_000, false]);
   });
 });
+
+describe('admin: Orders > Cards', () => {
+  before(async () => {
+    if (!(await prisma.featureSwitch.findFirst({ where: { key: 'virtual_cards', resellerId: null, countryCode: null } }))) await prisma.featureSwitch.create({ data: { key: 'virtual_cards', enabled: true } });
+  });
+
+  test('the figures, the lists with search, and a card’s whole story without its details', async () => {
+    const { browser, card, email } = await cardFor('Ngozi Adeyemi');
+    await browser.post(`/v1/store/cards/${card.id}/fund`, { amount: 5_000 });
+    await browser.post(`/v1/store/cards/${card.id}/simulate`, { kind: 'purchase', amount: 1_200, merchant: 'Spotify' });
+    await browser.post(`/v1/store/cards/${card.id}/simulate`, { kind: 'decline', amount: 99_999, merchant: 'Spotify' });
+    await browser.post(`/v1/store/cards/${card.id}/reveal`, {});
+    const support = await adminClient(server, ['support']);
+
+    const overview = await support.get('/v1/admin/cards/overview?mode=test&days=7');
+    assert.equal(overview.status, 200, JSON.stringify(overview.json));
+    assert.ok(overview.json.period.created >= 1);
+    assert.ok(overview.json.period.funded >= 5_000);
+    assert.ok(overview.json.period.spent >= 1_200);
+    assert.ok(overview.json.period.declines >= 1 && overview.json.period.decline_rate > 0);
+    assert.ok(overview.json.period.fees_earned > 0, 'creation and funding fees are BitoCard’s');
+    assert.equal(overview.json.daily.length, 7);
+    assert.ok(overview.json.floats.some(item => item.issuer === 'sandbox'));
+    assert.ok(overview.json.markets.some(item => item.country === 'NG'));
+
+    // Found by the last four digits, the holder's email and our reference.
+    for (const q of [card.last4, email, (await prisma.card.findUniqueOrThrow({ where: { id: card.id } })).reference]) {
+      const found = await support.get(`/v1/admin/cards/list?mode=test&q=${encodeURIComponent(q)}`);
+      assert.ok(found.json.data.some(item => item.id === card.id), `searching ${q}`);
+    }
+    const listed = (await support.get(`/v1/admin/cards/list?mode=test&q=${encodeURIComponent(email)}`)).json.data[0];
+    assert.deepEqual([listed.holder.customer.email, listed.balance, listed.reseller.house], [email, 3_800, true]);
+    const holders = await support.get(`/v1/admin/cards/cardholders?mode=test&q=${encodeURIComponent(email)}`);
+    assert.deepEqual([holders.json.data[0].status, holders.json.data[0].cards], ['approved', 1]);
+
+    const detail = (await support.get(`/v1/admin/cards/${card.id}`)).json;
+    assert.equal(detail.card.last4, card.last4);
+    assert.ok(detail.movements.some(item => item.kind === 'fund' && item.status === 'succeeded'));
+    assert.ok(detail.transactions.some(item => item.kind === 'decline'));
+    assert.ok(detail.ledger.some(entry => entry.reference === `card_fee:create:${card.id}`));
+    assert.equal(detail.reveals.total, 1);
+    // Reveals are counted, never their details; no card number anywhere in what admins read.
+    assert.ok(!JSON.stringify(detail).includes(`400000000000${card.last4}`));
+
+    // The report: one row per load, unload or transaction, safe in spreadsheets.
+    const merchant = await prisma.cardTransaction.findFirstOrThrow({ where: { cardId: card.id, kind: 'decline' } });
+    await prisma.cardTransaction.update({ where: { id: merchant.id }, data: { merchantName: '=HYPERLINK("x")' } });
+    const cookie = [...support.jar].map(([name, value]) => `${name}=${value}`).join('; ');
+    const report = await fetch(`${server.base}/v1/admin/cards/report.csv?mode=test`, { headers: { cookie } });
+    assert.equal(report.status, 200);
+    const csv = await report.text();
+    assert.ok(csv.startsWith('created_at,'));
+    assert.ok(csv.includes(`"'=HYPERLINK(""x"")"`), 'formulas are defused');
+  });
+
+  test('operations freeze and unfreeze for BitoCard; closing needs step-up and returns the balance; support only reads', async () => {
+    const { browser, id, card } = await cardFor('Tunde Bello');
+    await browser.post(`/v1/store/cards/${card.id}/fund`, { amount: 2_000 });
+    const support = await adminClient(server, ['support']);
+    const operations = await adminClient(server, ['operations']);
+    assert.equal((await support.post(`/v1/admin/cards/${card.id}/freeze`, { reason: 'Looks wrong' })).status, 403);
+
+    const frozen = await operations.post(`/v1/admin/cards/${card.id}/freeze`, { reason: 'Fraud review' });
+    assert.equal(frozen.status, 200, JSON.stringify(frozen.json));
+    assert.equal(frozen.json.card.frozen_by, 'bitocard');
+    // The holder cannot undo it.
+    assert.equal((await browser.post(`/v1/store/cards/${card.id}/unfreeze`)).json.error.code, 'card_frozen_by_bitocard');
+    assert.ok(await prisma.notification.findFirst({ where: { customerId: id, type: 'customer.card.frozen' } }));
+    // Checking with the issuer leaves BitoCard's freeze alone.
+    const checked = await operations.post(`/v1/admin/cards/${card.id}/check`);
+    assert.equal(checked.status, 200, JSON.stringify(checked.json));
+    assert.equal(checked.json.status, 'frozen');
+    assert.equal((await operations.post(`/v1/admin/cards/${card.id}/unfreeze`, { reason: 'Cleared' })).json.card.status, 'active');
+
+    const before = await walletBalance(id, 'USD');
+    const closed = await operations.post(`/v1/admin/cards/${card.id}/terminate`, { reason: 'Holder asked by phone' });
+    assert.equal(closed.status, 200, JSON.stringify(closed.json));
+    assert.equal(closed.json.card.status, 'terminated');
+    assert.equal(await walletBalance(id, 'USD'), before + 2_000n, 'the balance is back in the US dollar wallet');
+    const actions = (await prisma.auditLog.findMany({ where: { targetType: 'card', targetId: card.id } })).map(row => row.action);
+    for (const action of ['card.frozen', 'card.checked', 'card.unfrozen', 'card.terminated']) assert.ok(actions.includes(action), action);
+    assert.ok(closed.json.activity.some(row => row.action === 'card.terminated'));
+  });
+
+  test('an unclear load is settled only from what the issuer says', async () => {
+    const { browser, card } = await cardFor('Kemi Ade');
+    const unclear = await browser.post(`/v1/store/cards/${card.id}/fund`, { amount: 1_099 });
+    assert.equal(unclear.status, 200, JSON.stringify(unclear.json));
+    const movement = await prisma.cardMovement.findFirstOrThrow({ where: { cardId: card.id, kind: 'fund' } });
+    assert.ok(['pending', 'unclear'].includes(movement.status));
+    const finance = await adminClient(server, ['finance']);
+    const settled = await finance.post(`/v1/admin/cards/movements/${movement.id}/check`);
+    assert.equal(settled.status, 200, JSON.stringify(settled.json));
+    assert.equal(settled.json.movements.find(item => item.id === movement.id).status, 'succeeded');
+    assert.ok(await prisma.auditLog.findFirst({ where: { action: 'card.movement_checked', targetId: card.id } }));
+  });
+});

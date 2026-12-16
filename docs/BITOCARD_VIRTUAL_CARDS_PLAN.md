@@ -2,7 +2,7 @@
 
 Planned 16 December 2026 at the owner's request: virtual card issuing as a BitoCard product for bitocard.com's own customers (web and app), for resellers, and for resellers' customers (hosted stores and the reseller API). It replaces two earlier decisions: removing virtual cards (14 November 2026) and leaving them to Afrippa (4 December 2026). Provider research is in [`virtual-card-issuing.md`](virtual-card-issuing.md).
 
-Status: **phases 1 to 4 built** (see [Build progress](#build-progress)). Phase 0's gates (provider contract, written answers, legal view) come before any live code. Phases 1 to 4 are built against the sandbox issuer while phase 0 runs.
+Status: **phases 1 to 5 built** (see [Build progress](#build-progress)). Phase 0's gates (provider contract, written answers, legal view) come before any live code. Phases 1 to 5 are built against the sandbox issuer while phase 0 runs.
 
 **The owner's answers (16 December 2026):**
 - Bitnob is the first issuer.
@@ -80,7 +80,20 @@ Status: **phases 1 to 4 built** (see [Build progress](#build-progress)). Phase 0
       - Show card details after the PIN. The details pass through the site's server only in memory; a partner's secure view would be framed.
       - Add money and Move to a wallet, each priced first and sent at that price with the form's key; freeze, close and remove; the activity; the sandbox's tools.
     - Files: server actions in `lib/card-actions.ts`, rules in `lib/cards.ts`, `components/app/card-forms.tsx` and `card-face.tsx`. Tests: `test/cards.test.ts`.
-- **Next, phase 5:** admin (Orders > Cards, the float and reconciliation screens, actions, the report, Helen's card source in the admin app).
+- **Phase 5 built** (16 December 2026): admin **Orders > Virtual cards** (`/orders/cards`, `/orders/cards/<id>`).
+  - **API** (`AdminCardsService`, `AdminCardsController` in `apps/api/src/cards/admin-cards.ts`, `/v1/admin/cards`; finance, operations and support read):
+    - `GET overview?mode&days`: cards and cardholders by state; the period's cards made and closed, loads, funding fees, unloads, money returned on closing, failed loads, spending, refunds, declines and their rate; fees earned (`card_revenue`) less the issuer's costs (`card_costs`); channels and markets; what needs action (unclear loads, stuck cards, reconciliation mismatches, cards frozen by BitoCard); the floats; each day.
+    - `GET list?mode&status|attention&q` (last four digits, reference, name or email) and `GET cardholders`.
+    - `GET :id`: the card's story. Its loads and unloads (each with `can_check`), spending, ledger entries, reveals (counts only, never details) and what admins did.
+    - `GET report.csv?mode&from&to`: every load, unload and transaction, cells made safe for spreadsheets.
+  - **Actions** (audited `card.*`):
+    - **Check with the issuer** (`POST :id/check`, finance and operations): reads a card being made or closed, posts its transactions, settles its unclear loads, and returns a closed card's balance. A card the issuer still reports open keeps BitoCard's own state, so a freeze is never undone.
+    - **Check a load** (`POST movements/:id/check`, finance and operations).
+    - **Freeze and unfreeze for BitoCard** (`POST :id/freeze|unfreeze { reason }`, operations): the holder cannot unfreeze it.
+    - **Close** (`POST :id/terminate { reason }`, operations after step-up): refused while money is on its way; the balance goes back to the holder's US dollar wallet.
+  - **The page** also has the float per issuer, with **Record money sent** (finance) and **Run reconciliation** (finance and operations), the latest reconciliation's mismatches, the cardholders, the card programmes with Add and Edit (finance: issuer, network, fees and limits, on or off), and the report.
+  - Files: hooks in `@bitocard/api-client/admin` (`cards.ts`), `apps/admin/components/cards.tsx`. Tests: `apps/api/test/virtual-cards.test.mjs` (admin), `apps/admin/test/cards.test.tsx`.
+- **Next, phase 6:** risk and disputes (card disputes and chargebacks with the issuer, velocity and merchant rules, decline handling).
 
 ## Contents
 

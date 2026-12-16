@@ -15,6 +15,7 @@ import { PayoutsModule } from '../payouts/payouts.module.js';
 import { SettingsModule } from '../settings/settings.module.js';
 import { AdminCardFloatController } from './admin-card-float.js';
 import { CardMoneyService } from './card-money.js';
+import { AdminCardsController, AdminCardsService } from './admin-cards.js';
 import { AdminCardProgramsController, CardProgramsService } from './card-programs.js';
 import { CardsService } from './cards.service.js';
 
@@ -177,8 +178,9 @@ export class StoreCardsController {
 /** Cardholders and cards for store customers, and the card programmes admins set. */
 @Module({
   imports: [CheckoutModule, FxModule, IdentityModule, PayoutsModule, SettingsModule],
-  controllers: [StoreCardsController, AdminCardProgramsController, AdminCardFloatController],
-  providers: [CardsService, CardProgramsService, CardMoneyService],
+  // AdminCardsController last: its `:id` routes come after the named ones (`float`, `programs`, `reconcile`).
+  controllers: [StoreCardsController, AdminCardProgramsController, AdminCardFloatController, AdminCardsController],
+  providers: [CardsService, CardProgramsService, CardMoneyService, AdminCardsService],
   exports: [CardsService, CardProgramsService, CardMoneyService],
 })
 export class CardLifecycleModule {}
