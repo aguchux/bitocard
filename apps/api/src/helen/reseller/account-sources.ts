@@ -243,7 +243,7 @@ export const accountSources: AccountSource[] = [
           mode: payout.mode,
           title: `Payout ${payout.reference} (${modeLabel(payout.mode)}): ${money(payout.amountMinor, payout.currency)}, ${payout.status}`,
           link: '/wallet/payouts',
-          header: [`Requested ${at(payout.createdAt)}${payout.completedAt ? `, ended ${at(payout.completedAt)}` : ''}; to ${payout.bankAccount.kind === 'mobile_money' ? 'mobile money' : payout.bankAccount.bankName} ending ${payout.bankAccount.accountNumberLast4 ?? '????'}.`],
+          header: [`Requested ${at(payout.createdAt)}${payout.completedAt ? `, ended ${at(payout.completedAt)}` : ''}; to ${payout.bankAccount.kind === 'tremendous' ? `a Tremendous reward at ${payout.bankAccount.accountNumberLast4}` : `${payout.bankAccount.kind === 'mobile_money' ? 'mobile money' : payout.bankAccount.bankName} ending ${payout.bankAccount.accountNumberLast4 ?? '????'}`}.`],
           body: [payout.feeMinor ? `Fee taken out: ${money(payout.feeMinor, payout.currency)}.` : '', payout.failureReason ? `Why it failed: ${payout.failureReason}. The money went back to the wallet.` : ''],
           refs: [payout.reference],
           updatedAt: payout.completedAt ?? payout.createdAt,

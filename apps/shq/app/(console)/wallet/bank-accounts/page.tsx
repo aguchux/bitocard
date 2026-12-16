@@ -1,9 +1,19 @@
 "use client";
 
 import { useId, useMemo, useState, type FormEvent } from "react";
-import { Building, Plus, Smartphone, Trash2 } from "lucide-react";
+import { Building, Gift, Plus, Smartphone, Trash2 } from "lucide-react";
 import { ActionDialog, Badge, Button, Card, CardHeader, DataTable, Dialog, errorMessage, Field, formatDateTime, Input, Notice, PageHeader, Select } from "@bitocard/admin-ui";
-import { type BankAccount, useAddBankAccountMutation, useAddMobileMoneyAccountMutation, useBankAccountsQuery, useBanksQuery, usePhonesQuery, useRemoveBankAccountMutation } from "@bitocard/api-client/reseller";
+import {
+  type BankAccount,
+  payoutAccountLabel,
+  useAddBankAccountMutation,
+  useAddMobileMoneyAccountMutation,
+  useAddTremendousAccountMutation,
+  useBankAccountsQuery,
+  useBanksQuery,
+  usePhonesQuery,
+  useRemoveBankAccountMutation,
+} from "@bitocard/api-client/reseller";
 import { AppLink } from "@bitocard/admin-ui/shell";
 import { ShqShell } from "@/components/shq-shell";
 import { can, useReseller } from "@/components/reseller";
@@ -176,6 +186,65 @@ function AddMobileMoney({ open, onClose, sandbox }: { open: boolean; onClose: ()
   );
 }
 
+/**
+ * Tremendous payouts: withdrawals emailed to the owner's own confirmed address as a Tremendous reward, where they choose
+ * a Visa card, a gift card or another option. Nothing to type: the address is the owner's sign-in email.
+ */
+function AddTremendous({ open, onClose, sandbox }: { open: boolean; onClose: () => void; sandbox: boolean }) {
+  const [add, state] = useAddTremendousAccountMutation();
+  const [added, setAdded] = useState<BankAccount | null>(null);
+  const close = () => {
+    setAdded(null);
+    state.reset();
+    onClose();
+  };
+  const submit = async () => {
+    const account = await add()
+      .unwrap()
+      .catch(() => null);
+    if (account) setAdded(account);
+  };
+  return (
+    <Dialog
+      open={open}
+      onClose={close}
+      title="Get paid through Tremendous"
+      description="Withdrawals are emailed to you as a Tremendous reward. You then choose how to take it: a Visa card, a gift card or another option."
+      footer={
+        added ? (
+          <Button onClick={close}>Done</Button>
+        ) : (
+          <>
+            <Button variant="ghost" onClick={close}>
+              Cancel
+            </Button>
+            <Button onClick={submit} loading={state.isLoading}>
+              Add Tremendous
+            </Button>
+          </>
+        )
+      }
+    >
+      {added ? (
+        <Notice tone="green" title="Tremendous added">
+          {`Withdrawals will be emailed to ${added.account_number_last4}. `}
+          {sandbox ? "You can withdraw to it straight away." : `Withdrawals to it can start ${formatDateTime(added.payouts_available_from)}.`}
+        </Notice>
+      ) : (
+        <div className="space-y-4">
+          {state.error ? <Notice tone="red">{errorMessage(state.error)}</Notice> : null}
+          <ul className="list-disc space-y-1 pl-5 text-sm text-muted">
+            <li>The reward goes to your own confirmed email address, the one you sign in with.</li>
+            <li>It is in your wallet&apos;s currency. Tremendous converts it to whatever you choose.</li>
+            <li>Tremendous may decline a reward. If it does, the money comes back to your earnings.</li>
+          </ul>
+          {!sandbox ? <p className="text-xs text-muted">For your security, withdrawals to it start 24 hours after it is added, and the owner is emailed.</p> : null}
+        </div>
+      )}
+    </Dialog>
+  );
+}
+
 export default function BankAccountsPage() {
   const { membership, mode } = useReseller();
   const allowed = can(membership, "finance");
@@ -186,6 +255,7 @@ export default function BankAccountsPage() {
   const [remove] = useRemoveBankAccountMutation();
   const [adding, setAdding] = useState(false);
   const [addingMobile, setAddingMobile] = useState(false);
+  const [addingTremendous, setAddingTremendous] = useState(false);
   const [removing, setRemoving] = useState<BankAccount | null>(null);
   const list = accounts.data?.data;
   const full = (list?.length ?? 0) >= maxAccounts;
@@ -200,10 +270,13 @@ export default function BankAccountsPage() {
     >
       <PageHeader
         title="Payout bank accounts"
-        description={`Where your withdrawn earnings are paid: bank accounts and mobile money wallets. Up to ${maxAccounts} in all.`}
+        description={`Where your withdrawn earnings are paid: bank accounts, mobile money wallets and Tremendous rewards. Up to ${maxAccounts} in all.`}
         actions={
           canAdd ? (
             <>
+              <Button variant="secondary" icon={<Gift className="size-4" aria-hidden />} onClick={() => setAddingTremendous(true)} disabled={!list || full}>
+                Add Tremendous
+              </Button>
               <Button variant="secondary" icon={<Smartphone className="size-4" aria-hidden />} onClick={() => setAddingMobile(true)} disabled={!list || full}>
                 Add mobile money
               </Button>
@@ -247,8 +320,14 @@ export default function BankAccountsPage() {
                   header: "Account",
                   cell: row => (
                     <span className="inline-flex min-w-0 items-center gap-2">
-                      {row.kind === "mobile_money" ? <Smartphone className="size-4 shrink-0 text-muted" aria-hidden /> : <Building className="size-4 shrink-0 text-muted" aria-hidden />}
-                      <span className="truncate">{`${row.bank_name} ····${row.account_number_last4}`}</span>
+                      {row.kind === "tremendous" ? (
+                        <Gift className="size-4 shrink-0 text-muted" aria-hidden />
+                      ) : row.kind === "mobile_money" ? (
+                        <Smartphone className="size-4 shrink-0 text-muted" aria-hidden />
+                      ) : (
+                        <Building className="size-4 shrink-0 text-muted" aria-hidden />
+                      )}
+                      <span className="truncate">{payoutAccountLabel(row)}</span>
                     </span>
                   ),
                 },
@@ -269,7 +348,7 @@ export default function BankAccountsPage() {
                   header: "",
                   align: "right",
                   cell: row => (
-                    <Button size="sm" variant="ghost" icon={<Trash2 className="size-4" aria-hidden />} onClick={() => setRemoving(row)} aria-label={`Remove ${row.bank_name} ····${row.account_number_last4}`}>
+                    <Button size="sm" variant="ghost" icon={<Trash2 className="size-4" aria-hidden />} onClick={() => setRemoving(row)} aria-label={`Remove ${payoutAccountLabel(row)}`}>
                       Remove
                     </Button>
                   ),
@@ -281,11 +360,12 @@ export default function BankAccountsPage() {
       )}
       <AddBankAccount open={adding} onClose={() => setAdding(false)} sandbox={sandbox} />
       <AddMobileMoney open={addingMobile} onClose={() => setAddingMobile(false)} sandbox={sandbox} />
+      <AddTremendous open={addingTremendous} onClose={() => setAddingTremendous(false)} sandbox={sandbox} />
       <ActionDialog
         open={removing !== null}
         onClose={() => setRemoving(null)}
         title="Remove this account?"
-        description={removing ? `${removing.bank_name} ····${removing.account_number_last4} (${removing.account_name})` : undefined}
+        description={removing ? `${payoutAccountLabel(removing)} (${removing.account_name})` : undefined}
         confirmLabel="Remove account"
         tone="danger"
         requireReason={false}

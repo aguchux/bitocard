@@ -11,6 +11,7 @@ import { PaystackProvider } from './paystack.provider.js';
 import type { CheckoutProvider, ReservedAccountProvider, TransferProvider } from './providers.js';
 import { SandboxProvider } from './sandbox.provider.js';
 import { type MobileMoneyPayouts, PawapayPayouts, SandboxMobileMoney } from '../payouts/mobile-money.js';
+import { SandboxTremendous, TremendousClient, type TremendousPayouts, tremendousProducts } from '../payouts/tremendous.js';
 import { StripeProvider } from './stripe.provider.js';
 
 /** The payment gateways an admin can offer per market, for wallet top-ups and customer checkout, as payers see them. */
@@ -201,6 +202,47 @@ export class PaymentProviders {
   }
 
   private readonly sandboxMobileMoney = new SandboxMobileMoney();
+  private readonly sandboxTremendous = new SandboxTremendous();
+
+  /**
+   * Withdrawals as Tremendous rewards: live while Tremendous is set up (an API key, a campaign or products, Sandbox
+   * off), the sandbox in test mode.
+   */
+  tremendous(mode: LedgerMode): TremendousPayouts {
+    if (mode === 'test') return this.sandboxTremendous;
+    const settings = this.integrations.config;
+    const choice = { campaignId: settings.TREMENDOUS_CAMPAIGN_ID?.trim() || undefined, products: tremendousProducts(settings.TREMENDOUS_PRODUCTS) };
+    if (!settings.TREMENDOUS_API_KEY?.trim() || inSandbox(settings, 'tremendous') || (!choice.campaignId && !choice.products.length)) {
+      throw new ApiError(HttpStatus.SERVICE_UNAVAILABLE, 'api_error', 'provider_unavailable', 'Payouts through Tremendous are not available right now.');
+    }
+    return new TremendousClient(settings.TREMENDOUS_API_KEY, urlsFor(settings, 'live').TREMENDOUS_API_URL, choice);
+  }
+
+  /** The Tremendous webhook's private key, which its notifications are signed with. */
+  tremendousWebhookSecret() {
+    return this.integrations.config.TREMENDOUS_WEBHOOK_SECRET?.trim() || undefined;
+  }
+
+  /** Whether live payouts through Tremendous can be sent now. */
+  tremendousReady() {
+    try {
+      this.tremendous('live');
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** The Tremendous client that handled an existing payout, or null. */
+  tremendousByName(name: string): TremendousPayouts | null {
+    if (name === 'sandbox') return this.sandboxTremendous;
+    if (name !== 'tremendous') return null;
+    try {
+      return this.tremendous('live');
+    } catch {
+      return null;
+    }
+  }
 
   /** The transfer provider that handled an existing payout. */
   transfersByName(name: string): TransferProvider | null {

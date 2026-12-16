@@ -190,6 +190,18 @@ export const configSchema = z.object({
   PAYPAL_API_URL: z.string().url().default('https://api-m.paypal.com'),
   /** on: the sandbox app's credentials at PayPal's sandbox, for Test connection only; PayPal is never used for live payments. */
   PAYPAL_SANDBOX: flag.prefault('off'),
+  /** Tremendous: withdrawals paid as a reward emailed to the person, who chooses a Visa card, gift card or another product. */
+  TREMENDOUS_API_KEY: z.string().optional(),
+  /** The campaign whose products the recipient chooses from (its ID, for example ABCD1234). */
+  TREMENDOUS_CAMPAIGN_ID: z.string().optional(),
+  /** Product IDs offered instead of (or overriding) the campaign's, separated by commas. */
+  TREMENDOUS_PRODUCTS: z.string().optional(),
+  /** The webhook's private key (returned when the webhook is made): notifications are signed with it. */
+  TREMENDOUS_WEBHOOK_SECRET: z.string().optional(),
+  /** Leave at the default to follow TREMENDOUS_SANDBOX; any other value overrides it. */
+  TREMENDOUS_API_URL: z.string().url().default('https://api.tremendous.com/api/v2'),
+  /** on: the sandbox key at testflight.tremendous.com, for Test connection only; Tremendous is never used for live payouts. */
+  TREMENDOUS_SANDBOX: flag.prefault('off'),
   /** Where the payment page sends the payer back to when the caller gives no return_url. */
   PAYMENT_RETURN_URL: z.string().url().default('https://shq.bitocard.com/wallet'),
   /**

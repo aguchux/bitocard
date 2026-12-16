@@ -12,8 +12,11 @@ export type BankAccount = {
   object: 'bank_account';
   id: string;
   mode: Mode;
-  /** `mobile_money`: one of the owner's confirmed phones; `bank_code` is the network, the last four the phone's. */
-  kind: 'bank' | 'mobile_money';
+  /**
+   * `mobile_money`: one of the owner's confirmed phones; `bank_code` is the network, the last four the phone's.
+   * `tremendous`: a Tremendous reward emailed to the owner's confirmed address; the "last four" is the masked email.
+   */
+  kind: PayoutAccountKind;
   country: string;
   currency: string;
   bank_code: string;
@@ -25,6 +28,13 @@ export type BankAccount = {
   payouts_available_from: string;
   created_at: string;
 };
+
+export type PayoutAccountKind = 'bank' | 'mobile_money' | 'tremendous';
+
+/** How a payout account reads in lists: `Access Bank ····4821`, `Tremendous · a•••@example.com`. */
+export function payoutAccountLabel(account: { kind: PayoutAccountKind; bank_name: string; account_number_last4: string }) {
+  return account.kind === 'tremendous' ? `Tremendous · ${account.account_number_last4}` : `${account.bank_name} ····${account.account_number_last4}`;
+}
 
 export type PayoutStatus = 'pending' | 'processing' | 'paid' | 'failed';
 
@@ -41,7 +51,7 @@ export type Payout = {
   currency: string;
   bank_account_id: string;
   /** The account paid into; still named after the account is removed. Not in webhook payloads. */
-  bank_account?: { kind: 'bank' | 'mobile_money'; bank_name: string; account_number_last4: string; removed: boolean };
+  bank_account?: { kind: PayoutAccountKind; bank_name: string; account_number_last4: string; removed: boolean };
   failure_reason: string | null;
   created_at: string;
   completed_at: string | null;
@@ -80,6 +90,11 @@ export const resellerPayoutsApi = bitocardApi.injectEndpoints({
     /** One of the owner's own confirmed phone numbers, on a network payouts are open to. */
     addMobileMoneyAccount: build.mutation<BankAccount, { phone: string }>({
       query: body => ({ url: '/v1/mobile-money-accounts', method: 'POST', body }),
+      invalidatesTags: ['BankAccount'],
+    }),
+    /** Withdrawals emailed as a Tremendous reward to the owner's own confirmed address. */
+    addTremendousAccount: build.mutation<BankAccount, void>({
+      query: () => ({ url: '/v1/tremendous-accounts', method: 'POST', body: {} }),
       invalidatesTags: ['BankAccount'],
     }),
     removeBankAccount: build.mutation<BankAccount & { removed: true }, string>({
@@ -130,6 +145,7 @@ export const {
   useBankAccountsQuery,
   useAddBankAccountMutation,
   useAddMobileMoneyAccountMutation,
+  useAddTremendousAccountMutation,
   useRemoveBankAccountMutation,
   usePayoutsInfiniteQuery,
   usePayoutQuery,

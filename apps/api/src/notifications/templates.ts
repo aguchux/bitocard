@@ -213,8 +213,22 @@ export function bankAccountAddedEmail(to: string, bankName: string, last4: strin
   };
 }
 
-export function payoutPaidEmail(to: string, amount: string, last4: string): EmailMessage {
-  return { to, subject: `Your withdrawal of ${amount} has been paid`, ...layout('Withdrawal paid', [`${amount} was sent to your bank account ending ${last4}.`]) };
+/** `destination` follows "your": `GTBank account ending 1234`, `Tremendous reward at a•••@gmail.com` (see payoutDestination). */
+export function payoutPaidEmail(to: string, amount: string, destination: string, next?: string): EmailMessage {
+  return { to, subject: `Your withdrawal of ${amount} has been paid`, ...layout('Withdrawal paid', [`${amount} was sent to your ${destination}.`, ...(next ? [next] : [])]) };
+}
+
+/** A reseller added a Tremendous payout account: withdrawals emailed to their own address as a reward. */
+export function tremendousAccountAddedEmail(to: string, masked: string): EmailMessage {
+  return {
+    to,
+    subject: 'Tremendous payouts were added to your BitoCard wallet',
+    ...layout('New payout account', [
+      `Withdrawals can now be paid as a Tremendous reward emailed to ${masked}, where you choose a Visa card, a gift card or another option.`,
+      'Payouts to a new account start 24 hours after it is added.',
+      'If you did not add it, remove it from your dashboard and contact support straight away.',
+    ]),
+  };
 }
 
 export function payoutFailedEmail(to: string, amount: string, reason: string): EmailMessage {

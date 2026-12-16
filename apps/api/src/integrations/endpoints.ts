@@ -35,6 +35,7 @@ const addresses: Record<string, Address[]> = {
   // Paystack test keys (sk_test_...) use the live address too.
   paystack: [{ key: 'PAYSTACK_API_URL', live: 'https://api.paystack.co', sandbox: 'https://api.paystack.co' }],
   paypal: [{ key: 'PAYPAL_API_URL', live: 'https://api-m.paypal.com', sandbox: 'https://api-m.sandbox.paypal.com' }],
+  tremendous: [{ key: 'TREMENDOUS_API_URL', live: 'https://api.tremendous.com/api/v2', sandbox: 'https://testflight.tremendous.com/api/v2' }],
 };
 
 /** Each integration's Sandbox switch. */
@@ -51,6 +52,7 @@ export const sandboxSwitches = {
   stripe: 'STRIPE_SANDBOX',
   paystack: 'PAYSTACK_SANDBOX',
   paypal: 'PAYPAL_SANDBOX',
+  tremendous: 'TREMENDOUS_SANDBOX',
 } as const satisfies Record<string, keyof AppConfig>;
 
 type Config = Partial<Record<keyof AppConfig, unknown>>;

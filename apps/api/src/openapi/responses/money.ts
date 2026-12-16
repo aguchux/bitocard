@@ -270,7 +270,10 @@ const bankAccountFields: Record<string, Schema> = {
   object: constant('bank_account'),
   id: uuid('Bank account ID.'),
   mode,
-  kind: oneOf('`bank`, or `mobile_money`: one of the owner’s confirmed phone numbers (`bank_code` is the mobile money network, `account_number_last4` the phone’s last four digits).', ['bank', 'mobile_money']),
+  kind: oneOf(
+    '`bank`; `mobile_money`: one of the owner’s confirmed phone numbers (`bank_code` is the mobile money network, `account_number_last4` the phone’s last four digits); or `tremendous`: a Tremendous reward emailed to the owner’s confirmed address (`bank_code` `tremendous`, `account_number_last4` the masked email).',
+    ['bank', 'mobile_money', 'tremendous'],
+  ),
   country: str('ISO 3166-1 alpha-2 country of the account.'),
   currency,
   bank_code: str('Bank code from the bank list.'),
@@ -317,7 +320,7 @@ const PayoutDetail = objectSchema(
     status: oneOf('`pending` while it starts, `processing` while the bank transfer is on its way, then `paid` or `failed`.', ['pending', 'processing', 'paid', 'failed']),
     bank_account: shape(
       {
-        kind: oneOf('`bank` or `mobile_money`.', ['bank', 'mobile_money']),
+        kind: oneOf('`bank`, `mobile_money` or `tremendous`.', ['bank', 'mobile_money', 'tremendous']),
         bank_name: str('Bank or mobile money network name.'),
         account_number_last4: str('Last four digits of the account or phone number.'),
         removed: bool('Whether the account has since been removed (the payout still names it).'),
@@ -709,6 +712,20 @@ export const moneyDocs: DocsArea = {
         bank_name: 'MTN',
         account_number_last4: '4567',
         account_name: 'Ama Mensah',
+      },
+    },
+    'POST /v1/tremendous-accounts': {
+      status: 201,
+      description: 'Tremendous payouts, listed with your bank accounts: withdrawals to it are emailed to your own address as a Tremendous reward.',
+      schema: 'BankAccount',
+      example: {
+        ...bankAccount,
+        id: '6b7c8d9e-0f1a-4b2c-9d3e-4f5a6b7c8d9e',
+        kind: 'tremendous',
+        bank_code: 'tremendous',
+        bank_name: 'Tremendous',
+        account_number_last4: 'a•••@adadigital.com',
+        account_name: 'Ada Okafor',
       },
     },
     'DELETE /v1/bank-accounts/{id}': { status: 200, description: 'The removed bank account. Past payouts still name it.', schema: removedBankAccount, example: { ...bankAccount, removed: true } },

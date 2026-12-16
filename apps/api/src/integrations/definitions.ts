@@ -94,6 +94,12 @@ const integrationKeyList = [
   'PAYPAL_WEBHOOK_ID',
   'PAYPAL_API_URL',
   'PAYPAL_SANDBOX',
+  'TREMENDOUS_API_KEY',
+  'TREMENDOUS_CAMPAIGN_ID',
+  'TREMENDOUS_PRODUCTS',
+  'TREMENDOUS_WEBHOOK_SECRET',
+  'TREMENDOUS_API_URL',
+  'TREMENDOUS_SANDBOX',
   'CHECKOUT_SANDBOX',
   'PAYMENT_TIMEOUT_MINUTES',
   'USD_FUNDING_HOLD_HOURS',
@@ -404,6 +410,25 @@ const platformGroups: Array<Omit<IntegrationGroup, 'section' | 'adapterReady'>> 
       }),
       field('PAYPAL_SANDBOX', 'Sandbox', { kind: 'flag', help: 'On: the sandbox app’s Client ID and Secret, tested at PayPal’s sandbox with Test connection; PayPal is not used for live payments. Off: live.' }),
       field('PAYPAL_API_URL', 'API address override', { kind: 'url', help: 'Leave as the default: the address follows the Sandbox switch (api-m.paypal.com, or api-m.sandbox.paypal.com).' }),
+    ],
+  },
+  {
+    id: 'tremendous',
+    name: 'Tremendous',
+    description: 'Resellers’ withdrawals paid as a Tremendous reward, emailed to the owner’s own confirmed address, who chooses a Visa card, a gift card or another product the campaign offers. Paid from BitoCard’s prefunded Tremendous balance.',
+    webhookPath: '/v1/webhooks/tremendous',
+    fields: [
+      secret('TREMENDOUS_API_KEY', 'API key', { help: 'Tremendous dashboard > Team settings > Developers > API keys (Production, or a Sandbox key with the Sandbox switch on).' }),
+      field('TREMENDOUS_CAMPAIGN_ID', 'Campaign ID', {
+        help: 'The campaign whose products the recipient chooses from (Campaigns in the dashboard: choose the Visa card, gift cards and other products to offer). Set this or Product IDs.',
+      }),
+      field('TREMENDOUS_PRODUCTS', 'Product IDs', { help: 'Optional: product IDs offered instead of the campaign’s, separated by commas (GET /products lists them; IDs differ between the sandbox and production).' }),
+      secret('TREMENDOUS_WEBHOOK_SECRET', 'Webhook private key', {
+        required: false,
+        help: 'Make the webhook with POST /api/v2/webhooks { "url": "https://api.bitocard.com/v1/webhooks/tremendous" } and copy its private_key here. Without it payouts are still settled by the payments job.',
+      }),
+      field('TREMENDOUS_SANDBOX', 'Sandbox', { kind: 'flag', help: 'On: the sandbox key, tested at testflight.tremendous.com with Test connection; Tremendous is not used for live payouts. Off: live.' }),
+      field('TREMENDOUS_API_URL', 'API address override', { kind: 'url', help: 'Leave as the default: the address follows the Sandbox switch (api.tremendous.com, or testflight.tremendous.com).' }),
     ],
   },
   {

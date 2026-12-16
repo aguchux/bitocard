@@ -11,6 +11,7 @@ import { PaymentProviders } from './payment-providers.js';
 import { PaymentsService } from './payments.service.js';
 import { paypalOrderOf } from './paypal.provider.js';
 import { fromPaystackReference } from './paystack.provider.js';
+import { tremendousSignatureValid } from '../payouts/tremendous.js';
 
 const untrusted = () => new ApiError(HttpStatus.UNAUTHORIZED, 'authentication_error', 'signature_invalid', 'Webhook signature is missing or wrong.');
 
@@ -123,6 +124,19 @@ export class ProviderWebhooksController {
    * PayPal: an order approved or a capture completed, pending, denied or declined, checked with PayPal under the webhook's
    * ID; the order named is then read back (and captured once approved) before any money moves.
    */
+  /**
+   * Tremendous signs with the webhook's private key; the event only says an order or reward changed, so payouts through
+   * Tremendous still in progress are read back from Tremendous. Other events (campaigns, products…) are acknowledged.
+   */
+  @Post('tremendous')
+  @HttpCode(HttpStatus.OK)
+  async tremendous(@Req() req: Request & { rawBody?: Buffer }, @Body() body: { event?: string }) {
+    if (!tremendousSignatureValid(this.providers.tremendousWebhookSecret(), req.get('tremendous-webhook-signature'), req.rawBody)) throw untrusted();
+    const event = typeof body?.event === 'string' ? body.event : '';
+    if (!event.startsWith('ORDERS.') && !event.startsWith('REWARDS.')) return { received: true };
+    return { received: true, ...(await this.payouts.refreshTremendous()) };
+  }
+
   @Post('paypal')
   @HttpCode(HttpStatus.OK)
   async paypal(@Req() req: Request & { rawBody?: Buffer }, @Body() body: PaypalEvent) {

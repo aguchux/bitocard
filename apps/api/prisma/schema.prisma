@@ -1297,6 +1297,8 @@ model BankAccount {
   accountNumberLast4     String            @map("account_number_last4")
   accountName            String            @map("account_name")
   /// `mobile_money`: bank_code is pawaPay's network (for example MTN_MOMO_GHA) and the number is the owner's confirmed phone.
+  /// `tremendous`: a Tremendous reward emailed to the owner's confirmed address (the "number" is the address, encrypted;
+  /// `account_number_last4` its masked form).
   kind                   PayoutAccountKind @default(bank)
   createdById            String            @map("created_by_id") @db.Uuid
   createdAt              DateTime          @default(now()) @map("created_at")
@@ -1313,6 +1315,7 @@ model BankAccount {
 enum PayoutAccountKind {
   bank
   mobile_money
+  tremendous
 }
 
 enum PayoutStatus {

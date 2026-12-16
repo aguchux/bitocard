@@ -256,7 +256,7 @@ export class ResellerReportService {
           fee: num(p.feeMinor)!,
           currency: p.currency,
           status: p.status,
-          to: `${p.bankAccount.bankName} ••${p.bankAccount.accountNumberLast4}`,
+          to: p.bankAccount.kind === 'tremendous' ? `Tremendous ${p.bankAccount.accountNumberLast4}` : `${p.bankAccount.bankName} ••${p.bankAccount.accountNumberLast4}`,
           reference: p.reference,
           completed_at: iso(p.completedAt),
           note: p.failureReason,

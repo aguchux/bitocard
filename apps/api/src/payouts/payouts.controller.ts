@@ -88,6 +88,18 @@ export class PayoutsController {
     return this.payouts.addMobileMoneyAccount(resellerOf(caller), mode, personOf(caller), body);
   }
 
+  @ApiOperation({
+    summary: 'Add Tremendous payouts',
+    description:
+      'Dashboard only, and only the account owner. Withdrawals to it are paid as a Tremendous reward emailed to your own confirmed email address, where you choose a Visa card, a gift card or another option. Listed with your bank accounts (`kind: tremendous`, `account_number_last4` the masked email). Live payouts to it start 24 hours after it is added.',
+  })
+  @SessionOnly()
+  @Roles()
+  @Post('tremendous-accounts')
+  addTremendousAccount(@CurrentCaller() caller: Caller, @Mode() mode: LedgerMode) {
+    return this.payouts.addTremendousAccount(resellerOf(caller), mode, personOf(caller));
+  }
+
   @ApiOperation({ summary: 'Remove a payout bank account', description: 'Dashboard only.' })
   @SessionOnly()
   @Delete('bank-accounts/:id')

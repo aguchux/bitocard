@@ -16850,6 +16850,117 @@
         ]
       }
     },
+    "/v1/tremendous-accounts": {
+      "post": {
+        "description": "Dashboard only, and only the account owner. Withdrawals to it are paid as a Tremendous reward emailed to your own confirmed email address, where you choose a Visa card, a gift card or another option. Listed with your bank accounts (`kind: tremendous`, `account_number_last4` the masked email). Live payouts to it start 24 hours after it is added.",
+        "operationId": "PayoutsController_addTremendousAccount",
+        "parameters": [
+          {
+            "name": "BitoCard-Mode",
+            "in": "header",
+            "description": "Dashboard sessions only: test for the sandbox, live (default) otherwise. API keys always use their own mode.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Tremendous payouts, listed with your bank accounts: withdrawals to it are emailed to your own address as a Tremendous reward.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BankAccount"
+                },
+                "example": {
+                  "object": "bank_account",
+                  "id": "6b7c8d9e-0f1a-4b2c-9d3e-4f5a6b7c8d9e",
+                  "mode": "live",
+                  "kind": "tremendous",
+                  "country": "NG",
+                  "currency": "NGN",
+                  "bank_code": "tremendous",
+                  "bank_name": "Tremendous",
+                  "account_number_last4": "a•••@adadigital.com",
+                  "account_name": "Ada Okafor",
+                  "payouts_available_from": "2026-10-04T11:20:00.000Z",
+                  "created_at": "2026-10-03T11:20:00.000Z"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid API key or session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "authentication_error",
+                    "code": "not_authenticated",
+                    "message": "Sign in, or send a valid API key as a Bearer token.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated, but not allowed: a missing API key scope, a plan restriction, or a dashboard-only endpoint.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "permission_error",
+                    "code": "not_permitted",
+                    "message": "This API key is missing the scope orders:write.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait for the number of seconds in `Retry-After`, then retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "rate_limit_error",
+                    "code": "rate_limited",
+                    "message": "Too many requests. Try again shortly.",
+                    "request_id": "req_8f2c1a7d4e6b"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Add Tremendous payouts",
+        "tags": [
+          "Payouts"
+        ],
+        "x-bitocard-auth": "session",
+        "x-bitocard-roles": [],
+        "x-bitocard-scopes": [
+          "wallet:read"
+        ]
+      }
+    },
     "/v1/bank-accounts/{id}": {
       "delete": {
         "description": "Dashboard only.",
@@ -16919,10 +17030,11 @@
                     },
                     "kind": {
                       "type": "string",
-                      "description": "`bank`, or `mobile_money`: one of the owner’s confirmed phone numbers (`bank_code` is the mobile money network, `account_number_last4` the phone’s last four digits).",
+                      "description": "`bank`; `mobile_money`: one of the owner’s confirmed phone numbers (`bank_code` is the mobile money network, `account_number_last4` the phone’s last four digits); or `tremendous`: a Tremendous reward emailed to the owner’s confirmed address (`bank_code` `tremendous`, `account_number_last4` the masked email).",
                       "enum": [
                         "bank",
-                        "mobile_money"
+                        "mobile_money",
+                        "tremendous"
                       ]
                     },
                     "country": {
@@ -43409,10 +43521,11 @@
           },
           "kind": {
             "type": "string",
-            "description": "`bank`, or `mobile_money`: one of the owner’s confirmed phone numbers (`bank_code` is the mobile money network, `account_number_last4` the phone’s last four digits).",
+            "description": "`bank`; `mobile_money`: one of the owner’s confirmed phone numbers (`bank_code` is the mobile money network, `account_number_last4` the phone’s last four digits); or `tremendous`: a Tremendous reward emailed to the owner’s confirmed address (`bank_code` `tremendous`, `account_number_last4` the masked email).",
             "enum": [
               "bank",
-              "mobile_money"
+              "mobile_money",
+              "tremendous"
             ]
           },
           "country": {
@@ -43554,10 +43667,11 @@
             "properties": {
               "kind": {
                 "type": "string",
-                "description": "`bank` or `mobile_money`.",
+                "description": "`bank`, `mobile_money` or `tremendous`.",
                 "enum": [
                   "bank",
-                  "mobile_money"
+                  "mobile_money",
+                  "tremendous"
                 ]
               },
               "bank_name": {

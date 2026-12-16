@@ -10,7 +10,7 @@ import { LedgerService } from '../ledger/ledger.service.js';
 import { minor } from '../ledger/mode.js';
 import { WalletService } from '../ledger/wallet.service.js';
 import { EmailService } from '../notifications/email.service.js';
-import { bankAccountAddedEmail, formatMoney, payoutFailedEmail, payoutPaidEmail } from '../notifications/templates.js';
+import { bankAccountAddedEmail, formatMoney, payoutFailedEmail, payoutPaidEmail, tremendousAccountAddedEmail } from '../notifications/templates.js';
 import { PaymentProviders } from '../payments/payment-providers.js';
 import { resellerNotVerified, testModeOnly } from '../payments/payments.service.js';
 import { ProviderError } from '../payments/provider-error.js';
@@ -20,6 +20,8 @@ import { accountNameMatches } from '../identity/providers.js';
 import { InboxService } from '../notifications/inbox.service.js';
 import { CustomerPayoutsService } from './customer-payouts.service.js';
 import { mobileMoneySplit } from './mobile-money.js';
+import { payoutDestination, payoutDestinationShort, tremendousNextStep } from './destination.js';
+import { maskEmail, tremendousCurrencies } from './tremendous.js';
 import { SupplierWebhooksService } from '../orders/supplier-webhooks.js';
 
 /** Payouts to a newly added live bank account start after this, so a taken-over account cannot be emptied at once. */
@@ -265,6 +267,56 @@ export class PayoutsService implements OnModuleInit {
     return presentBankAccount(account);
   }
 
+  /**
+   * Adds Tremendous payouts: withdrawals emailed as a Tremendous reward to the owner's own confirmed address (their
+   * primary email, which needs the password to change and tells the old address), addressed to their verified name;
+   * they then choose a Visa card, a gift card or another option. The same 24-hour wait and limits as bank accounts.
+   */
+  async addTremendousAccount(resellerId: string, mode: LedgerMode, userId: string) {
+    const { reseller, country, currency } = await this.wallets.currencyOf(resellerId);
+    if (mode === 'live' && !reseller.verifiedAt) throw resellerNotVerified();
+    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
+    if (!user.emailVerifiedAt) {
+      throw new ApiError(HttpStatus.FORBIDDEN, 'permission_error', 'email_not_verified', 'Confirm your email first: Tremendous payouts are emailed to it.');
+    }
+    if (!tremendousCurrencies.has(currency) || (mode === 'live' && !this.providers.tremendousReady())) {
+      throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'tremendous_unavailable', `Payouts through Tremendous are not available in ${currency} right now.`);
+    }
+    const accounts = await this.prisma.bankAccount.findMany({ where: { resellerId, mode, removedAt: null } });
+    if (accounts.length >= maxBankAccounts) {
+      throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'bank_account_limit_reached', `You can have up to ${maxBankAccounts} payout accounts. Remove one first.`);
+    }
+    const email = user.email.toLowerCase();
+    if (accounts.some(item => item.kind === 'tremendous' && this.encryption().decrypt(item.accountNumberEncrypted).toLowerCase() === email)) {
+      throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'bank_account_exists', 'Tremendous payouts to this email are already set up.');
+    }
+    const masked = maskEmail(email);
+    const account = await this.prisma.bankAccount.create({
+      data: {
+        resellerId,
+        mode,
+        kind: 'tremendous',
+        country: country.code,
+        currency,
+        bankCode: 'tremendous',
+        bankName: 'Tremendous',
+        accountNumberEncrypted: this.encryption().encrypt(email),
+        accountNumberLast4: masked,
+        accountName: reseller.verifiedName ?? user.name,
+        createdById: userId,
+      },
+    });
+    if (mode === 'live') this.notify(resellerId, to => tremendousAccountAddedEmail(to, masked));
+    await this.inbox.reseller(resellerId, 'bank_account.added', {
+      subject: account.id,
+      title: 'Tremendous payouts added',
+      body: `Withdrawals can be paid as a Tremendous reward emailed to ${masked} after the 24-hour wait. If you did not add it, remove it and contact support.`,
+      link: '/wallet/bank-accounts',
+      mode,
+    });
+    return presentBankAccount(account);
+  }
+
   async removeBankAccount(resellerId: string, mode: LedgerMode, id: string) {
     const account = await this.prisma.bankAccount.findFirst({ where: { id, resellerId, mode, removedAt: null } });
     if (!account) throw notFound('bank account');
@@ -328,14 +380,18 @@ export class PayoutsService implements OnModuleInit {
       if (!split) throw new ApiError(HttpStatus.BAD_REQUEST, 'invalid_request_error', 'amount_too_small', 'This amount is too small to send after the mobile money fee.', 'amount');
       fee = split.fee;
     }
-    const provider = momo ?? this.providers.transfers(mode, country.code);
+    const tremendous = account.kind === 'tremendous' ? this.providers.tremendous(mode) : null;
+    if (tremendous && !tremendousCurrencies.has(currency)) {
+      throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'tremendous_unavailable', `Payouts through Tremendous are not available in ${currency}.`, 'bank_account_id');
+    }
+    const provider = momo ?? tremendous ?? this.providers.transfers(mode, country.code);
     const id = randomUUID();
     const entry = await this.ledger.prepare({
       mode,
       type: 'payout',
       reference: `payout:${id}`,
       resellerId,
-      description: `Withdrawal to ${account.bankName} ••••${account.accountNumberLast4}`,
+      description: `Withdrawal to ${payoutDestinationShort(account)}`,
       metadata: { payout_id: id, ...(fee > 0n ? { fee: fee.toString() } : {}) },
       lines: [
         { account: { kind: 'reseller_earnings', currency, resellerId }, debit: amount },
@@ -351,7 +407,14 @@ export class PayoutsService implements OnModuleInit {
     });
 
     try {
-      const result = momo
+      const result = tremendous
+        ? await tremendous.send({
+            reference: payout.reference,
+            recipient: { email: this.encryption().decrypt(account.accountNumberEncrypted), name: account.accountName },
+            amount,
+            currency,
+          })
+        : momo
         ? await momo.send({ reference: payout.reference, phone: this.encryption().decrypt(account.accountNumberEncrypted), network: account.bankCode, amount: amount - fee, currency })
         : await this.providers.transfers(mode, country.code).transfer({
             reference: payout.reference,
@@ -364,7 +427,7 @@ export class PayoutsService implements OnModuleInit {
       return presentPayout({ ...(await this.apply(payout, result)), bankAccount: account });
     } catch (error) {
       if (error instanceof ProviderError && error.definite) {
-        return presentPayout({ ...(await this.apply(payout, { status: 'failed', providerTransferId: '', fee: 0n, failureReason: mobile ? 'The mobile money payout was refused.' : 'The bank transfer was refused.' })), bankAccount: account });
+        return presentPayout({ ...(await this.apply(payout, { status: 'failed', providerTransferId: '', fee: 0n, failureReason: tremendous ? 'Tremendous refused the payout.' : mobile ? 'The mobile money payout was refused.' : 'The bank transfer was refused.' })), bankAccount: account });
       }
       // Unclear: the transfer may still happen. The payout stays pending for the exception queue; money stays set aside.
       this.logger.error({ err: error, payoutId: payout.id }, 'Payout transfer outcome unclear; needs review');
@@ -436,8 +499,8 @@ export class PayoutsService implements OnModuleInit {
         subject: updated.id,
         title: paid ? `${amount} withdrawal paid` : `${amount} withdrawal failed`,
         body: paid
-          ? `Your withdrawal was paid to the account ending ${updated.bankAccount.accountNumberLast4}.`
-          : `Your withdrawal to the account ending ${updated.bankAccount.accountNumberLast4} failed: ${(updated.failureReason ?? 'it was refused').replace(/\.+$/, '')}. The money is back in your earnings.`,
+          ? `Your withdrawal was paid to your ${payoutDestination(updated.bankAccount)}.${updated.bankAccount.kind === 'tremendous' ? ` ${tremendousNextStep}` : ''}`
+          : `Your withdrawal to your ${payoutDestination(updated.bankAccount)} failed: ${(updated.failureReason ?? 'it was refused').replace(/\.+$/, '')}. The money is back in your earnings.`,
         link: '/wallet/payouts',
         mode: updated.mode,
       });
@@ -453,7 +516,9 @@ export class PayoutsService implements OnModuleInit {
     if (changed && updated.mode === 'live') {
       const amount = formatMoney(updated.amountMinor, updated.currency);
       this.notify(updated.resellerId, to =>
-        updated.status === 'paid' ? payoutPaidEmail(to, amount, updated.bankAccount.accountNumberLast4) : payoutFailedEmail(to, amount, updated.failureReason ?? 'the bank refused it'),
+        updated.status === 'paid'
+          ? payoutPaidEmail(to, amount, payoutDestination(updated.bankAccount), updated.bankAccount.kind === 'tremendous' ? tremendousNextStep : undefined)
+          : payoutFailedEmail(to, amount, updated.failureReason ?? 'the bank refused it'),
       );
     }
     return updated;
@@ -485,6 +550,25 @@ export class PayoutsService implements OnModuleInit {
     return { handled: true, status: (await this.apply(payout, await momo.status(reference))).status };
   }
 
+  /**
+   * A Tremendous notification: it only says something changed, so every live payout through Tremendous still in progress
+   * is read back from Tremendous by its reference and applied.
+   */
+  async refreshTremendous() {
+    const tremendous = this.providers.tremendousByName('tremendous');
+    if (!tremendous) return { handled: false };
+    const payouts = await this.prisma.payout.findMany({ where: { provider: 'tremendous', mode: 'live', status: { in: ['pending', 'processing'] } }, take: 100 });
+    let settled = 0;
+    for (const payout of payouts) {
+      try {
+        if ((await this.apply(payout, await tremendous.status(payout.reference))).status !== 'processing') settled += 1;
+      } catch (error) {
+        this.logger.warn({ err: error, payoutId: payout.id }, 'Tremendous payout check failed; will retry');
+      }
+    }
+    return { handled: true, checked: payouts.length, settled };
+  }
+
   /** Checks live payouts still in progress. Run on a schedule. */
   async refreshProcessing() {
     const payouts = await this.prisma.payout.findMany({
@@ -493,11 +577,16 @@ export class PayoutsService implements OnModuleInit {
     });
     let completed = 0;
     for (const payout of payouts) {
-      const momo = this.providers.mobileMoneyByName(payout.provider);
-      const provider = momo ? null : this.providers.transfersByName(payout.provider);
-      if ((!momo && !provider) || !payout.providerTransferId) continue;
+      const tremendous = payout.provider === 'tremendous' ? this.providers.tremendousByName(payout.provider) : null;
+      const momo = tremendous ? null : this.providers.mobileMoneyByName(payout.provider);
+      const provider = momo || tremendous ? null : this.providers.transfersByName(payout.provider);
+      if ((!momo && !provider && !tremendous) || !payout.providerTransferId) continue;
       try {
-        const result = momo ? await momo.status(payout.reference) : await provider!.transferStatus(payout.providerTransferId);
+        const result = tremendous
+          ? await tremendous.status(payout.reference)
+          : momo
+            ? await momo.status(payout.reference)
+            : await provider!.transferStatus(payout.providerTransferId);
         if ((await this.apply(payout, result)).status !== 'processing') completed += 1;
       } catch (error) {
         this.logger.warn({ err: error, payoutId: payout.id }, 'Payout status check failed; will retry');

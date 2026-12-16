@@ -23,13 +23,13 @@ import {
   Skeleton,
   StatusBadge,
 } from "@bitocard/admin-ui";
-import { type BankAccount, type Payout, useBankAccountsQuery, useCreatePayoutMutation, usePayoutsInfiniteQuery, useSimulatePayoutMutation, usePublicCountryQuery, useWalletQuery } from "@bitocard/api-client/reseller";
+import { type BankAccount, type Payout, payoutAccountLabel, useBankAccountsQuery, useCreatePayoutMutation, usePayoutsInfiniteQuery, useSimulatePayoutMutation, usePublicCountryQuery, useWalletQuery } from "@bitocard/api-client/reseller";
 import { moneyInputValue, parseMoney } from "@bitocard/api-client/money";
 import { MoneyField } from "@/components/money-field";
 import { ShqShell } from "@/components/shq-shell";
 import { can, useReseller } from "@/components/reseller";
 
-const accountLabel = (account: BankAccount) => `${account.bank_name} ····${account.account_number_last4}`;
+const accountLabel = (account: BankAccount) => payoutAccountLabel(account);
 
 function Withdraw({ accounts, sandbox }: { accounts: BankAccount[]; sandbox: boolean }) {
   const id = useId();
@@ -159,7 +159,7 @@ export default function PayoutsPage() {
   const list = accounts.data?.data;
   // Each payout names its account, even one removed since (the account list shows only current ones).
   const accountName = (row: Payout) => {
-    if (row.bank_account) return `${row.bank_account.bank_name} ····${row.bank_account.account_number_last4}${row.bank_account.removed ? " (removed)" : ""}`;
+    if (row.bank_account) return `${payoutAccountLabel(row.bank_account)}${row.bank_account.removed ? " (removed)" : ""}`;
     const account = list?.find(item => item.id === row.bank_account_id);
     return account ? accountLabel(account) : "—";
   };

@@ -20,6 +20,7 @@ import { linksFor } from './links.js';
 import { aiProvider, type AiProviderName, aiProviderLabels } from '../support/ai/providers.js';
 import { GithubIssues } from '../support/github.js';
 import { Prestmit } from '../gift-card-sales/prestmit.js';
+import { TremendousClient, tremendousProducts } from '../payouts/tremendous.js';
 import { africasTalkingBalance } from '../notifications/africas-talking-sms.js';
 
 type Source = 'admin' | 'environment' | 'default' | 'unset';
@@ -27,7 +28,7 @@ type Submitted = string | number | boolean | null;
 
 const maxValueLength = 4000;
 /** Platform integrations with their own Test connection check (not a connectable adapter). */
-const ownTests = new Set(['domains', 'store_hosts', 'sms_africas_talking']);
+const ownTests = new Set(['domains', 'store_hosts', 'sms_africas_talking', 'tremendous']);
 const notFound = () => new ApiError(HttpStatus.NOT_FOUND, 'not_found_error', 'resource_missing', 'No such integration.');
 const invalidValue = (key: string, message: string) => new ApiError(HttpStatus.BAD_REQUEST, 'invalid_request_error', 'invalid_value', message, `values.${key}`);
 
@@ -70,6 +71,7 @@ export class IntegrationsAdminService {
     if (group.id === 'github') return this.testGithub(adminId);
     if (group.id === 'sms_africas_talking') return this.testSmsAfricasTalking(adminId);
     if (group.id === 'prestmit') return this.testPrestmit(adminId);
+    if (group.id === 'tremendous') return this.testTremendous(adminId);
     const integration = connectable(groupId);
     if (!integration) {
       throw new ApiError(HttpStatus.BAD_REQUEST, 'invalid_request_error', 'integration_not_testable', `${group.name} cannot be tested yet: BitoCard’s adapter for it is still to be built.`);
@@ -99,6 +101,35 @@ export class IntegrationsAdminService {
   }
 
   /** Prestmit: whether it takes gift card sales now, asked with BitoCard's key and secret. */
+  /** Tremendous: the balance funding source (active, allowed for API orders) and what it holds; sends nothing. */
+  private async testTremendous(adminId: string) {
+    await this.integrations.refresh(true);
+    const config = this.integrations.config;
+    const environment = inSandbox(config, 'tremendous') ? ('sandbox' as const) : ('live' as const);
+    const where = environment === 'sandbox' ? 'Tremendous’s sandbox' : 'Tremendous';
+    let ok = false;
+    let message: string | null = null;
+    if (!config.TREMENDOUS_API_KEY?.trim()) message = 'Set the API key first.';
+    else {
+      try {
+        const client = new TremendousClient(config.TREMENDOUS_API_KEY, urlsFor(config, environment).TREMENDOUS_API_URL, {
+          campaignId: config.TREMENDOUS_CAMPAIGN_ID?.trim() || undefined,
+          products: tremendousProducts(config.TREMENDOUS_PRODUCTS),
+        });
+        const { availableCents } = await client.check();
+        ok = true;
+        const balance = availableCents === null ? 'not reported' : `US$${(availableCents / 100).toFixed(2)}`;
+        const choice = config.TREMENDOUS_CAMPAIGN_ID?.trim() || tremendousProducts(config.TREMENDOUS_PRODUCTS).length ? '' : ' Set a Campaign ID or Product IDs before payouts can be sent.';
+        message = `Balance available: ${balance}.${choice}`;
+      } catch (error) {
+        const detail = error instanceof Error ? error.message.replace(/^tremendous: /, '') : 'unknown error';
+        message = error instanceof ProviderError && error.definite ? `${where} refused these credentials (${detail}).` : `Could not reach ${where} (${detail}). Try again in a moment.`;
+      }
+    }
+    await this.audit.record({ actorId: adminId || null, action: 'integration.tested', targetType: 'integration', targetId: 'tremendous', before: null, after: { environment, ok } });
+    return { object: 'integration_test' as const, integration: 'tremendous', environment, ok, message, tested_at: new Date().toISOString() };
+  }
+
   private async testPrestmit(adminId: string) {
     await this.integrations.refresh(true);
     const config = this.integrations.config;
