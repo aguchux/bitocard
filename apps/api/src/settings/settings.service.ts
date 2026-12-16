@@ -190,6 +190,21 @@ export const switchDefinitions = {
     description:
       "B2B reselling for resellers: a verified reseller with a Resale shop store browses Udozo suppliers' resale listings in their country, adds them to the store at their own price within the supplier's limits, and works with suppliers in a chat with deals (docs/BITOCARD_B2B_RESELLING_PLAN.md). Needs classifieds_resale open in the country. Every plan.",
   },
+  virtual_cards: {
+    scopes: ['global', 'country'],
+    description:
+      "Customers of BitoCard's own stores (bitocard.com and the app) get prepaid US dollar virtual cards, loaded from wallet money they could withdraw, once their identity check has passed. Needs the market's card programme and the card issuer set up. Off until cards are cleared in the market.",
+  },
+  reseller_virtual_cards: {
+    scopes: ['global', 'country', 'reseller'],
+    description:
+      "Customers of a verified reseller's hosted stores get virtual cards there too, under the store's name, loaded from their wallet at that store; the reseller earns their markup on the card fees. Needs virtual_cards' card programme in the market. Off until the reseller terms cover cards.",
+  },
+  reseller_cards_api: {
+    scopes: ['global', 'country', 'reseller'],
+    description:
+      "Resellers issue virtual cards to their own customers through the API (/v1/cards), loaded from the reseller's wallet; card details are shown to the customer only on a hosted card page, never to the reseller. Off until the issuer has confirmed cards through resellers' systems.",
+  },
   classifieds_install_prompt: {
     scopes: ['global', 'country'],
     description:

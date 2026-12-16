@@ -102,6 +102,11 @@
       "product": "bitocard"
     },
     {
+      "job": "cards",
+      "schedule": "*/5 * * * *",
+      "product": "bitocard"
+    },
+    {
       "job": "push",
       "schedule": "*/5 * * * *"
     },

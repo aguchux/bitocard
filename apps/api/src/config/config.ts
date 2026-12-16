@@ -202,6 +202,19 @@ export const configSchema = z.object({
   TREMENDOUS_API_URL: z.string().url().default('https://api.tremendous.com/api/v2'),
   /** on: the sandbox key at testflight.tremendous.com, for Test connection only; Tremendous is never used for live payouts. */
   TREMENDOUS_SANDBOX: flag.prefault('off'),
+  /** Bitnob (virtual cards): the Business API's client ID and secret; every request is HMAC-signed with the secret. */
+  BITNOB_CLIENT_ID: z.string().optional(),
+  BITNOB_CLIENT_SECRET: z.string().optional(),
+  /** The webhook secret from Bitnob's dashboard (not the client secret): notifications are signed with it (HMAC-SHA512). */
+  BITNOB_WEBHOOK_SECRET: z.string().optional(),
+  /** Bitnob's card programme for new cards: prepaid, prepaid_platinum or prepaid_premium. */
+  BITNOB_CARD_PROGRAM: z.enum(['prepaid', 'prepaid_platinum', 'prepaid_premium']).default('prepaid'),
+  /** Bitnob's sandbox and production share one address; the credentials decide. Leave at the default. */
+  BITNOB_API_URL: z.string().url().default('https://api.bitnob.com'),
+  /** on: sandbox credentials, for Test connection only; Bitnob is never used for live cards. */
+  BITNOB_SANDBOX: flag.prefault('off'),
+  /** Below this float at the card issuer (US dollars), new cards and loads pause and finance is told. */
+  CARD_FLOAT_MIN_USD: z.coerce.number().int().min(0).max(1_000_000).default(500),
   /** Where the payment page sends the payer back to when the caller gives no return_url. */
   PAYMENT_RETURN_URL: z.string().url().default('https://shq.bitocard.com/wallet'),
   /**

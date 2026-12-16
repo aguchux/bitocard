@@ -50,6 +50,7 @@ import { HumanCheckService } from '../human/human.js';
 import { TicketsService } from '../support/tickets.service.js';
 import { ShopAssistantsService } from '../classifieds/assistant/shop-assistants.service.js';
 import { jobRunsFor } from '../products/jobs.js';
+import { CardWebhooksService } from '../cards/card-webhooks.js';
 
 /**
  * Scheduled jobs, called by the droplet's scheduler (`scripts/scheduler.mjs`, schedules in `cron.json`) with
@@ -108,6 +109,7 @@ export class CronController {
     bankDeposits: BankDepositsService,
     gifts: GiftsService,
     requestLogs: RequestLogsService,
+    cardWebhooks: CardWebhooksService,
   ) {
     this.jobs = {
       /** Hourly. */
@@ -185,6 +187,8 @@ export class CronController {
       identity: async () => ({ ...(await identity.checkOpen()), verify: await kyc.job() }),
       /** Every 5 minutes: retry supplier notifications that are due, and drop old processed ones. */
       'supplier-webhooks': () => supplierWebhooks.processDue(),
+      /** Every 5 minutes: card issuers' notifications not yet processed (later phases add cards' and loads' read-backs). */
+      cards: async () => ({ notifications: await cardWebhooks.processDue() }),
       /** Daily: delete events older than 30 days and expired rotated secrets. */
       'webhooks-cleanup': async () => ({ ...(await webhooks.purge()), ...(await requestLogs.purge()) }),
       /** Every 5 minutes: retry push notifications that are due (pushes start right after each notification). */

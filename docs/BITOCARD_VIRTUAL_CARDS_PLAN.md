@@ -2,7 +2,29 @@
 
 Planned 16 December 2026 at the owner's request: virtual card issuing as a BitoCard product for bitocard.com's own customers (web and app), for resellers, and for resellers' customers (hosted stores and the reseller API). It replaces two earlier decisions: removing virtual cards (14 November 2026) and leaving them to Afrippa (4 December 2026). Provider research is in [`virtual-card-issuing.md`](virtual-card-issuing.md).
 
-Status: **plan only, nothing built.** Phase 0's gates (provider contract, written answers, legal view) come before any live code. Phases 1 to 3 can be built against the sandbox issuer while phase 0 runs.
+Status: **phase 1 built** (see [Build progress](#build-progress)). Phase 0's gates (provider contract, written answers, legal view) come before any live code. Phases 1 to 3 are built against the sandbox issuer while phase 0 runs.
+
+**The owner's answers (16 December 2026):**
+- Bitnob is the first issuer.
+- De-Golojan Technologies Ltd (Nigeria) contracts with it.
+- Cards are loaded only from wallet money the person could withdraw.
+- In the app, cards replace the Cash out blank card on Home; Cash out moves to the wallet's actions.
+
+## Build progress
+
+- **Phase 1, foundation (built 16 December 2026):**
+  - The records: migration `20270330000000_virtual_cards` with `card_programs`, `cardholders`, `cards`, `card_movements`, `card_transactions`, `card_webhooks`, `card_reconciliations` and `card_reveals`. Checks in the database: only four digits fit `last4`, mirrored balances are never negative, amounts are positive.
+  - The ledger: new account kinds `card_float` and `card_costs` (debit-normal), `card_balance`, `card_authorised` and `card_funding_pending` (owned by the card, `card:<id>`, never below zero), and `card_revenue`.
+  - The issuer interface and its sandbox: `CardIssuer` and `IssuerError` in `apps/api/src/cards/issuers/issuer.ts`. `SandboxCardIssuer` is stateless, with outcomes chosen by magic values: last name `Reject` or `Pending`; amounts ending in 13 cents are refused, 99 cents unclear. Its balances are read from the ledger.
+  - Choosing an issuer: `CardIssuers` gives test mode the sandbox issuer. Live waits for the Bitnob adapter (`issuer_adapter_not_built`).
+  - Bitnob's client: `BitnobClient` signs requests with HMAC-SHA256 over `CLIENT_ID:TIMESTAMP:NONCE:BODY`, reads `whoami` and the balances, and converts its micro-dollar amounts.
+  - Settings > Integrations > **Virtual cards (Bitnob)**: `BITNOB_CLIENT_ID`, `BITNOB_CLIENT_SECRET`, `BITNOB_WEBHOOK_SECRET`, `BITNOB_CARD_PROGRAM`, `BITNOB_SANDBOX`, `BITNOB_API_URL` and `CARD_FLOAT_MIN_USD`. Test connection names the environment the credentials belong to, warns when they don't match the Sandbox switch, and shows the US dollar balance.
+  - Notifications: `POST /v1/webhooks/cards/bitnob` checks `x-bitnob-signature` (HMAC-SHA512 with the webhook secret), stores the body sealed once per body and per event ID, and processes it after the reply. Each kind of notification goes to the handler registered for it (`CardWebhooksService.on`). A kind nothing handles yet is kept as `unhandled` and looked at again daily without spending its retries.
+  - The **`cards`** job runs every 5 minutes.
+  - Switches: `virtual_cards`, `reseller_virtual_cards` and `reseller_cards_api`, all off.
+  - Helen: a `card` source, with only the last four digits.
+  - Tests: `apps/api/test/virtual-cards.test.mjs`.
+- **Next, phase 2:** enrolling cardholders and the card lifecycle against the sandbox issuer.
 
 ## Contents
 
@@ -192,7 +214,7 @@ Reseller cuts use the existing `reseller_earnings_held` with an earnings lot. Th
 | Reseller customer on the API: funded from the reseller's wallet | `WalletService.hold` on the reseller's wallet (USD, then country with `coverFromUsd`), captured into `card_funding_pending` | `card_fund:<id>:lock` |
 | Reseller's cut of a fee | Dr `card_revenue` / Cr `reseller_earnings_held` + earnings lot `card_fee:<id>` | `card_fee_cut:<id>` |
 
-**What can be spent.** Spend-only wallet money (bonuses, spin rewards, refunds) can fund a card only if the owner decides so; see [question 4](#22-open-questions-for-the-owner). Card spending moves money out of BitoCard, so the default is: **cards are funded only from withdrawable money** (`CustomerWalletPayoutsService.withdrawable`, the rule Tremendous withdrawals already use), with the market's payout hold applying. The same applies to unloads: money unloaded back from a card returns as withdrawable.
+**What can be spent.** Card spending moves money out of BitoCard, so **cards are funded only from withdrawable money** (the owner's decision, 16 December 2026) (`CustomerWalletPayoutsService.withdrawable`, the rule Tremendous withdrawals already use), with the market's payout hold applying. The same applies to unloads: money unloaded back from a card returns as withdrawable.
 
 **The FX rate** is BitoCard's `pay` rate with the currency's margin (`FxService.covering`), quoted first, locked for 2 minutes, and refused if it moved (`rate_changed`), as for wallet conversions.
 
@@ -313,7 +335,7 @@ What the holder pays (set per market programme by finance, audited, step-up):
 
 **BitoCard app** (`mobile/bitocard`):
 
-- **Home wallet slider:** the cards the person holds come after the wallets, drawn as real cards: brand, last 4 digits, the verified name, expiry and balance (`VirtualCardFace`, extending `reward-card.tsx`'s SVG face). Then the blank card with a plus, **Get a card**. Today's **Cash out** blank card moves into the wallet's actions; see [question 6](#22-open-questions-for-the-owner).
+- **Home wallet slider:** the cards the person holds come after the wallets, drawn as real cards: brand, last 4 digits, the verified name, expiry and balance (`VirtualCardFace`, extending `reward-card.tsx`'s SVG face). Then the blank card with a plus, **Get a card**, which replaces today's **Cash out** blank card (the owner's decision). Cash out moves into the wallet's actions.
 - **Get a card:** what it is and the fees, then the identity check if missing, then cardholder enrolment (consent; the extra fields the issuer needs), then the wallet (USD first) and the first load, then confirm (fees, "the card can only be spent, unload anytime", the phone's lock or PIN), then a **Creating your card…** screen polled until active.
 - **Card page:** the face with an eye icon (reveal), balance and pending, **Add money**, **Move to wallet**, **Freeze**, **Limits**, **Terminate**, and transactions (merchant, amount in its currency and USD, status, declines with the reason; tap for details and Report a problem).
 - **Account > Cards:** all cards, terminated ones under **Show archived**, archive for zero-balance terminated cards.
@@ -401,11 +423,11 @@ A new app build is needed for phase 4 (no EAS build without the owner's go).
 
 ## 22. Open questions for the owner
 
-1. **Issuer:** go with Bitnob first, and start the conversations with Maplerad and Kora in parallel as fallbacks?
-2. **Contracting entity:** De-Golojan Technologies Ltd (Nigeria) or Golojan Technologies LLC (US)?
+1. ~~**Issuer**~~: answered, Bitnob first.
+2. ~~**Contracting entity**~~: answered, De-Golojan Technologies Ltd.
 3. **First market:** Nigeria only, then others as the issuer confirms countries?
-4. **Funding source:** only withdrawable wallet money (the default proposed; matches Tremendous withdrawals), or all wallet money including bonuses and refunds?
+4. ~~**Funding source**~~: answered, withdrawable money only.
 5. **Reseller API KYC:** let resellers enrol their own customers by sending KYC data (they vouch, we screen), or require every API cardholder to pass BitoCard Verify through a hosted link?
-6. **Home slider in the app:** cards replace the Cash out blank card (Cash out moving to the wallet's actions), or both blank cards side by side?
+6. ~~**Home slider**~~: answered, cards replace the Cash out blank card.
 7. **Resellers' own business cards:** in scope (phase 9), or not at all?
 8. **Fees:** the starting points in section 11, or your own?

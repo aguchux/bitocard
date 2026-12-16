@@ -7,7 +7,7 @@ export type Tx = Prisma.TransactionClient;
 
 /** Which account: its kind and currency, and its owner (a reseller, a payment provider, or BitoCard itself). */
 /** `shard` splits a busy platform account into several rows (balances are their sum), so posts to it do not queue on one row. */
-export type AccountRef = { kind: AccountKind; currency: string; resellerId?: string; customerId?: string; provider?: string; shard?: number };
+export type AccountRef = { kind: AccountKind; currency: string; resellerId?: string; customerId?: string; cardId?: string; provider?: string; shard?: number };
 
 /** One side of an entry. Exactly one of debit or credit, a positive amount in minor units. */
 export type Line = { account: AccountRef; debit?: bigint; credit?: bigint };
@@ -30,7 +30,9 @@ export type EntryInput = {
 export type PreparedEntry = Omit<EntryInput, 'lines'> & { postings: Array<{ accountId: string; kind: AccountKind; amount: bigint }>; platform?: Platform };
 
 /** Assets and expenses grow with debits; every other account (what BitoCard owes, revenue, tax) grows with credits. */
-const debitNormal = new Set<AccountKind>(['reseller_owed', 'provider_balance', 'processing_fees', 'supplier_float', 'cost_of_sales', 'promotions', 'airtime_inventory']);
+const debitNormal = new Set<AccountKind>(['reseller_owed', 'provider_balance', 'processing_fees', 'supplier_float', 'cost_of_sales', 'promotions', 'airtime_inventory', 'card_float', 'card_costs']);
+/** A virtual card's own money (`card:<id>`): what is on it, held by authorisations, or being loaded. Never below zero. */
+const cardKinds = new Set<AccountKind>(['card_balance', 'card_authorised', 'card_funding_pending']);
 const resellerKinds = new Set<AccountKind>([
   'reseller_funding',
   'reseller_funding_held',
@@ -50,6 +52,10 @@ export const insufficientFunds = () =>
   new ApiError(HttpStatus.PAYMENT_REQUIRED, 'invalid_request_error', 'insufficient_funds', 'The wallet balance is too low for this.');
 
 function ownerKey(ref: AccountRef) {
+  if (cardKinds.has(ref.kind)) {
+    if (!ref.cardId) throw new Error(`${ref.kind} needs a card`);
+    return `card:${ref.cardId}`;
+  }
   if (customerKinds.has(ref.kind)) {
     if (!ref.customerId) throw new Error(`${ref.kind} needs a customer`);
     return `customer:${ref.customerId}`;
@@ -93,7 +99,7 @@ export class LedgerService {
           ...key,
           resellerId: resellerKinds.has(ref.kind) ? ref.resellerId : null,
           customerId: customerKinds.has(ref.kind) ? ref.customerId : null,
-          nonNegative: resellerKinds.has(ref.kind) || customerKinds.has(ref.kind),
+          nonNegative: resellerKinds.has(ref.kind) || customerKinds.has(ref.kind) || cardKinds.has(ref.kind),
           platform: 'bitocard',
         },
         select,

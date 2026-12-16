@@ -21,6 +21,8 @@ import { aiProvider, type AiProviderName, aiProviderLabels } from '../support/ai
 import { GithubIssues } from '../support/github.js';
 import { Prestmit } from '../gift-card-sales/prestmit.js';
 import { TremendousClient, tremendousProducts } from '../payouts/tremendous.js';
+import { BitnobClient } from '../cards/issuers/bitnob.js';
+import { IssuerError } from '../cards/issuers/issuer.js';
 import { africasTalkingBalance } from '../notifications/africas-talking-sms.js';
 
 type Source = 'admin' | 'environment' | 'default' | 'unset';
@@ -28,7 +30,7 @@ type Submitted = string | number | boolean | null;
 
 const maxValueLength = 4000;
 /** Platform integrations with their own Test connection check (not a connectable adapter). */
-const ownTests = new Set(['domains', 'store_hosts', 'sms_africas_talking', 'tremendous']);
+const ownTests = new Set(['domains', 'store_hosts', 'sms_africas_talking', 'tremendous', 'bitnob']);
 const notFound = () => new ApiError(HttpStatus.NOT_FOUND, 'not_found_error', 'resource_missing', 'No such integration.');
 const invalidValue = (key: string, message: string) => new ApiError(HttpStatus.BAD_REQUEST, 'invalid_request_error', 'invalid_value', message, `values.${key}`);
 
@@ -72,6 +74,7 @@ export class IntegrationsAdminService {
     if (group.id === 'sms_africas_talking') return this.testSmsAfricasTalking(adminId);
     if (group.id === 'prestmit') return this.testPrestmit(adminId);
     if (group.id === 'tremendous') return this.testTremendous(adminId);
+    if (group.id === 'bitnob') return this.testBitnob(adminId);
     const integration = connectable(groupId);
     if (!integration) {
       throw new ApiError(HttpStatus.BAD_REQUEST, 'invalid_request_error', 'integration_not_testable', `${group.name} cannot be tested yet: BitoCard’s adapter for it is still to be built.`);
@@ -101,6 +104,42 @@ export class IntegrationsAdminService {
   }
 
   /** Prestmit: whether it takes gift card sales now, asked with BitoCard's key and secret. */
+  /**
+   * Bitnob: which environment the credentials belong to (`whoami`) and the company's US dollar balance; sends nothing
+   * else. Credentials for another environment than the Sandbox switch says are reported, as Bitnob has one address.
+   */
+  private async testBitnob(adminId: string) {
+    await this.integrations.refresh(true);
+    const config = this.integrations.config;
+    const environment = inSandbox(config, 'bitnob') ? ('sandbox' as const) : ('live' as const);
+    let ok = false;
+    let message: string | null = null;
+    if (!config.BITNOB_CLIENT_ID?.trim() || !config.BITNOB_CLIENT_SECRET?.trim()) message = 'Set the client ID and secret first.';
+    else {
+      try {
+        const client = new BitnobClient(config.BITNOB_CLIENT_ID.trim(), config.BITNOB_CLIENT_SECRET.trim(), urlsFor(config, environment).BITNOB_API_URL);
+        const who = await client.whoami();
+        const reported = who.environment?.toLowerCase() ?? null;
+        const mismatch = Boolean(reported) && (environment === 'sandbox') !== (reported === 'sandbox' || reported === 'test');
+        const balance = await client.usdBalance().catch(() => null);
+        ok = !mismatch;
+        message = [
+          `Signed in${who.company ? ` as ${who.company}` : ''}${reported ? ` (${reported} credentials)` : ''}.`,
+          mismatch ? `These are ${reported} credentials but the Sandbox switch is ${environment === 'sandbox' ? 'on' : 'off'}: change one of them.` : null,
+          `US dollar balance: ${balance === null ? 'not reported' : `US$${(Number(balance) / 100).toFixed(2)}`}.`,
+          config.BITNOB_WEBHOOK_SECRET?.trim() ? null : 'Set the webhook secret so card updates arrive at once.',
+        ]
+          .filter(Boolean)
+          .join(' ');
+      } catch (error) {
+        const detail = error instanceof Error ? error.message.replace(/^bitnob: /, '') : 'unknown error';
+        message = error instanceof IssuerError && error.definite ? `Bitnob refused these credentials (${detail}).` : `Could not reach Bitnob (${detail}). Try again in a moment.`;
+      }
+    }
+    await this.audit.record({ actorId: adminId || null, action: 'integration.tested', targetType: 'integration', targetId: 'bitnob', before: null, after: { environment, ok } });
+    return { object: 'integration_test' as const, integration: 'bitnob', environment, ok, message, tested_at: new Date().toISOString() };
+  }
+
   /** Tremendous: the balance funding source (active, allowed for API orders) and what it holds; sends nothing. */
   private async testTremendous(adminId: string) {
     await this.integrations.refresh(true);

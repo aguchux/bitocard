@@ -434,6 +434,8 @@ enum ResellerStatus {
 
 /// A reseller business. Stores, wallets and countries attach to it in later milestones.
 model Reseller {
+  cardholders            Cardholder[]
+  cards                  Card[]
   id                     String                 @id @default(uuid()) @db.Uuid
   /// The product the account belongs to: BitoCard's resellers and house accounts, or Afrippa's operator account
   /// (docs/CRYPTO_SPINOFF_PLAN.md). BitoCard's admin, lists and reports never show Afrippa's.
@@ -747,6 +749,7 @@ enum StoreStatus {
 
 /// A reseller's hosted storefront on <subdomain>.bitocard.com.
 model Store {
+  cards                 Card[]
   id                    String              @id @default(uuid()) @db.Uuid
   /// The product the store belongs to (its account's): Afrippa's one store holds its traders' accounts.
   platform              Platform            @default(bitocard)
@@ -958,6 +961,18 @@ enum AccountKind {
   /// BitoCard's fraud reserve, one per mode and currency: money Helen took from accounts she flagged for fraud (or
   /// linked to fraud) before they were deleted, each move in `fraud_reserve_credits`. Given back if an admin unblocks.
   fraud_reserve
+  /// BitoCard's money at a card issuer (an asset, per issuer): its prefunded balance plus what is on cards.
+  card_float
+  /// What a card's holder can spend on it (per card, `card:<id>`), mirroring the issuer's balance. Never below zero.
+  card_balance
+  /// A card's money held by pending authorisations, until they settle or are reversed. Never below zero.
+  card_authorised
+  /// Money locked for a card's funding while the issuer is asked. Never below zero.
+  card_funding_pending
+  /// BitoCard's card fees (creation, funding, maintenance, fees passed on): revenue.
+  card_revenue
+  /// What card issuers charge BitoCard (creation, funding, cross-border, declines, monthly): an expense.
+  card_costs
 }
 
 /// Each time BitoCard asks a provider to open reserved accounts: written (and claimed) before the call, so a reply that
@@ -2655,6 +2670,7 @@ model PaymentMethod {
 
 /// A storefront customer: an account at one store only (the same email can be a customer at any other store).
 model Customer {
+  cardholders                  Cardholder[]
   id                           String                        @id @default(uuid()) @db.Uuid
   storeId                      String                        @map("store_id") @db.Uuid
   /// Stored lower-case.
@@ -6024,4 +6040,299 @@ model ImplementationGuideVersion {
 
   @@id([key, version])
   @@map("implementation_guide_versions")
+}
+
+// ---------------------------------------------------------------------------
+// Virtual cards (docs/BITOCARD_VIRTUAL_CARDS_PLAN.md): prepaid US dollar cards from a licensed issuer (Bitnob first),
+// BitoCard the programme manager. No card number, CVV or full expiry is ever stored: only the last four digits, the
+// brand and the expiry month and year. Balances live in the ledger (`card_balance` per card); these tables are the
+// records the ledger entries are about.
+// ---------------------------------------------------------------------------
+
+enum CardholderOwner {
+  /// A store customer (bitocard.com's, or a reseller's hosted store's).
+  customer
+  /// A reseller's own customer on their own system, by the reseller's customer reference (the reseller API).
+  reseller_customer
+  /// The reseller themselves (business cards; a later phase).
+  reseller
+}
+
+enum CardholderStatus {
+  pending
+  approved
+  rejected
+  suspended
+}
+
+enum CardStatus {
+  /// Asked of the issuer; shown only once the issuer confirms (webhook or read-back).
+  creating
+  active
+  frozen
+  /// Being closed: waiting for pending authorisations, then the balance unloaded.
+  terminating
+  terminated
+  /// The issuer refused to make it; anything locked for it was returned.
+  failed
+}
+
+enum CardMovementKind {
+  fund
+  unload
+  /// The balance returned when a card is terminated (by the holder, an admin, risk or the issuer).
+  termination_refund
+}
+
+enum CardMovementStatus {
+  pending
+  succeeded
+  failed
+  /// The issuer's answer was unclear: read back by our reference, never sent again.
+  unclear
+}
+
+enum CardTransactionKind {
+  authorisation
+  settlement
+  reversal
+  refund
+  decline
+  fee
+}
+
+enum CardTransactionStatus {
+  pending
+  settled
+  reversed
+  declined
+}
+
+enum CardWebhookStatus {
+  received
+  processed
+  /// Verified and stored, but nothing handles its kind yet: kept to be processed again once something does.
+  unhandled
+  failed
+}
+
+/// What is offered in a market, by which issuer, and at what price (US cents; set by finance).
+model CardProgram {
+  id                 String     @id @default(uuid()) @db.Uuid
+  issuer             String
+  country            String     @db.Char(2)
+  mode               LedgerMode
+  enabled            Boolean    @default(false)
+  /// visa or mastercard, as the issuer's programme gives.
+  brand              String     @default("visa")
+  /// The issuer's own programme name (Bitnob: prepaid, prepaid_platinum…).
+  issuerProgram      String?    @map("issuer_program")
+  maxCardsPerHolder  Int        @default(3) @map("max_cards_per_holder")
+  minLoadCents       Int        @default(500) @map("min_load_cents")
+  maxBalanceCents    Int        @default(250000) @map("max_balance_cents")
+  dailyLoadCents     Int        @default(250000) @map("daily_load_cents")
+  monthlyLoadCents   Int        @default(1000000) @map("monthly_load_cents")
+  creationFeeCents   Int        @default(300) @map("creation_fee_cents")
+  /// Funding fee in basis points of the amount loaded, with a minimum.
+  fundingFeeBps      Int        @default(150) @map("funding_fee_bps")
+  fundingFeeMinCents Int        @default(100) @map("funding_fee_min_cents")
+  monthlyFeeCents    Int        @default(0) @map("monthly_fee_cents")
+  unloadFeeCents     Int        @default(0) @map("unload_fee_cents")
+  /// Declines the issuer allows before it terminates a card (Bitnob: 2 to 11, 3 by default).
+  declineLimit       Int        @default(3) @map("decline_limit")
+  createdAt          DateTime   @default(now()) @map("created_at")
+  updatedAt          DateTime   @updatedAt @map("updated_at")
+
+  @@unique([issuer, country, mode])
+  @@map("card_programs")
+}
+
+/// A person enrolled with an issuer. Only the issuer's ID, the status and the reason are kept, never identity data.
+model Cardholder {
+  id                     String           @id @default(uuid()) @db.Uuid
+  ownerKind              CardholderOwner  @map("owner_kind")
+  customerId             String?          @map("customer_id") @db.Uuid
+  /// The seller: the reseller whose store or API the card is through (BitoCard's house account for bitocard.com).
+  resellerId             String           @map("reseller_id") @db.Uuid
+  /// The reseller's own customer reference (API cards only).
+  customerReference      String?          @map("customer_reference")
+  issuer                 String
+  issuerCardholderId     String?          @map("issuer_cardholder_id")
+  mode                   LedgerMode
+  status                 CardholderStatus @default(pending)
+  /// Why the issuer refused, in plain words.
+  statusReason           String?          @map("status_reason")
+  identityVerificationId String?          @map("identity_verification_id") @db.Uuid
+  /// Our reference with the issuer (bc_vch_…).
+  reference              String           @unique
+  /// When the person agreed to their identity details being shared with the card partner.
+  consentedAt            DateTime         @map("consented_at")
+  createdAt              DateTime         @default(now()) @map("created_at")
+  updatedAt              DateTime         @updatedAt @map("updated_at")
+  customer               Customer?        @relation(fields: [customerId], references: [id])
+  reseller               Reseller         @relation(fields: [resellerId], references: [id])
+  cards                  Card[]
+
+  @@unique([issuer, mode, issuerCardholderId])
+  @@index([customerId])
+  @@index([resellerId, customerReference])
+  @@map("cardholders")
+}
+
+/// One virtual card. `balanceMinor` mirrors the ledger's `card_balance` for lists; the ledger is the truth.
+model Card {
+  id           String            @id @default(uuid()) @db.Uuid
+  cardholderId String            @map("cardholder_id") @db.Uuid
+  resellerId   String            @map("reseller_id") @db.Uuid
+  storeId      String?           @map("store_id") @db.Uuid
+  mode         LedgerMode
+  issuer       String
+  issuerCardId String?           @map("issuer_card_id")
+  /// Our reference with the issuer (bc_vc_…): an unclear create is found again by it, never made twice.
+  reference    String            @unique
+  status       CardStatus        @default(creating)
+  brand        String?
+  last4        String?           @db.Char(4)
+  expMonth     Int?              @map("exp_month")
+  expYear      Int?              @map("exp_year")
+  /// The holder's own name for it (Shopping, Subscriptions…).
+  label        String?
+  currency     String            @default("USD") @db.Char(3)
+  balanceMinor BigInt            @default(0) @map("balance_minor")
+  limits       Json?
+  frozenBy     String?           @map("frozen_by")
+  declineCount Int               @default(0) @map("decline_count")
+  statusReason String?           @map("status_reason")
+  lastSweptAt  DateTime?         @map("last_swept_at")
+  /// Hidden from the holder's list (terminated with nothing on it); kept in the records.
+  archivedAt   DateTime?         @map("archived_at")
+  terminatedAt DateTime?         @map("terminated_at")
+  createdAt    DateTime          @default(now()) @map("created_at")
+  updatedAt    DateTime          @updatedAt @map("updated_at")
+  cardholder   Cardholder        @relation(fields: [cardholderId], references: [id])
+  reseller     Reseller          @relation(fields: [resellerId], references: [id])
+  store        Store?            @relation(fields: [storeId], references: [id])
+  movements    CardMovement[]
+  transactions CardTransaction[]
+  reveals      CardReveal[]
+
+  @@unique([issuer, mode, issuerCardId])
+  @@index([cardholderId])
+  @@index([resellerId, createdAt])
+  @@index([status, updatedAt])
+  @@map("cards")
+}
+
+/// Money onto or off a card. Locked from the wallet before the issuer is called; settled or returned on its answer.
+model CardMovement {
+  id                String             @id @default(uuid()) @db.Uuid
+  cardId            String             @map("card_id") @db.Uuid
+  mode              LedgerMode
+  kind              CardMovementKind
+  /// Our reference with the issuer (bc_vcf_… or bc_vcu_…).
+  reference         String             @unique
+  /// In US cents (the card's currency).
+  amountMinor       BigInt             @map("amount_minor")
+  sourceCurrency    String             @map("source_currency") @db.Char(3)
+  sourceAmountMinor BigInt             @map("source_amount_minor")
+  rate              String?
+  feeMinor          BigInt             @default(0) @map("fee_minor")
+  status            CardMovementStatus @default(pending)
+  issuerMovementId  String?            @map("issuer_movement_id")
+  attempts          Int                @default(0)
+  lastError         String?            @map("last_error")
+  nextCheckAt       DateTime?          @map("next_check_at")
+  createdAt         DateTime           @default(now()) @map("created_at")
+  completedAt       DateTime?          @map("completed_at")
+  card              Card               @relation(fields: [cardId], references: [id])
+
+  @@index([cardId, createdAt])
+  @@index([status, nextCheckAt])
+  @@map("card_movements")
+}
+
+/// Spending on a card, as the issuer reports it (read back from the issuer, never taken from a webhook body).
+model CardTransaction {
+  id                  String                @id @default(uuid()) @db.Uuid
+  cardId              String                @map("card_id") @db.Uuid
+  mode                LedgerMode
+  issuerTransactionId String                @map("issuer_transaction_id")
+  kind                CardTransactionKind
+  status              CardTransactionStatus
+  /// In US cents.
+  amountMinor         BigInt                @map("amount_minor")
+  merchantAmountMinor BigInt?               @map("merchant_amount_minor")
+  merchantCurrency    String?               @map("merchant_currency") @db.Char(3)
+  merchantName        String?               @map("merchant_name")
+  merchantCountry     String?               @map("merchant_country") @db.Char(2)
+  mcc                 String?               @db.VarChar(4)
+  declineReason       String?               @map("decline_reason")
+  /// The authorisation a settlement, reversal or refund belongs to.
+  parentId            String?               @map("parent_id") @db.Uuid
+  authorisedAt        DateTime?             @map("authorised_at")
+  settledAt           DateTime?             @map("settled_at")
+  createdAt           DateTime              @default(now()) @map("created_at")
+  updatedAt           DateTime              @updatedAt @map("updated_at")
+  card                Card                  @relation(fields: [cardId], references: [id])
+
+  @@unique([cardId, issuerTransactionId])
+  @@index([cardId, createdAt])
+  @@map("card_transactions")
+}
+
+/// Issuers' notifications, stored sealed before they are acknowledged (once per body), processed after the reply.
+model CardWebhook {
+  id            String            @id @default(uuid()) @db.Uuid
+  issuer        String
+  bodyHash      String            @map("body_hash")
+  /// The raw body, encrypted with ENCRYPTION_KEY; never returned by the API.
+  bodyEncrypted String            @map("body_encrypted")
+  eventType     String?           @map("event_type")
+  eventId       String?           @map("event_id")
+  /// What it names (to read back from the issuer): a card, a transaction, a cardholder or our reference.
+  issuerCardId  String?           @map("issuer_card_id")
+  reference     String?
+  status        CardWebhookStatus @default(received)
+  attempts      Int               @default(0)
+  lastError     String?           @map("last_error")
+  nextAttemptAt DateTime          @default(now()) @map("next_attempt_at")
+  receivedAt    DateTime          @default(now()) @map("received_at")
+  processedAt   DateTime?         @map("processed_at")
+
+  @@unique([issuer, bodyHash])
+  @@index([status, nextAttemptAt])
+  @@index([issuer, eventId])
+  @@map("card_webhooks")
+}
+
+/// Each day's check of the issuer's balances against the ledger.
+model CardReconciliation {
+  id           String     @id @default(uuid()) @db.Uuid
+  issuer       String
+  mode         LedgerMode
+  day          DateTime   @db.Date
+  issuerFloat  BigInt?    @map("issuer_float")
+  ledgerFloat  BigInt     @map("ledger_float")
+  cardsChecked Int        @default(0) @map("cards_checked")
+  mismatches   Json       @default("[]")
+  status       String
+  createdAt    DateTime   @default(now()) @map("created_at")
+
+  @@unique([issuer, mode, day])
+  @@map("card_reconciliations")
+}
+
+/// Each time a card's details were shown (never what was shown).
+model CardReveal {
+  id         String   @id @default(uuid()) @db.Uuid
+  cardId     String   @map("card_id") @db.Uuid
+  viewerKind String   @map("viewer_kind")
+  viewerId   String?  @map("viewer_id")
+  channel    String
+  ipHash     String?  @map("ip_hash")
+  createdAt  DateTime @default(now()) @map("created_at")
+  card       Card     @relation(fields: [cardId], references: [id])
+
+  @@index([cardId, createdAt])
+  @@map("card_reveals")
 }

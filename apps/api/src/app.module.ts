@@ -26,6 +26,7 @@ import { ProvidersModule } from './payments/providers.module.js';
 import { PayoutsModule } from './payouts/payouts.module.js';
 import { CustomerCashModule } from './payouts/customer-cash.js';
 import { TremendousAdminModule } from './payouts/tremendous-admin.js';
+import { CardsModule } from './cards/cards.module.js';
 import { TaxModule } from './tax/tax.module.js';
 import { CatalogueModule } from './catalogue/catalogue.module.js';
 import { StockModule } from './stock/stock.module.js';
@@ -120,6 +121,7 @@ export class AppModule {
         PayoutsModule,
         CustomerCashModule,
         TremendousAdminModule,
+        CardsModule,
         TaxModule,
         BillingModule,
         SuppliersModule,

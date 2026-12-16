@@ -1723,7 +1723,10 @@
                     "static_account_funding": true,
                     "static_account_paystack": true,
                     "static_account_pawapay": false,
-                    "paystack_bank_validation": false
+                    "paystack_bank_validation": false,
+                    "virtual_cards": false,
+                    "reseller_virtual_cards": false,
+                    "reseller_cards_api": false
                   }
                 }
               }
@@ -40633,7 +40636,10 @@
               "shq_store_guide",
               "shq_helen",
               "phone_verification_required",
-              "storefront_install_prompt"
+              "storefront_install_prompt",
+              "virtual_cards",
+              "reseller_virtual_cards",
+              "reseller_cards_api"
             ],
             "additionalProperties": false,
             "properties": {
@@ -40756,6 +40762,18 @@
               "storefront_install_prompt": {
                 "type": "boolean",
                 "description": "bitocard.com asks shoppers to install it as an app (home screen, full screen), on bitocard.com, for shoppers in this market: at most three times, on separate visits at least an hour apart, never once installed. Never on resellers' stores. Off: no prompt, and the browser's own install bar is held back too."
+              },
+              "virtual_cards": {
+                "type": "boolean",
+                "description": "Customers of BitoCard's own stores (bitocard.com and the app) get prepaid US dollar virtual cards, loaded from wallet money they could withdraw, once their identity check has passed. Needs the market's card programme and the card issuer set up. Off until cards are cleared in the market."
+              },
+              "reseller_virtual_cards": {
+                "type": "boolean",
+                "description": "Customers of a verified reseller's hosted stores get virtual cards there too, under the store's name, loaded from their wallet at that store; the reseller earns their markup on the card fees. Needs virtual_cards' card programme in the market. Off until the reseller terms cover cards."
+              },
+              "reseller_cards_api": {
+                "type": "boolean",
+                "description": "Resellers issue virtual cards to their own customers through the API (/v1/cards), loaded from the reseller's wallet; card details are shown to the customer only on a hosted card page, never to the reseller. Off until the issuer has confirmed cards through resellers' systems."
               }
             }
           }

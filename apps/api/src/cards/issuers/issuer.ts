@@ -1,0 +1,134 @@
+/**
+ * BitoCard's own interface for card issuers (docs/BITOCARD_VIRTUAL_CARDS_PLAN.md, section 4). Each issuer's adapter
+ * maps its API to these types, so adding or replacing an issuer never changes the rest of the cards module or any
+ * public response. Amounts are always US cents (`bigint`); an adapter converts its issuer's units (Bitnob's are
+ * micro-dollars). No type here carries a full card number or CVV: details are only ever shown through a reveal token.
+ */
+
+export type IssuerCardholderStatus = 'pending' | 'approved' | 'rejected';
+
+export interface IssuerCardholder {
+  id: string;
+  status: IssuerCardholderStatus;
+  /** Why the issuer refused or is still checking, in its words. */
+  reason: string | null;
+}
+
+/** What an issuer needs to enrol a person. Passed straight through; never stored by BitoCard. */
+export interface CardholderInput {
+  /** Our reference (bc_vch_…). */
+  reference: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone: string | null;
+  /** YYYY-MM-DD. */
+  dateOfBirth: string;
+  /** ISO 3166 alpha-2. */
+  country: string;
+  address: { line1: string; city: string; state: string | null; postalCode: string | null; country: string } | null;
+  idType: 'bvn' | 'nin' | 'passport' | 'national_id' | 'drivers_licence' | 'voters_card';
+  idNumber: string;
+}
+
+export type IssuerCardStatus = 'creating' | 'active' | 'frozen' | 'terminated' | 'failed';
+
+export interface IssuerCard {
+  id: string;
+  /** Our reference, as the issuer has it. */
+  reference: string;
+  status: IssuerCardStatus;
+  brand: string | null;
+  last4: string | null;
+  expMonth: number | null;
+  expYear: number | null;
+  /** What can be spent on the card now, in US cents; null when the issuer did not say. */
+  balanceMinor: bigint | null;
+  reason: string | null;
+}
+
+export type IssuerMovementStatus = 'pending' | 'succeeded' | 'failed';
+
+export interface IssuerMovement {
+  id: string | null;
+  reference: string;
+  status: IssuerMovementStatus;
+  /** What the issuer charged BitoCard for it, in US cents, when it says. */
+  feeMinor: bigint | null;
+  reason: string | null;
+}
+
+export type IssuerTransactionKind = 'authorisation' | 'settlement' | 'reversal' | 'refund' | 'decline' | 'fee';
+
+export interface IssuerTransaction {
+  id: string;
+  cardId: string;
+  kind: IssuerTransactionKind;
+  status: 'pending' | 'settled' | 'reversed' | 'declined';
+  amountMinor: bigint;
+  merchantAmountMinor: bigint | null;
+  merchantCurrency: string | null;
+  merchantName: string | null;
+  merchantCountry: string | null;
+  mcc: string | null;
+  declineReason: string | null;
+  /** The authorisation this settles, reverses or refunds, by the issuer's ID. */
+  parentId: string | null;
+  at: Date;
+}
+
+/**
+ * How the holder's device is shown the card's details: the issuer's own short-lived secure page, or (BitoCard's sandbox
+ * only) made-up test details. BitoCard's servers mint it and never see real details.
+ */
+export type RevealToken =
+  | { kind: 'secure_view_url'; url: string; expiresAt: Date }
+  | { kind: 'sandbox'; number: string; cvv: string; expMonth: number; expYear: number; expiresAt: Date };
+
+/** What a verified notification names, for reading back from the issuer. Never trusted for amounts or outcomes. */
+export interface IssuerNotice {
+  eventType: string | null;
+  eventId: string | null;
+  issuerCardId: string | null;
+  reference: string | null;
+}
+
+export interface CardIssuer {
+  readonly code: string;
+  enrol(input: CardholderInput): Promise<IssuerCardholder>;
+  cardholder(issuerCardholderId: string): Promise<IssuerCardholder>;
+  createCard(input: { cardholderId: string; reference: string; nameOnCard: string; amountMinor: bigint | null }): Promise<IssuerCard>;
+  card(issuerCardId: string): Promise<IssuerCard>;
+  /** An unclear create, found again by our reference; null when the issuer has no such card. */
+  findCardByReference(reference: string): Promise<IssuerCard | null>;
+  fund(issuerCardId: string, amountMinor: bigint, reference: string): Promise<IssuerMovement>;
+  unload(issuerCardId: string, amountMinor: bigint, reference: string): Promise<IssuerMovement>;
+  /** An unclear fund or unload, read back by our reference; null when the issuer has none. */
+  movement(issuerCardId: string, reference: string): Promise<IssuerMovement | null>;
+  freeze(issuerCardId: string): Promise<IssuerCard>;
+  unfreeze(issuerCardId: string): Promise<IssuerCard>;
+  terminate(issuerCardId: string, reason: string): Promise<IssuerCard>;
+  reveal(issuerCardId: string): Promise<RevealToken>;
+  transactions(issuerCardId: string, since: Date | null): Promise<IssuerTransaction[]>;
+  /** BitoCard's own balance at the issuer (the float), in US cents; null when the issuer does not report one. */
+  float(): Promise<bigint | null>;
+}
+
+/**
+ * An issuer's error. `definite` only when the issuer clearly refused (nothing happened, safe to return the money); any
+ * timeout, 5xx or unreadable answer is unclear and must be read back, never retried blindly.
+ */
+export class IssuerError extends Error {
+  constructor(
+    message: string,
+    readonly definite: boolean,
+    readonly status?: number,
+    readonly code?: string,
+  ) {
+    super(message);
+    this.name = 'IssuerError';
+  }
+}
+
+/** Our references with issuers: letters, digits and underscores, so every issuer accepts them. */
+export const cardReference = (prefix: 'bc_vch' | 'bc_vc' | 'bc_vcf' | 'bc_vcu', id: string) => `${prefix}_${id.replace(/-/g, '')}`;
