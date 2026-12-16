@@ -159,10 +159,12 @@ describe('card ledger accounts', () => {
 });
 
 describe('choosing an issuer', () => {
-  test('test mode always uses the sandbox issuer; live waits for Bitnob’s adapter', async () => {
+  test('with Bitnob’s Sandbox switch off, test mode uses BitoCard’s sandbox issuer and live new cards stay closed', async () => {
     assert.equal(issuers.forNew('test').issuer.code, 'sandbox');
     assert.deepEqual(issuers.forNew('live'), { issuer: null, unavailable: 'issuer_adapter_not_built' });
-    assert.equal(issuers.byCode('bitnob'), null);
+    // Cards already made at Bitnob are still read with the credentials of their environment.
+    assert.equal(issuers.byCode('bitnob').code, 'bitnob');
+    assert.equal(issuers.byCode('bitnob_sandbox'), null);
   });
 });
 

@@ -33,6 +33,11 @@ class EnrolDto {
   @IsString() @Length(2, 60) city!: string;
   @IsOptional() @IsString() @Length(2, 60) state?: string;
   @IsOptional() @IsString() @Length(2, 12) postal_code?: string;
+  @IsOptional() @IsString() @Length(2, 50) occupation?: string;
+  @IsOptional() @IsIn(['employed', 'self_employed', 'unemployed', 'retired', 'student']) employment_status?: 'employed' | 'self_employed' | 'unemployed' | 'retired' | 'student';
+  @IsOptional() @IsString() @Length(2, 100) account_purpose?: string;
+  @IsOptional() @Matches(/^\d{1,12}$/, { message: 'annual_income must be a whole number' }) annual_income?: string;
+  @IsOptional() @Matches(/^\d{1,12}$/, { message: 'expected_monthly_volume must be a whole number' }) expected_monthly_volume?: string;
 }
 
 class CreateCardDto {

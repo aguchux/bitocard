@@ -220,7 +220,7 @@ export class BusinessCardsService implements OnModuleInit {
       if (reseller.accountType !== 'business' || !reseller.kybVerifiedAt) return no('kyb_required');
       if (reseller.status !== 'active' || !reseller.verifiedAt) return no('account_not_active');
     }
-    const chosen = this.issuers.forNew(mode);
+    const chosen = this.issuers.forNew(mode, { business: true });
     if (!chosen.issuer) return no(chosen.unavailable);
     const program = await this.programs.resolve(chosen.issuer.code, reseller.country, mode);
     if (!program?.enabled) return no('cards_not_offered', program);

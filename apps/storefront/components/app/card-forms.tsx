@@ -12,7 +12,18 @@ const asForm = (state: CardFormState): FormState => ({ error: state.error, field
 const select = "min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20";
 const newKey = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
-/** The holder's details for the card partner: an ID, the date of birth if the profile has none, and the address. */
+const employmentChoices = [
+  { key: "employed", label: "Employed" },
+  { key: "self_employed", label: "Self-employed" },
+  { key: "unemployed", label: "Not working" },
+  { key: "retired", label: "Retired" },
+  { key: "student", label: "Student" },
+] as const;
+
+/**
+ * The holder's details for the card partner: an ID, the date of birth if the profile has none, the address, and what
+ * the card partner asks about their work and use of the card.
+ */
 export function EnrolForm({ country }: { country: string | null }) {
   const [state, action, pending] = useActionState<CardFormState, FormData>(enrolCardholder, {});
   const types = cardIdTypes(country);
@@ -34,6 +45,20 @@ export function EnrolForm({ country }: { country: string | null }) {
       <TextField label="Home address" name="address_line1" required minLength={3} autoComplete="street-address" state={asForm(state)} />
       <TextField label="Town or city" name="city" required minLength={2} state={asForm(state)} />
       <TextField label="State or region (optional)" name="state" state={asForm(state)} />
+      <TextField label="Occupation" name="occupation" required minLength={2} maxLength={50} autoComplete="organization-title" state={asForm(state)} />
+      <label className="block space-y-1.5 text-sm font-semibold text-navy-900">
+        Employment
+        <select name="employment_status" className={select} defaultValue="employed">
+          {employmentChoices.map(choice => (
+            <option key={choice.key} value={choice.key}>
+              {choice.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <TextField label="What you will use the card for" name="account_purpose" required minLength={2} maxLength={100} hint="For example online subscriptions or shopping abroad." state={asForm(state)} />
+      <TextField label="Yearly income" name="annual_income" required inputMode="numeric" pattern="[0-9]{1,12}" hint="A whole number in your own currency." state={asForm(state)} />
+      <TextField label="Expected spending a month (US dollars)" name="expected_monthly_volume" required inputMode="numeric" pattern="[0-9]{1,12}" state={asForm(state)} />
       <label className="flex items-start gap-3 text-sm text-slate-700">
         <input type="checkbox" name="consent" required className="mt-1 size-4 accent-brand-500" />
         I agree to my identity details being shared with BitoCard’s card partner to check who I am and issue my card. BitoCard does not keep them.

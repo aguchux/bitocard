@@ -76,6 +76,12 @@ export class EnrolInput {
   city!: string;
   state?: string;
   postal_code?: string;
+  /** Asked by some card partners (Bitnob requires them); passed straight through, never kept. */
+  occupation?: string;
+  employment_status?: 'employed' | 'self_employed' | 'unemployed' | 'retired' | 'student';
+  account_purpose?: string;
+  annual_income?: string;
+  expected_monthly_volume?: string;
 }
 
 /**
@@ -121,6 +127,22 @@ export class CardsService implements OnModuleInit {
     this.webhooks.on('virtualcard.terminated', readBack);
     this.webhooks.on('virtualcard.expiration', readBack);
     this.webhooks.on('virtualcard.regularized', readBack);
+    // Frozen or closed by the issuer at a payment: its state read back, then the card's spending.
+    const stateAndSpending = async (notice: { issuerCardId: string | null; reference: string | null }, issuer: string) => {
+      const card = notice.issuerCardId ? await this.prisma.card.findFirst({ where: { issuer, issuerCardId: notice.issuerCardId } }) : null;
+      if (!card) return 'retry' as const;
+      await this.cash.sweep(await this.readBack(card));
+      return 'processed' as const;
+    };
+    this.webhooks.on('virtualcard.transaction.declined.frozen', stateAndSpending);
+    this.webhooks.on('virtualcard.transaction.declined.terminated', stateAndSpending);
+    // A card KYC decided (Bitnob's `virtualcard.user.kyc.*`): the holder read back. The customer ID is in issuerCardId.
+    this.webhooks.on('virtualcard.user.kyc', async (notice, issuer) => {
+      const holder = notice.issuerCardId ? await this.prisma.cardholder.findFirst({ where: { issuer, issuerCardholderId: notice.issuerCardId } }) : null;
+      if (!holder) return 'retry';
+      if (holder.status === 'pending') await this.refreshHolder(holder);
+      return 'processed';
+    });
   }
 
   /** The customer's store, mode and seller. */
@@ -230,6 +252,13 @@ export class CardsService implements OnModuleInit {
         address: { line1: input.address_line1, city: input.city, state: input.state ?? null, postalCode: input.postal_code ?? null, country: context.country },
         idType: input.id_type,
         idNumber: input.id_number,
+        profile: {
+          occupation: input.occupation?.trim() || null,
+          employmentStatus: input.employment_status ?? null,
+          accountPurpose: input.account_purpose?.trim() || null,
+          annualIncome: input.annual_income?.trim() || null,
+          expectedMonthlyVolume: input.expected_monthly_volume?.trim() || null,
+        },
       });
     } catch (error) {
       if (!(error instanceof IssuerError)) throw error;

@@ -453,7 +453,7 @@ const platformGroups: Array<Omit<IntegrationGroup, 'section' | 'adapterReady'>> 
       }),
       field('BITNOB_CARD_PROGRAM', 'Card programme', { help: 'prepaid, prepaid_platinum or prepaid_premium, as agreed with Bitnob. Platinum and premium show card details only through a secure link.' }),
       field('CARD_FLOAT_MIN_USD', 'Float alert (US$)', { kind: 'number', help: 'Below this balance at Bitnob, new cards and loads pause and finance is told.' }),
-      field('BITNOB_SANDBOX', 'Sandbox', { kind: 'flag', help: 'On: sandbox credentials, for Test connection only; Bitnob is not used for live cards. Off: live. Bitnob’s sandbox and production share one address.' }),
+      field('BITNOB_SANDBOX', 'Sandbox', { kind: 'flag', help: 'On: sandbox credentials. BitoCard’s test mode then makes people’s cards at Bitnob’s sandbox (no real money; business cards stay on BitoCard’s own sandbox), and Bitnob is not used for live cards. Off: live. Bitnob’s sandbox and production share one address; one webhook address serves whichever is in use.' }),
       field('BITNOB_API_URL', 'API address override', { kind: 'url', help: 'Leave as the default (api.bitnob.com, both environments).' }),
     ],
   },

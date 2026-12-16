@@ -146,6 +146,10 @@ describe("the actions", () => {
     const state = await enrolCardholder({}, form({ consent: "on", id_type: "bvn", id_number: "22233344455", address_line1: "1 Marina", city: "Lagos" }));
     expect(state.notice).toContain("approved");
     expect(bodyOf(fetch)).toEqual({ consent: true, id_type: "bvn", id_number: "22233344455", address_line1: "1 Marina", city: "Lagos" });
+    // The card partner's questions about work and use go straight through.
+    const asked = api({ "/v1/store/cards/cardholder": holder("pending") });
+    await enrolCardholder({}, form({ consent: "on", id_type: "nin", id_number: "12345678901", address_line1: "1 Marina", city: "Lagos", occupation: "Engineer", employment_status: "employed", account_purpose: "Subscriptions", annual_income: "5000000", expected_monthly_volume: "200" }));
+    expect(bodyOf(asked)).toMatchObject({ occupation: "Engineer", employment_status: "employed", account_purpose: "Subscriptions", annual_income: "5000000", expected_monthly_volume: "200" });
   });
 
   test("getting a card: priced first, then paid at that price with the form's key, and opened", async () => {

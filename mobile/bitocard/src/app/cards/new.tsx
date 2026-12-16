@@ -14,6 +14,15 @@ import { type Cardholder, type CardQuote, type CardSummary, fundingFeeText, idTy
 import { formatMoney } from '@/lib/money';
 import type { Wallet } from '@/lib/types';
 
+/** What the card partner asks about the holder's work (passed straight through, never kept). */
+const employmentChoices = [
+  { key: 'employed', label: 'Employed' },
+  { key: 'self_employed', label: 'Self-employed' },
+  { key: 'unemployed', label: 'Not working' },
+  { key: 'retired', label: 'Retired' },
+  { key: 'student', label: 'Student' },
+] as const;
+
 type Step = 'about' | 'details' | 'pay';
 const usd = (cents: number) => formatMoney(cents, 'USD');
 const messageOf = (error: unknown, fallback: string) => (error instanceof ApiError ? error.message : fallback);
@@ -105,6 +114,11 @@ function Details({ holder, onApproved, onRefresh }: { holder: Cardholder | null;
   const [address, setAddress] = useState('');
   const [city, setCity] = useState('');
   const [state, setState] = useState('');
+  const [occupation, setOccupation] = useState('');
+  const [employment, setEmployment] = useState<(typeof employmentChoices)[number]['key']>('employed');
+  const [purpose, setPurpose] = useState('');
+  const [income, setIncome] = useState('');
+  const [monthly, setMonthly] = useState('');
   const [consent, setConsent] = useState(false);
   const [answer, setAnswer] = useState<Cardholder | null>(null);
   const current = answer ?? holder;
@@ -112,7 +126,15 @@ function Details({ holder, onApproved, onRefresh }: { holder: Cardholder | null;
   const send = useMutation({
     mutationFn: () =>
       api<Cardholder>('/v1/store/cards/cardholder', {
-        body: { consent, id_type: idType, id_number: idNumber.trim(), date_of_birth: birthDate.trim() || undefined, address_line1: address.trim(), city: city.trim(), state: state.trim() || undefined },
+        body: { consent, id_type: idType, id_number: idNumber.trim(), date_of_birth: birthDate.trim() || undefined, address_line1: address.trim(),
+          city: city.trim(),
+          state: state.trim() || undefined,
+          occupation: occupation.trim(),
+          employment_status: employment,
+          account_purpose: purpose.trim(),
+          annual_income: income.trim(),
+          expected_monthly_volume: monthly.trim(),
+        },
       }),
     onSuccess: next => {
       setAnswer(next);
@@ -140,7 +162,16 @@ function Details({ holder, onApproved, onRefresh }: { holder: Cardholder | null;
   }
 
   const dobProblem = birthDate.trim() ? birthDateProblem(birthDate) : null;
-  const ready = consent && /^[A-Za-z0-9-]{5,30}$/.test(idNumber.trim()) && address.trim().length >= 3 && city.trim().length >= 2 && !dobProblem;
+  const ready =
+    consent &&
+    /^[A-Za-z0-9-]{5,30}$/.test(idNumber.trim()) &&
+    address.trim().length >= 3 &&
+    city.trim().length >= 2 &&
+    !dobProblem &&
+    occupation.trim().length >= 2 &&
+    purpose.trim().length >= 2 &&
+    /^\d{1,12}$/.test(income.trim()) &&
+    /^\d{1,12}$/.test(monthly.trim());
   return (
     <Page>
       <View style={{ gap: 6 }}>
@@ -159,6 +190,16 @@ function Details({ holder, onApproved, onRefresh }: { holder: Cardholder | null;
       <Field label="Home address" autoComplete="street-address" value={address} onChangeText={setAddress} />
       <Field label="Town or city" value={city} onChangeText={setCity} />
       <Field label="State or region (optional)" value={state} onChangeText={setState} />
+      <Field label="Occupation" maxLength={50} value={occupation} onChangeText={setOccupation} />
+      <T kind="label">Employment</T>
+      <View style={styles.chips}>
+        {employmentChoices.map(choice => (
+          <Chip key={choice.key} label={choice.label} selected={employment === choice.key} onPress={() => setEmployment(choice.key)} />
+        ))}
+      </View>
+      <Field label="What you will use the card for" hint="For example online subscriptions" maxLength={100} value={purpose} onChangeText={setPurpose} />
+      <Field label="Yearly income" hint="A whole number in your own currency" keyboardType="number-pad" value={income} onChangeText={setIncome} />
+      <Field label="Expected spending a month (US dollars)" keyboardType="number-pad" value={monthly} onChangeText={setMonthly} />
       <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: consent }} onPress={() => setConsent(value => !value)} style={styles.agree}>
         <View style={[styles.box, { borderColor: consent ? theme.pink : theme.field, backgroundColor: consent ? theme.pink : 'transparent' }]}>{consent ? <Check color="#ffffff" size={16} /> : null}</View>
         <T kind="small" style={{ flex: 1 }}>

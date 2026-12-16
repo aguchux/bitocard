@@ -46,6 +46,11 @@ export async function enrolCardholder(_state: CardFormState, form: FormData): Pr
     address_line1: text(form, "address_line1"),
     city: text(form, "city"),
     state: text(form, "state") || undefined,
+    occupation: text(form, "occupation") || undefined,
+    employment_status: text(form, "employment_status") || undefined,
+    account_purpose: text(form, "account_purpose") || undefined,
+    annual_income: text(form, "annual_income") || undefined,
+    expected_monthly_volume: text(form, "expected_monthly_volume") || undefined,
   });
   if (!result.ok) {
     signedOut(result.status, `${list}/new`);

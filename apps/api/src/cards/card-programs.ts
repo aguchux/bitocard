@@ -53,7 +53,8 @@ export class CardProgramsService {
   async resolve(issuer: string, country: string, mode: LedgerMode): Promise<ResolvedProgram | null> {
     const saved = await this.prisma.cardProgram.findUnique({ where: { issuer_country_mode: { issuer, country, mode } } });
     if (saved) return saved;
-    if (mode === 'test' && issuer === 'sandbox') return { id: null, issuer, country, mode, ...defaults };
+    // Test mode needs no saved programme with a sandbox issuer: BitoCard's own, or Bitnob's sandbox.
+    if (mode === 'test' && (issuer === 'sandbox' || issuer === 'bitnob_sandbox')) return { id: null, issuer, country, mode, ...defaults };
     return null;
   }
 

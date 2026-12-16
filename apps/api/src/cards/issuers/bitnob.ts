@@ -3,8 +3,8 @@ import { IssuerError, type IssuerNotice } from './issuer.js';
 
 /**
  * Bitnob's Business API (https://www.bitnob.dev/api-reference/authentication/authentication). Phase 1 has the parts
- * that are documented without gaps: request signing, `whoami` and the company balance for Test connection, and webhook
- * signatures. The card issuer adapter (create, fund, freeze…) comes with phase 6b, checked against Bitnob's sandbox.
+ * Request signing, `whoami` and the company balance for Test connection, and webhook signatures; the card issuer
+ * adapter is `BitnobCardIssuer` (bitnob.issuer.ts).
  *
  * Every request carries `X-Auth-Client` (the client ID), `X-Auth-Timestamp` (Unix seconds), `X-Auth-Nonce` (16 random
  * bytes, hex) and `X-Auth-Signature`: hex HMAC-SHA256 of `CLIENT_ID:TIMESTAMP:NONCE:BODY` keyed with the client secret,
@@ -116,7 +116,10 @@ export function bitnobNotice(payload: unknown): IssuerNotice {
   return {
     eventType: text(body.event),
     eventId: text(body.event_id, body.eventId),
-    issuerCardId: text(data.card_id, data.cardId, card.id, String(body.event ?? '').startsWith('virtualcard.created') ? data.id : null),
+    // Card KYC outcomes (`virtualcard.user.kyc.*`) name a cardholder, not a card: its customer ID is carried here.
+    issuerCardId: String(body.event ?? '').startsWith('virtualcard.user.kyc')
+      ? text(data.customerId, data.customer_id, data.id)
+      : text(data.card_id, data.cardId, card.id, String(body.event ?? '').startsWith('virtualcard.created') ? data.id : null),
     reference: text(data.reference, card.reference),
   };
 }

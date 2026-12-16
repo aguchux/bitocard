@@ -128,7 +128,14 @@ test('Get a card: the fees, the holder’s details for the partner, then the fee
   await fireEvent.changeText(screen.getByLabelText('ID number'), '22233344455');
   await fireEvent.changeText(screen.getByLabelText('Home address'), '1 Marina Road');
   await fireEvent.changeText(screen.getByLabelText('Town or city'), 'Lagos');
+  await fireEvent.changeText(screen.getByLabelText('Occupation'), 'Engineer');
+  await fireEvent.press(screen.getByText('Self-employed'));
+  await fireEvent.changeText(screen.getByLabelText('What you will use the card for'), 'Subscriptions');
+  await fireEvent.changeText(screen.getByLabelText('Yearly income'), '5000000');
   await fireEvent.press(screen.getByRole('checkbox'));
+  // The card partner's questions are needed too.
+  expect(screen.getByRole('button', { name: 'Send my details' }).props.accessibilityState.disabled).toBe(true);
+  await fireEvent.changeText(screen.getByLabelText('Expected spending a month (US dollars)'), '200');
   await fireEvent.press(screen.getByRole('button', { name: 'Send my details' }));
 
   // US dollars first, the fee quoted, then made with the phone's approval.
@@ -137,7 +144,20 @@ test('Get a card: the fees, the holder’s details for the partner, then the fee
   await fireEvent.press(await screen.findByRole('button', { name: 'Get my card for $2.00' }));
   await waitFor(() => expect(router.replace).toHaveBeenCalledWith({ pathname: '/cards/[id]', params: { id: 'card-1' } }));
   expect(sent).toEqual([
-    { consent: true, id_type: 'bvn', id_number: '22233344455', date_of_birth: undefined, address_line1: '1 Marina Road', city: 'Lagos', state: undefined },
+    {
+      consent: true,
+      id_type: 'bvn',
+      id_number: '22233344455',
+      date_of_birth: undefined,
+      address_line1: '1 Marina Road',
+      city: 'Lagos',
+      state: undefined,
+      occupation: 'Engineer',
+      employment_status: 'self_employed',
+      account_purpose: 'Subscriptions',
+      annual_income: '5000000',
+      expected_monthly_volume: '200',
+    },
     { currency: 'USD', label: undefined, expected_amount: 200 },
   ]);
   expect(confirmOnPhone).toHaveBeenCalledWith('Get a card for $2.00');

@@ -11,6 +11,7 @@ import { PrismaService } from '../database/prisma.service.js';
 import { type CardWebhook, type CardWebhookStatus, Prisma } from '../generated/prisma/client.js';
 import { IntegrationsService } from '../integrations/integrations.service.js';
 import { ProductOnly } from '../products/product.js';
+import { inSandbox } from '../integrations/endpoints.js';
 import { bitnobNotice, bitnobWebhookValid } from './issuers/bitnob.js';
 import type { IssuerNotice } from './issuers/issuer.js';
 
@@ -65,7 +66,8 @@ export class CardWebhooksService {
     } catch {
       // Stored all the same: an admin can look at it, and nothing is acted on without what it names.
     }
-    return this.store('bitnob', rawBody!, bitnobNotice(payload));
+    // Bitnob's sandbox and live share one address: the credentials in use say which cards it is about.
+    return this.store(inSandbox(this.integrations.config, 'bitnob') ? 'bitnob_sandbox' : 'bitnob', rawBody!, bitnobNotice(payload));
   }
 
   private async store(issuer: string, rawBody: Buffer, notice: IssuerNotice) {

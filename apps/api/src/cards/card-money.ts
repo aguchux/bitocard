@@ -202,7 +202,8 @@ export class CardMoneyService implements OnModuleInit {
    * nothing new is made or loaded, and finance is told once a day. BitoCard's sandbox issuer has no float.
    */
   async requireFloat(issuer: string, mode: LedgerMode, needed: bigint) {
-    if (issuer === 'sandbox') return;
+    // Sandbox money is never real: BitoCard's own sandbox issuer and Bitnob's sandbox (test mode) have no floor.
+    if (issuer === 'sandbox' || mode === 'test') return;
     const floor = BigInt(Math.round((this.integrations.config.CARD_FLOAT_MIN_USD ?? 500) * 100));
     const company = (await this.float(issuer, mode)).company;
     if (company - needed >= floor) return;
@@ -657,6 +658,20 @@ export class CardMoneyService implements OnModuleInit {
    * with any difference from what was held put right; a reversal releases the hold; a merchant refund comes back to the
    * card; an issuer's fee is passed through at cost; a decline moves nothing and the holder is told why.
    */
+  /**
+   * Issuers that do not link a settlement or reversal to its authorisation (Bitnob): the oldest authorisation still
+   * held on the card at the same merchant, the same amount first. BitoCard's sandbox always links them.
+   */
+  private async unlinkedParent(card: Card, item: IssuerTransaction, amount: bigint) {
+    if (card.issuer === 'sandbox' || (item.kind !== 'settlement' && item.kind !== 'reversal')) return null;
+    const open = await this.prisma.cardTransaction.findMany({
+      where: { cardId: card.id, kind: 'authorisation', status: 'pending', merchantName: item.merchantName, createdAt: { lte: new Date(item.at.getTime() + 60_000) } },
+      orderBy: { createdAt: 'asc' },
+      take: 20,
+    });
+    return open.find(row => row.amountMinor === amount) ?? open[0] ?? null;
+  }
+
   async applyTransaction(card: Card, item: IssuerTransaction): Promise<CardTransaction | null> {
     const amount = item.amountMinor < 0n ? -item.amountMinor : item.amountMinor;
     const existing = await this.prisma.cardTransaction.findUnique({ where: { cardId_issuerTransactionId: { cardId: card.id, issuerTransactionId: item.id } } });
@@ -667,7 +682,11 @@ export class CardMoneyService implements OnModuleInit {
     const authorised = { kind: 'card_authorised' as const, currency: usd, cardId: card.id };
     const floatAccount = { kind: 'card_float' as const, currency: usd, provider: card.issuer };
     // The authorisation this finishes: the row itself (same issuer ID) or its parent.
-    const parent = existing ?? (item.parentId ? await this.prisma.cardTransaction.findUnique({ where: { cardId_issuerTransactionId: { cardId: card.id, issuerTransactionId: item.parentId } } }) : null);
+    const parent =
+      existing ??
+      (item.parentId
+        ? await this.prisma.cardTransaction.findUnique({ where: { cardId_issuerTransactionId: { cardId: card.id, issuerTransactionId: item.parentId } } })
+        : await this.unlinkedParent(card, item, amount));
     const held = parent && parent.kind === 'authorisation' && parent.status === 'pending' ? parent : null;
     const reversing = item.kind === 'reversal' || item.status === 'reversed';
     const settling = !reversing && (item.kind === 'settlement' || (existing !== null && item.status === 'settled'));

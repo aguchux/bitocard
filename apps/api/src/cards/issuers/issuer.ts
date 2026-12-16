@@ -29,6 +29,18 @@ export interface CardholderInput {
   address: { line1: string; city: string; state: string | null; postalCode: string | null; country: string } | null;
   idType: 'bvn' | 'nin' | 'passport' | 'national_id' | 'drivers_licence' | 'voters_card';
   idNumber: string;
+  /**
+   * What some issuers ask about the holder's work and expected use of the card (Bitnob's card KYC requires all of it).
+   * Passed straight through, never stored; an issuer that needs it refuses without it.
+   */
+  profile?: {
+    occupation: string | null;
+    employmentStatus: 'employed' | 'self_employed' | 'unemployed' | 'retired' | 'student' | null;
+    accountPurpose: string | null;
+    /** Whole major units of the holder's currency, as the person gave them. */
+    annualIncome: string | null;
+    expectedMonthlyVolume: string | null;
+  };
 }
 
 export interface BusinessCardholderInput {
@@ -43,7 +55,8 @@ export interface BusinessCardholderInput {
   address: { line1: string; city: string; state: string | null; postalCode: string | null; country: string } | null;
 }
 
-export type IssuerCardStatus = 'creating' | 'active' | 'frozen' | 'terminated' | 'failed';
+/** `terminating`: the issuer is closing it and has not yet returned its balance. */
+export type IssuerCardStatus = 'creating' | 'active' | 'frozen' | 'terminating' | 'terminated' | 'failed';
 
 export interface IssuerCard {
   id: string;
