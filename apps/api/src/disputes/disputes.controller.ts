@@ -17,8 +17,7 @@ import {
   DisputesService,
   type DisputeStatus,
   disputeStatuses,
-  type DisputeTopic,
-  disputeTopics,
+  openableTopics,
   type MessageVisibility,
   messageVisibilities,
 } from './disputes.service.js';
@@ -39,9 +38,9 @@ class OpenDisputeDto {
   @IsIn(['customer', 'reseller'])
   kind: 'customer' | 'reseller';
 
-  @ApiProperty({ enum: disputeTopics, description: 'What it is about: `order`, `payment`, `funding` (a wallet top-up), `trade` or `other`.' })
-  @IsIn(disputeTopics)
-  topic: DisputeTopic;
+  @ApiProperty({ enum: openableTopics, description: 'What it is about: `order`, `payment`, `funding` (a wallet top-up), `trade` or `other`.' })
+  @IsIn(openableTopics)
+  topic: (typeof openableTopics)[number];
 
   @ApiProperty({ description: 'A short summary.', minLength: 3, maxLength: 200 })
   @IsString() @Length(3, 200)

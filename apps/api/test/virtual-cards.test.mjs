@@ -4,6 +4,8 @@
 // lives (made, frozen, unfrozen, details shown, closed, archived), card programmes and the cards job's read-backs.
 // Phase 3: the creation fee, loads (withdrawable money only, with FX and the funding fee) and unloads, spending posted
 // to the ledger, a closed card's balance returned, the daily reconciliation and the float.
+// Phase 5: admin Orders > Virtual cards. Phase 6: new holders’ limits, loads a day, blocked merchant categories, the
+// decline guard, suspended and fraud accounts’ cards, Helen’s card signals, and holders’ disputes of card payments.
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
@@ -817,5 +819,159 @@ describe('admin: Orders > Cards', () => {
     assert.equal(settled.status, 200, JSON.stringify(settled.json));
     assert.equal(settled.json.movements.find(item => item.id === movement.id).status, 'succeeded');
     assert.ok(await prisma.auditLog.findFirst({ where: { action: 'card.movement_checked', targetId: card.id } }));
+  });
+});
+
+describe('card risk and disputes', () => {
+  before(async () => {
+    if (!(await prisma.featureSwitch.findFirst({ where: { key: 'virtual_cards', resellerId: null, countryCode: null } }))) await prisma.featureSwitch.create({ data: { key: 'virtual_cards', enabled: true } });
+  });
+
+  const runCardsJob = runCards;
+  const cardRow = id => prisma.card.findUniqueOrThrow({ where: { id } });
+
+  test('new holders load less until they have used their cards; programmes set loads a day and blocked merchants', async t => {
+    const { browser, id, card } = await cardFor('Chidi New');
+    await topUp(id, 200_000);
+    const big = await browser.post(`/v1/store/cards/${card.id}/fund`, { amount: 60_000, preview: true }, { withPin: false });
+    assert.equal(big.status, 400, JSON.stringify(big.json));
+    assert.equal(big.json.error.code, 'card_balance_limit');
+    assert.match(big.json.error.message, /While your cards are new/);
+    // Enrolled over 30 days ago: the market's own limits.
+    const holder = await prisma.cardholder.findFirstOrThrow({ where: { customerId: id } });
+    await prisma.cardholder.update({ where: { id: holder.id }, data: { createdAt: new Date(Date.now() - 40 * 86_400_000) } });
+    const allowed = await browser.post(`/v1/store/cards/${card.id}/fund`, { amount: 60_000, preview: true }, { withPin: false });
+    assert.equal(allowed.status, 200, JSON.stringify(allowed.json));
+
+    const finance = await adminClient(server, ['finance']);
+    t.after(() => prisma.cardProgram.deleteMany({ where: { issuer: 'sandbox', country: 'NG', mode: 'test' } }));
+    const saved = await finance.put('/v1/admin/cards/programs/sandbox/NG/test', { enabled: true, holder_daily_loads: 2, blocked_mccs: ['7995', '7995', '4829'], new_holder_daily_load_cents: 40_000 });
+    assert.equal(saved.status, 200, JSON.stringify(saved.json));
+    assert.deepEqual([saved.json.holder_daily_loads, saved.json.blocked_mccs, saved.json.new_holders.daily_load], [2, ['4829', '7995'], 40_000]);
+    assert.equal((await finance.put('/v1/admin/cards/programs/sandbox/NG/test', { new_holder_daily_load_cents: 9_000_000 })).status, 400, 'new holders never above everyone');
+    assert.equal((await finance.put('/v1/admin/cards/programs/sandbox/NG/test', { blocked_mccs: ['79'] })).status, 400);
+    await browser.post(`/v1/store/cards/${card.id}/fund`, { amount: 1_000 });
+    await spaceLoads(card.id);
+    await browser.post(`/v1/store/cards/${card.id}/fund`, { amount: 1_000 });
+    await spaceLoads(card.id);
+    const third = await browser.post(`/v1/store/cards/${card.id}/fund`, { amount: 1_000, preview: true }, { withPin: false });
+    assert.equal(third.json.error.code, 'card_load_limit');
+    assert.match(third.json.error.message, /2 times a day/);
+  });
+
+  test('a blocked kind of merchant is declined, saying why; one the issuer lets through freezes the card for BitoCard', async () => {
+    const { browser, id, card } = await cardFor('Bola Bet');
+    await browser.post(`/v1/store/cards/${card.id}/fund`, { amount: 3_000 });
+    const gambling = await browser.post(`/v1/store/cards/${card.id}/simulate`, { kind: 'purchase', amount: 500, merchant: 'Lucky Bets', mcc: '7995' });
+    assert.equal(gambling.status, 200, JSON.stringify(gambling.json));
+    const declined = await prisma.cardTransaction.findUniqueOrThrow({ where: { id: gambling.json.transaction_id } });
+    assert.equal(declined.kind, 'decline');
+    const notice = await prisma.notification.findFirstOrThrow({ where: { customerId: id, type: 'customer.card.declined' }, orderBy: { createdAt: 'desc' } });
+    assert.match(notice.body, /gambling, crypto or money transfers/);
+    assert.equal((await cardRow(card.id)).balanceMinor, 3_000n, 'a decline moves nothing');
+
+    // A second decline in a day suggests freezing the card.
+    await browser.post(`/v1/store/cards/${card.id}/simulate`, { kind: 'decline', amount: 99_999 });
+    assert.ok(await prisma.notification.findFirst({ where: { customerId: id, type: 'customer.card.decline_warning' } }));
+
+    // The issuer should have refused it: the card is frozen for BitoCard, operations told, the holder cannot unfreeze it.
+    const row = await cardRow(card.id);
+    await money.applyTransaction(row, { id: `sbx_tx_leak_${card.id}`, cardId: row.issuerCardId, kind: 'authorisation', status: 'settled', amountMinor: 400n, merchantAmountMinor: 400n, merchantCurrency: 'USD', merchantName: 'Crypto Desk', merchantCountry: 'US', mcc: '6051', declineReason: null, parentId: null, at: new Date() });
+    const frozen = await cardRow(card.id);
+    assert.deepEqual([frozen.status, frozen.frozenBy], ['frozen', 'risk']);
+    assert.ok(await prisma.notification.findFirst({ where: { type: 'admin.card.risk', link: `/orders/cards/${card.id}` } }));
+    assert.equal((await browser.post(`/v1/store/cards/${card.id}/unfreeze`)).json.error.code, 'card_frozen_by_bitocard');
+  });
+
+  test('a suspended account’s cards are frozen and stay frozen; a fraud account’s cards are closed and their money returned', async () => {
+    const { browser, id, card } = await cardFor('Sule Paused');
+    await browser.post(`/v1/store/cards/${card.id}/fund`, { amount: 2_500 });
+    await prisma.customer.update({ where: { id }, data: { status: 'disabled' } });
+    const run = await runCardsJob();
+    assert.ok(run.result.risk.frozen >= 1, JSON.stringify(run));
+    assert.deepEqual(Object.values(await prisma.card.findUniqueOrThrow({ where: { id: card.id }, select: { status: true, frozenBy: true } })), ['frozen', 'risk']);
+    await prisma.customer.update({ where: { id }, data: { status: 'active' } });
+    await runCardsJob();
+    assert.equal((await cardRow(card.id)).status, 'frozen', 'lifting a suspension leaves the card for an admin to unfreeze');
+
+    const before = await walletBalance(id, 'USD');
+    await prisma.helenSuspect.create({ data: { kind: 'customer', subjectId: id, score: 20, signals: [], status: 'actioned', action: 'deletion', actionDetail: { fraud: 'Helen’s verdict: fraud' }, firstSeenAt: new Date(), lastSeenAt: new Date() } });
+    const fraud = await runCardsJob();
+    assert.ok(fraud.result.risk.closed >= 1, JSON.stringify(fraud));
+    assert.equal((await cardRow(card.id)).status, 'terminated');
+    assert.equal(await walletBalance(id, 'USD'), before + 2_500n, 'the card’s money is back in the wallet, for the fraud reserve to take');
+  });
+
+  test('Helen sees money passed through a card, and money on a card counts as money held', async () => {
+    const { browser, id, card } = await cardFor('Pass Through');
+    for (let index = 0; index < 2; index += 1) {
+      await browser.post(`/v1/store/cards/${card.id}/fund`, { amount: 1_000 });
+      await browser.post(`/v1/store/cards/${card.id}/unload`, { amount: 1_000 });
+      // Past the one-load-per-2-minutes rule, keeping each load before its unload.
+      await prisma.$executeRaw`UPDATE "card_movements" SET "created_at" = "created_at" - interval '3 minutes' WHERE "card_id" = ${card.id}::uuid`;
+    }
+    const watch = server.app.get((await import('../dist/helen/watch.js')).HelenWatchService);
+    const tally = await watch['customerSignals'](new Date());
+    assert.ok((tally.get(id) ?? []).some(item => item.code === 'card_load_unload' && item.count === 2), JSON.stringify(tally.get(id)));
+
+    const reserve = server.app.get((await import('../dist/helen/fraud-reserve.js')).FraudReserveService);
+    await prisma.$executeRaw`UPDATE "ledger_accounts" SET "balance_minor" = 0 WHERE "kind" = 'customer_wallet' AND "customer_id" = ${id}::uuid`;
+    assert.equal(await reserve.holdsMoney('customer', id), false);
+    await prisma.card.update({ where: { id: card.id }, data: { balanceMinor: 500n } });
+    assert.equal(await reserve.holdsMoney('customer', id), true);
+  });
+
+  test('a holder disputes a payment: filed with the issuer, the card frozen if unrecognised, decided by finance', async () => {
+    const { browser, id, card } = await cardFor('Dami Dispute');
+    await browser.post(`/v1/store/cards/${card.id}/fund`, { amount: 5_000 });
+    const paid = await browser.post(`/v1/store/cards/${card.id}/simulate`, { kind: 'purchase', amount: 1_500, merchant: 'Unknown Shop' });
+    const declined = await browser.post(`/v1/store/cards/${card.id}/simulate`, { kind: 'decline', amount: 99_999 });
+    const activity = (await browser.get(`/v1/store/cards/${card.id}/activity`)).json.data;
+    const payment = activity.find(item => item.id === paid.json.transaction_id);
+    assert.deepEqual([payment.can_dispute, payment.dispute], [true, null]);
+    assert.equal(activity.find(item => item.id === declined.json.transaction_id).can_dispute, false);
+
+    const refused = await browser.post(`/v1/store/cards/${card.id}/transactions/${declined.json.transaction_id}/dispute`, { reason: 'duplicate', message: 'I was charged twice for this order.' });
+    assert.equal(refused.json.error.code, 'not_disputable');
+    const opened = await browser.post(`/v1/store/cards/${card.id}/transactions/${paid.json.transaction_id}/dispute`, { reason: 'unrecognised', message: 'I never shopped at this merchant.' });
+    assert.equal(opened.status, 201, JSON.stringify(opened.json));
+    assert.deepEqual([opened.json.status, opened.json.card_frozen, opened.json.amount], ['filed', true, 1_500]);
+    assert.ok(opened.json.issuer_dispute_id.startsWith('sbx_dsp_'));
+    assert.equal((await cardRow(card.id)).frozenBy, 'holder', 'frozen by the holder, who can unfreeze it');
+    assert.equal((await browser.post(`/v1/store/cards/${card.id}/transactions/${paid.json.transaction_id}/dispute`, { reason: 'unrecognised', message: 'Again, never shopped there.' })).json.error.code, 'dispute_exists');
+
+    // At bitocard.com the dispute is BitoCard's at once, decided on the card's page, not with the disputes' actions.
+    const dispute = await prisma.dispute.findUniqueOrThrow({ where: { id: opened.json.dispute_id }, include: { messages: true } });
+    assert.deepEqual([dispute.topic, dispute.status, dispute.customerId], ['card', 'escalated', id]);
+    assert.ok(dispute.messages.some(item => /filed your dispute/.test(item.body)));
+    assert.equal((await browser.get(`/v1/store/cards/${card.id}/activity`)).json.data.find(item => item.id === paid.json.transaction_id).dispute.status, 'filed');
+    const finance = await adminClient(server, ['finance']);
+    assert.equal((await finance.post(`/v1/admin/disputes/${dispute.id}/execute`, { action: 'reject', note: 'Not ours' })).json.error.code, 'use_card_dispute');
+    const support = await adminClient(server, ['support']);
+    assert.equal((await support.post(`/v1/admin/cards/disputes/${opened.json.id}/decide`, { outcome: 'won', note: 'Issuer ruled for the holder' })).status, 403);
+    const operations = await adminClient(server, ['operations']);
+    assert.equal((await operations.post(`/v1/admin/cards/disputes/${opened.json.id}/file`)).json.error.code, 'dispute_filed');
+    assert.ok((await operations.get(`/v1/admin/cards/${card.id}`)).json.disputes.some(item => item.id === opened.json.id));
+
+    const won = await finance.post(`/v1/admin/cards/disputes/${opened.json.id}/decide`, { outcome: 'won', note: 'Issuer ruled for the holder' });
+    assert.equal(won.status, 200, JSON.stringify(won.json));
+    assert.equal(won.json.status, 'won');
+    assert.equal((await cardRow(card.id)).balanceMinor, 5_000n, 'the disputed money is back on the card');
+    const resolved = await prisma.dispute.findUniqueOrThrow({ where: { id: dispute.id } });
+    assert.deepEqual([resolved.status, resolved.outcome, resolved.outcomeAmountMinor], ['resolved', 'card_refunded', 1_500n]);
+    assert.ok(await prisma.notification.findFirst({ where: { customerId: id, type: 'customer.dispute.updated' } }));
+    assert.equal((await finance.post(`/v1/admin/cards/disputes/${opened.json.id}/decide`, { outcome: 'lost', note: 'Again' })).json.error.code, 'dispute_decided');
+    assert.ok(await prisma.auditLog.findFirst({ where: { action: 'card.dispute_decided', targetId: card.id } }));
+
+    // Lost, the payment being the holder's own: the issuer's fee is passed on.
+    await browser.post(`/v1/store/cards/${card.id}/unfreeze`);
+    const second = await browser.post(`/v1/store/cards/${card.id}/simulate`, { kind: 'purchase', amount: 2_000, merchant: 'Known Shop' });
+    const other = await browser.post(`/v1/store/cards/${card.id}/transactions/${second.json.transaction_id}/dispute`, { reason: 'not_received', message: 'The parcel never arrived.' });
+    assert.equal(other.json.card_frozen, false);
+    const lost = await finance.post(`/v1/admin/cards/disputes/${other.json.id}/decide`, { outcome: 'lost', holder_at_fault: true, fee: 1_500, note: 'The merchant showed delivery.' });
+    assert.equal(lost.status, 200, JSON.stringify(lost.json));
+    assert.deepEqual([lost.json.status, lost.json.fee, lost.json.holder_at_fault], ['lost', 1_500, true]);
+    assert.equal((await cardRow(card.id)).balanceMinor, 1_500n);
+    assert.equal((await prisma.dispute.findUniqueOrThrow({ where: { id: other.json.dispute_id } })).outcome, 'card_declined');
   });
 });

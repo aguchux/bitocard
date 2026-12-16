@@ -100,7 +100,7 @@ function Cards() {
   const filterId = useId();
   const data = overview.data;
   const attention = data?.attention;
-  const needsAction = attention ? attention.unclear_movements + attention.stuck + attention.reconciliation_mismatches : 0;
+  const needsAction = attention ? attention.unclear_movements + attention.stuck + attention.reconciliation_mismatches + attention.disputes_to_file : 0;
 
   const resetPage = <T,>(set: (value: T) => void) => (value: T) => {
     set(value);
@@ -144,6 +144,7 @@ function Cards() {
             .join(", ")} is below its floor: new loads are paused until finance sends money and records it here.`}
         </Notice>
       ) : null}
+      {attention?.disputes_to_file ? <Notice tone="amber">{`${attention.disputes_to_file} card disputes could not be filed with the card partner yet. Open the card to file each again or decide it.`}</Notice> : null}
       {attention?.unclear_movements ? <Notice tone="amber">{`${attention.unclear_movements} loads or unloads have no clear answer from the issuer. Open the card and check each with the issuer.`}</Notice> : null}
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -180,7 +181,7 @@ function Cards() {
           footer={
             attention ? (
               <button type="button" className="text-xs font-semibold text-pink-600 hover:underline" onClick={() => resetPage(setView)("attention")}>
-                {`${attention.unclear_movements} unclear · ${attention.stuck} stuck · ${attention.reconciliation_mismatches} mismatches · ${attention.frozen_by_bitocard} frozen by BitoCard`}
+                {`${attention.unclear_movements} unclear · ${attention.stuck} stuck · ${attention.reconciliation_mismatches} mismatches · ${attention.frozen_by_bitocard} frozen by BitoCard · ${attention.disputes_to_file + attention.disputes_with_issuer} disputes`}
               </button>
             ) : null
           }
@@ -477,6 +478,8 @@ const programFields = [
   { key: "max_balance", label: "Most on a card (US$)", from: (p: AdminCardProgram) => p.max_balance, field: "max_balance_cents" },
   { key: "daily", label: "Most loaded a day (US$)", from: (p: AdminCardProgram) => p.daily_load, field: "daily_load_cents" },
   { key: "monthly_load", label: "Most loaded a month (US$)", from: (p: AdminCardProgram) => p.monthly_load, field: "monthly_load_cents" },
+  { key: "new_daily", label: "New holders: most loaded a day (US$)", from: (p: AdminCardProgram) => p.new_holders.daily_load, field: "new_holder_daily_load_cents" },
+  { key: "new_balance", label: "New holders: most on a card (US$)", from: (p: AdminCardProgram) => p.new_holders.max_balance, field: "new_holder_max_balance_cents" },
 ] as const;
 
 /** Finance sets a market's card programme: its issuer, whether it is on, its fees and limits (after step-up). */
@@ -490,12 +493,18 @@ function ProgramDialog({ program, defaults, mode, onClose }: { program: AdminCar
   const [brand, setBrand] = useState<"visa" | "mastercard">(base?.brand === "mastercard" ? "mastercard" : "visa");
   const [fundingPercent, setFundingPercent] = useState(base ? (base.fees.funding_bps / 100).toFixed(2) : "1.50");
   const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(programFields.map(item => [item.key, base ? centsToDollars(item.from(base)) : ""])));
+  const [loadsADay, setLoadsADay] = useState(String(base?.holder_daily_loads ?? 5));
+  const [blocked, setBlocked] = useState((base?.blocked_mccs ?? []).join(", "));
   const [problem, setProblem] = useState<string | null>(null);
 
   const submit = async () => {
     setProblem(null);
     if (!/^[A-Za-z]{2}$/.test(country)) return setProblem("Give the market's two-letter code.");
-    const body: AdminCardProgramInput = { enabled, brand };
+    const loads = Number(loadsADay);
+    if (!Number.isInteger(loads) || loads < 1 || loads > 50) return setProblem("Loads a day is a whole number from 1 to 50.");
+    const codes = blocked.split(/[\s,]+/).filter(Boolean);
+    if (codes.some(code => !/^\d{4}$/.test(code))) return setProblem("Blocked merchant categories are four-digit codes, separated by commas.");
+    const body: AdminCardProgramInput = { enabled, brand, holder_daily_loads: loads, blocked_mccs: codes };
     const percent = Number(fundingPercent);
     if (!Number.isFinite(percent) || percent < 0 || percent > 20) return setProblem("The load fee is a percentage from 0 to 20.");
     body.funding_fee_bps = Math.round(percent * 100);
@@ -554,6 +563,14 @@ function ProgramDialog({ program, defaults, mode, onClose }: { program: AdminCar
             <Input id={`${id}-${item.key}`} inputMode="decimal" value={values[item.key] ?? ""} onChange={event => setValues(current => ({ ...current, [item.key]: event.target.value }))} />
           </Field>
         ))}
+        <Field label="Loads a holder may make a day" htmlFor={`${id}-loads`}>
+          <Input id={`${id}-loads`} inputMode="numeric" value={loadsADay} onChange={event => setLoadsADay(event.target.value)} />
+        </Field>
+      </div>
+      <div className="mt-4">
+        <Field label="Blocked merchant categories" htmlFor={`${id}-blocked`} hint="Four-digit codes the cards never pay, such as 7995 (gambling), 6051 (crypto) and 4829 (money transfer). Holders cannot unblock them.">
+          <Input id={`${id}-blocked`} value={blocked} onChange={event => setBlocked(event.target.value)} />
+        </Field>
       </div>
       <div className="mt-4 flex items-center justify-between gap-3 rounded-lg border border-line p-3">
         <span className="text-sm font-semibold">Offer cards in this market</span>

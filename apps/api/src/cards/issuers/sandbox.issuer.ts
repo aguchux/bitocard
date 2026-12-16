@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { type CardholderInput, type CardIssuer, type IssuerCard, type IssuerCardholder, IssuerError, type IssuerMovement, type RevealToken } from './issuer.js';
+import { type CardholderInput, type CardIssuer, type IssuerCard, type IssuerCardholder, IssuerError, type IssuerDispute, type IssuerMovement, type RevealToken } from './issuer.js';
 
 /**
  * BitoCard's sandbox issuer: test mode's stand-in for every real issuer. It never touches real money or card networks
@@ -30,7 +30,7 @@ export class SandboxCardIssuer implements CardIssuer {
     return { id: issuerCardholderId, status: 'approved', reason: null };
   }
 
-  async createCard(input: { cardholderId: string; reference: string; nameOnCard: string; amountMinor: bigint | null }): Promise<IssuerCard> {
+  async createCard(input: { cardholderId: string; reference: string; nameOnCard: string; amountMinor: bigint | null; blockedMccs?: string[]; declineLimit?: number }): Promise<IssuerCard> {
     if (input.amountMinor !== null) outcome(input.amountMinor, 'The first load');
     return this.cardFor(input.reference, 'active');
   }
@@ -77,6 +77,16 @@ export class SandboxCardIssuer implements CardIssuer {
 
   async transactions() {
     return [];
+  }
+
+  /** Filed at once; BitoCard's sandbox has no issuer to decide it, so an admin decides it on the card's page. */
+  async fileDispute(_issuerCardId: string, input: { reference: string; amountMinor: bigint }): Promise<IssuerDispute> {
+    outcome(input.amountMinor, 'Filing the dispute');
+    return { id: `sbx_dsp_${digest(input.reference, 16)}`, reference: input.reference, status: 'filed', feeMinor: null, reason: null };
+  }
+
+  async dispute(_issuerCardId: string, issuerDisputeId: string): Promise<IssuerDispute> {
+    return { id: issuerDisputeId, reference: '', status: 'filed', feeMinor: null, reason: null };
   }
 
   async float() {

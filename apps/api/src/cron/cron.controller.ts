@@ -53,6 +53,8 @@ import { jobRunsFor } from '../products/jobs.js';
 import { CardWebhooksService } from '../cards/card-webhooks.js';
 import { CardMoneyService } from '../cards/card-money.js';
 import { CardsService } from '../cards/cards.service.js';
+import { CardDisputesService } from '../cards/card-disputes.js';
+import { CardRiskService } from '../cards/card-risk.js';
 
 /**
  * Scheduled jobs, called by the droplet's scheduler (`scripts/scheduler.mjs`, schedules in `cron.json`) with
@@ -114,6 +116,8 @@ export class CronController {
     cardWebhooks: CardWebhooksService,
     cards: CardsService,
     cardMoney: CardMoneyService,
+    cardRisk: CardRiskService,
+    cardDisputes: CardDisputesService,
   ) {
     this.jobs = {
       /** Hourly. */
@@ -193,9 +197,10 @@ export class CronController {
       'supplier-webhooks': () => supplierWebhooks.processDue(),
       /**
        * Every 5 minutes: card issuers' notifications not yet processed, cards and cardholders waiting on the issuer read
-       * back, unclear loads and unloads checked, and cards' transactions swept.
+       * back, unclear loads and unloads checked, cards' transactions swept, suspended and fraud accounts' cards frozen
+       * or closed, and card disputes filed and read back from the issuer.
        */
-      cards: async () => ({ notifications: await cardWebhooks.processDue(), ...(await cards.job()), money: await cardMoney.job() }),
+      cards: async () => ({ notifications: await cardWebhooks.processDue(), ...(await cards.job()), money: await cardMoney.job(), risk: await cardRisk.job(), disputes: await cardDisputes.job() }),
       /** Daily: each card issuer's balances against BitoCard's books. */
       'card-reconciliation': () => cardMoney.reconcile(),
       /** Daily: delete events older than 30 days and expired rotated secrets. */

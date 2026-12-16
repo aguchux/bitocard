@@ -2,7 +2,7 @@
 
 Planned 16 December 2026 at the owner's request: virtual card issuing as a BitoCard product for bitocard.com's own customers (web and app), for resellers, and for resellers' customers (hosted stores and the reseller API). It replaces two earlier decisions: removing virtual cards (14 November 2026) and leaving them to Afrippa (4 December 2026). Provider research is in [`virtual-card-issuing.md`](virtual-card-issuing.md).
 
-Status: **phases 1 to 5 built** (see [Build progress](#build-progress)). Phase 0's gates (provider contract, written answers, legal view) come before any live code. Phases 1 to 5 are built against the sandbox issuer while phase 0 runs.
+Status: **phases 1 to 6 built** (see [Build progress](#build-progress)). Phase 0's gates (provider contract, written answers, legal view) come before any live code. Phases 1 to 6 are built against the sandbox issuer while phase 0 runs.
 
 **The owner's answers (16 December 2026):**
 - Bitnob is the first issuer.
@@ -93,7 +93,32 @@ Status: **phases 1 to 5 built** (see [Build progress](#build-progress)). Phase 0
     - **Close** (`POST :id/terminate { reason }`, operations after step-up): refused while money is on its way; the balance goes back to the holder's US dollar wallet.
   - **The page** also has the float per issuer, with **Record money sent** (finance) and **Run reconciliation** (finance and operations), the latest reconciliation's mismatches, the cardholders, the card programmes with Add and Edit (finance: issuer, network, fees and limits, on or off), and the report.
   - Files: hooks in `@bitocard/api-client/admin` (`cards.ts`), `apps/admin/components/cards.tsx`. Tests: `apps/api/test/virtual-cards.test.mjs` (admin), `apps/admin/test/cards.test.tsx`.
-- **Next, phase 6:** risk and disputes (card disputes and chargebacks with the issuer, velocity and merchant rules, decline handling).
+- **Phase 6 built** (16 December 2026): risk and disputes (migration `20270331000000_virtual_card_risk`).
+  - **Limits** (in each programme, finance's to set):
+    - New holders (enrolled under 30 days and fewer than 3 loads succeeded) load at most `new_holder_daily_load_cents` a day and hold at most `new_holder_max_balance_cents` on a card (US$500 each by default; never above everyone's).
+    - `holder_daily_loads` loads a day across a holder's cards (5).
+    - Still one load per card every 2 minutes.
+  - **Blocked merchant categories** (`blocked_mccs`: 4829 money transfer, 6051 quasi-cash and crypto, 6540 stored-value loads, 7800 to 7802 lotteries and race betting, 7995 gambling) are passed to the issuer when a card is made, with the programme's decline limit. The sandbox issuer declines them (`simulate`'s `mcc`). A payment the issuer lets through at one anyway freezes the card for BitoCard (`frozen_by: risk`, which the holder cannot undo) and tells operations (`admin.card.risk`; `CardRiskService.checkMerchant` in `src/cards/card-risk.ts`, on every transaction posted through `CardMoneyService.onApplied`).
+  - **The decline guard:** each decline is told to the holder with why and what to do (`declineAdvice`: not enough on the card, a blocked kind of merchant, a limit, a frozen card). A second decline within 24 hours also suggests freezing the card (`customer.card.decline_warning`).
+  - **Suspended and fraud accounts** (the `cards` job's `risk` part):
+    - Active cards of a disabled or deleted customer, a suspended reseller or a store no longer published are frozen for BitoCard. Lifting the suspension leaves them frozen: an admin decides.
+    - Cards of an account Helen closed for fraud are closed. Their balance returns to the US dollar wallet, then follows the account's other money into the fraud reserve. Money on an open card counts as money held (`FraudReserveService.holdsMoney`).
+  - **Helen's signals:** `card_load_unload` (money loaded then moved off the same card within the hour, twice or more in 30 days) and `card_decline_closures` (2 or more cards closed by the issuer after declines in 90 days). Helen's card source shows each card's disputes.
+  - **Disputes** (`CardDisputesService`, `AdminCardDisputesController` in `src/cards/card-disputes.ts`; `card_disputes`):
+    - **Opening:** the holder reports a payment from its row (`POST /v1/store/cards/:id/transactions/:transaction/dispute { reason: unrecognised | not_received | duplicate | wrong_amount, message }`). Only money taken from the card (a payment, its settlement or an issuer's fee) in the last 120 days can be reported, once each. Activity rows carry `can_dispute` and `dispute`.
+    - **The dispute:** it opens in the disputes module with topic `card` (straight to BitoCard at bitocard.com, the store first at a reseller's). It is filed with the issuer at once under `bc_vcd_…` (`fileDispute`), and tried again by the job until the issuer answers clearly. A clear refusal tells finance and operations (`admin.card.dispute`), who can file it again (`POST /v1/admin/cards/disputes/:id/file`).
+    - **Unrecognised payments** also freeze the card; the holder can unfreeze it.
+    - **The decision:** the job reads filed disputes back from the issuer every 6 hours, and finance can record the issuer's decision (`POST /v1/admin/cards/disputes/:id/decide { outcome: won|lost, holder_at_fault?, fee?, note }`, after step-up).
+      - **Won:** the money goes back on the card as a card refund (into the wallet if the card is closed).
+      - **Lost, the payment being the holder's own:** the issuer's fee is passed on, never more than the card holds.
+      - Either way the dispute is resolved `card_refunded` or `card_declined` and the holder told. The disputes module's own actions refuse card disputes (`use_card_dispute`).
+  - **Screens:**
+    - **Admin:** the card's Disputes card (File again, Decide), Needs action counting disputes not filed, and the programme form's new holders' limits, loads a day and blocked categories.
+    - **bitocard.com:** Report a problem on each payment (`DisputePayment`, `disputeCardPayment`).
+    - **The app:** Report a problem (`/cards/dispute`); a disputed payment links to its dispute.
+  - **Tests:** `apps/api/test/virtual-cards.test.mjs` (card risk and disputes), `apps/admin/test/cards.test.tsx`, `apps/storefront/test/cards.test.ts`, `mobile/bitocard/test/screens/cards.test.tsx`.
+  - **Not built:** a replacement card with the balance moved (phase 9; the holder closes the card and gets a new one); disputes for API customers' cards (phase 7b).
+- **Next, phase 6b:** the real issuer (Bitnob's adapter against its sandbox, the sandbox test page, sign-off). It waits for the phase 0 contract.
 
 ## Contents
 

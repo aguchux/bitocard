@@ -16,7 +16,10 @@ import type { EventType } from '../webhooks/events.js';
 import { ChargebacksService } from '../payments/chargebacks.service.js';
 
 export const disputeKinds = ['customer', 'reseller', 'chargeback'] as const;
-export const disputeTopics = ['order', 'payment', 'funding', 'trade', 'other'] as const;
+/** What a dispute is about. `card` disputes (a virtual card payment) are opened by the card's holder only. */
+export const disputeTopics = ['order', 'payment', 'funding', 'trade', 'other', 'card'] as const;
+/** The topics a reseller can open a dispute with. */
+export const openableTopics = ['order', 'payment', 'funding', 'trade', 'other'] as const;
 export const disputeStatuses = ['open', 'escalated', 'contested', 'resolved'] as const;
 /** What a reseller can recommend when escalating, and what BitoCard can execute. */
 export const disputeActions = ['refund_customer', 'credit_reseller', 'reject', 'contest_chargeback', 'accept_chargeback'] as const;
@@ -300,7 +303,7 @@ export class DisputesService {
   /** The reseller resolved a customer's dispute themselves (nothing for BitoCard to execute). */
   async resolveAsReseller(resellerId: string, mode: LedgerMode, id: string, author: Author, input: { note: string }) {
     const dispute = await this.owned(resellerId, mode, id);
-    if (dispute.kind !== 'customer') throw conflict('escalation_required', 'Chargebacks and disputes with BitoCard are decided by BitoCard: escalate them.');
+    if (dispute.kind !== 'customer' || dispute.topic === 'card') throw conflict('escalation_required', 'Chargebacks, card payments and disputes with BitoCard are decided by BitoCard: escalate them.');
     const claimed = await this.transition(
       id,
       { status: 'open' },
@@ -358,6 +361,7 @@ export class DisputesService {
     const before = await this.load({ id });
     if (!before) throw notFound();
     if (before.status !== 'escalated') throw conflict('dispute_not_escalated', before.status === 'open' ? 'The reseller is still investigating this dispute.' : 'This dispute has already been decided.');
+    if (before.topic === 'card') throw conflict('use_card_dispute', 'Card payment disputes are filed with the card partner and decided on the card’s page (Orders > Virtual cards).');
     if (moneyActions.has(input.action) && !actor.finance) throw new ApiError(HttpStatus.FORBIDDEN, 'permission_error', 'not_permitted', 'Only finance can execute an action that moves money.');
     this.checkAction(before, input.action, input.amount, 'action');
     // Claimed first, so two admins can never execute it twice.
@@ -468,6 +472,57 @@ export class DisputesService {
     );
     if (!claimed) return;
     await this.tellReseller(dispute, 'dispute.updated', `Chargeback ${outcome}`, `${disputeReference(dispute.number)}: ${dispute.subject}`);
+  }
+
+  // -- Virtual cards -----------------------------------------------------------------------------------------------
+
+  /**
+   * A card's holder disputes one of its payments (the cards module files it with the issuer). At BitoCard's own store
+   * it goes straight to BitoCard; a reseller's store's customer's goes to the store first, as for orders.
+   */
+  async openForCard(input: { resellerId: string; mode: LedgerMode; storeId: string | null; customer: { id: string; name: string }; subject: string; message: string }) {
+    const house = await this.houseAccount(input.resellerId);
+    const dispute = await this.create(
+      {
+        resellerId: input.resellerId,
+        mode: input.mode,
+        kind: 'customer',
+        topic: 'card',
+        subject: input.subject,
+        storeId: input.storeId,
+        customerId: input.customer.id,
+        currency: 'USD',
+        ...(house ? { status: 'escalated', escalatedAt: new Date() } : {}),
+      },
+      { kind: 'customer', id: input.customer.id, name: input.customer.name },
+      input.message,
+    );
+    if (house) await this.tellAdmins(dispute, 'admin.dispute.escalated');
+    else await this.tellReseller(dispute, 'dispute.opened', 'A customer disputed a card payment', `${disputeReference(dispute.number)}: ${dispute.subject}`);
+    return dispute;
+  }
+
+  /** A note on a card dispute from BitoCard's side (filed with the issuer, and so on), shown to the holder too. */
+  async cardNote(disputeId: string, body: string, visibility: MessageVisibility = 'all') {
+    await this.addMessage(disputeId, system, body, visibility, visibility === 'all');
+    const dispute = await this.load({ id: disputeId });
+    if (dispute && visibility === 'all' && dispute.customerId) await this.tellCustomer(dispute, 'Update on your card dispute');
+  }
+
+  /** The issuer (or BitoCard on its word) decided a card dispute: resolved once, the holder and the store told. */
+  async cardDecided(disputeId: string, outcome: 'card_refunded' | 'card_declined', amount: bigint, note: string) {
+    const claimed = await this.transition(
+      disputeId,
+      { status: { in: ['open', 'escalated'] } },
+      { status: 'resolved', outcome, outcomeAmountMinor: amount > 0n ? amount : null, outcomeNote: note.trim(), resolvedAt: new Date() },
+      'dispute.resolved',
+      { author: system, body: note, visibility: 'all' },
+    );
+    if (!claimed) return false;
+    const dispute = (await this.load({ id: disputeId }))!;
+    if (dispute.customerId) await this.tellCustomer(dispute, outcome === 'card_refunded' ? 'Your card dispute was decided in your favour' : 'Your card dispute was decided');
+    if (!(await this.houseAccount(dispute.resellerId))) await this.tellReseller(dispute, 'dispute.updated', 'A card dispute was decided', `${disputeReference(dispute.number)}: ${dispute.subject}`);
+    return true;
   }
 
   // -- Shared ------------------------------------------------------------------------------------------------------

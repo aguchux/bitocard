@@ -1,6 +1,7 @@
 // Virtual cards on bitocard.com: Wallet > Cards lists the cards and Get a card; Get a card asks the holder's details
 // before the fee; the card's page shows the balance, the forms and the activity; the actions quote first, then send
-// at the quoted price with a kept Idempotency-Key, and never keep the revealed details.
+// at the quoted price with a kept Idempotency-Key, and never keep the revealed details. A card payment can be disputed
+// from its row (phase 6).
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { setRequest } from "./request";
@@ -12,7 +13,7 @@ const revalidatePath = vi.fn();
 vi.mock("next/navigation", () => ({ redirect: (url: string) => redirect(url), notFound: () => { throw new Error("not-found"); } }));
 vi.mock("next/cache", () => ({ revalidatePath: (path: string) => revalidatePath(path) }));
 
-const { cardAction, createCard, enrolCardholder, moveCardMoney, revealCard } = await import("@/lib/card-actions");
+const { cardAction, createCard, disputeCardPayment, enrolCardholder, moveCardMoney, revealCard } = await import("@/lib/card-actions");
 const { cardActivityLine, fundingFeeText } = await import("@/lib/cards");
 const { default: CardsPage } = await import("@/app/(app)/account/cards/page");
 const { default: NewCardPage } = await import("@/app/(app)/account/cards/new/page");
@@ -114,6 +115,28 @@ describe("the pages", () => {
     expect(html).toContain("Show card details");
     expect(html).not.toContain("4242 4242");
   });
+
+  test("a payment can be disputed from its row; a disputed one links to its dispute", async () => {
+    const payment = { object: "card_transaction", kind: "authorisation", status: "settled", amount: 1_500, merchant: { name: "Unknown Shop", amount: null, currency: null }, decline_reason: null, created_at: "2026-12-16T10:00:00.000Z" };
+    api({
+      "/v1/store/account": customer,
+      [`/v1/store/cards/${id}`]: card,
+      [`/v1/store/cards/${id}/activity`]: {
+        object: "list",
+        data: [
+          { ...payment, id: "t1", can_dispute: true, dispute: null },
+          { ...payment, id: "t2", can_dispute: false, dispute: { id: "d2", reference: "D-000042", status: "filed" } },
+        ],
+      },
+      "/v1/store/cards": summary(),
+      "/v1/store/wallet": wallet,
+      "/v1/store/wallet/withdrawals": { object: "wallet_withdrawals", mode: "test", hold_days: 15, tremendous_available: true, blocked: null, wallets: [] },
+    });
+    const html = renderToStaticMarkup(await CardPage({ params: Promise.resolve({ id }) }));
+    expect(html.match(/Report a problem/g)?.length).toBe(1);
+    expect(html).toContain('href="/account/disputes/d2"');
+    expect(html).toContain("Disputed: with our card partner (D-000042)");
+  });
 });
 
 describe("the actions", () => {
@@ -153,6 +176,18 @@ describe("the actions", () => {
     api({ [`/v1/store/cards/${id}/terminate`]: reply({ error: { type: "permission_error", code: "transaction_pin_required", message: "x" } }, 403) });
     expect((await cardAction({}, form({ id, action: "terminate" }))).error).toBe("Enter your transaction PIN to continue.");
     expect((await cardAction({}, form({ id, action: "delete" }))).error).toBe("That cannot be done.");
+  });
+
+  test("disputing a payment: the reason and what happened are checked, then sent; a frozen card is said", async () => {
+    const transaction = "1b0c4d6e-1111-4222-8333-444455556666";
+    expect((await disputeCardPayment({}, form({ id, transaction, reason: "made_up", message: "Something happened here." }))).field).toBe("reason");
+    expect((await disputeCardPayment({}, form({ id, transaction, reason: "duplicate", message: "short" }))).field).toBe("message");
+    const fetch = api({ [`/v1/store/cards/${id}/transactions/${transaction}/dispute`]: { object: "card_dispute", dispute_id: "d1", card_frozen: true } });
+    const state = await disputeCardPayment({}, form({ id, transaction, reason: "unrecognised", message: "I never shopped at this merchant." }));
+    expect(state.notice).toContain("card is frozen");
+    expect(bodyOf(fetch)).toEqual({ reason: "unrecognised", message: "I never shopped at this merchant." });
+    api({ [`/v1/store/cards/${id}/transactions/${transaction}/dispute`]: reply({ error: { type: "conflict_error", code: "dispute_exists", message: "You have already disputed this payment." } }, 409) });
+    expect((await disputeCardPayment({}, form({ id, transaction, reason: "duplicate", message: "Charged twice for it." }))).error).toBe("You have already disputed this payment.");
   });
 
   test("revealing passes the partner's details straight to the page and nothing else", async () => {

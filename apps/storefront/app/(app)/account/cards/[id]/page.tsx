@@ -3,9 +3,9 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
 import { CardFace } from "@/components/app/card-face";
-import { CardActionButton, MoveMoneyForm, RevealCard } from "@/components/app/card-forms";
+import { CardActionButton, DisputePayment, MoveMoneyForm, RevealCard } from "@/components/app/card-forms";
 import { card as readCard, cardActivity, cardSummary, simulateCard } from "@/lib/card-actions";
-import { cardActivityLine, usd } from "@/lib/cards";
+import { cardActivityLine, cardDisputeLabel, usd } from "@/lib/cards";
 import { currentCustomer } from "@/lib/customer";
 import { walletFor } from "@/lib/wallet";
 import { withdrawals } from "@/lib/withdrawals";
@@ -84,12 +84,23 @@ export default async function CardPage({ params }: { params: Promise<{ id: strin
             {activity.map(item => {
               const line = cardActivityLine(item);
               return (
-                <li key={item.id} className="flex items-center justify-between gap-3 py-3 text-sm">
-                  <div>
-                    <p className="font-semibold">{line.title}</p>
-                    <p className="text-slate-500">{[new Date(item.created_at).toUTCString().replace(":00 GMT", " UTC"), line.note].filter(Boolean).join(" · ")}</p>
+                <li key={item.id} className="py-3 text-sm">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <p className="font-semibold">{line.title}</p>
+                      <p className="text-slate-500">{[new Date(item.created_at).toUTCString().replace(":00 GMT", " UTC"), line.note].filter(Boolean).join(" · ")}</p>
+                    </div>
+                    <span className={`font-bold ${line.tone === "good" ? "text-emerald-700" : line.tone === "bad" ? "text-red-700" : ""}`}>{line.amount}</span>
                   </div>
-                  <span className={`font-bold ${line.tone === "good" ? "text-emerald-700" : line.tone === "bad" ? "text-red-700" : ""}`}>{line.amount}</span>
+                  {item.object === "card_transaction" && item.dispute ? (
+                    <Link href={`/account/disputes/${item.dispute.id}`} className="mt-1 inline-block text-xs font-semibold text-brand-700 hover:underline">
+                      {`${cardDisputeLabel(item.dispute.status)} (${item.dispute.reference})`}
+                    </Link>
+                  ) : item.object === "card_transaction" && item.can_dispute ? (
+                    <div className="mt-1">
+                      <DisputePayment cardId={card.id} transactionId={item.id} />
+                    </div>
+                  ) : null}
                 </li>
               );
             })}

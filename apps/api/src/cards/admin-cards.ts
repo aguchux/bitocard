@@ -13,6 +13,7 @@ import { minor } from '../ledger/mode.js';
 import { ProductOnly } from '../products/product.js';
 import { CardMoneyService, presentMovement, presentTransaction } from './card-money.js';
 import { CardsService, presentCard, presentCardholder } from './cards.service.js';
+import { CardDisputesService } from './card-disputes.js';
 
 const dayMs = 86_400_000;
 /** A load or unload still unsettled this long after it was asked needs someone to look. */
@@ -83,6 +84,7 @@ export class AdminCardsService {
     private readonly cards: CardsService,
     private readonly cash: CardMoneyService,
     private readonly audit: AuditService,
+    private readonly cardDisputes: CardDisputesService,
   ) {}
 
   /** The period's figures, what needs attention, the float per issuer, and a series per day. */
@@ -175,6 +177,8 @@ export class AdminCardsService {
         stuck: await this.prisma.card.count({ where: { mode, status: { in: ['creating', 'terminating'] }, updatedAt: { lt: new Date(now.getTime() - unclearAfterMs) } } }),
         holders_pending: count(holderRows, 'pending'),
         reconciliation_mismatches: floats.data.filter(item => item.reconciliations[0]?.status === 'mismatch').length,
+        disputes_to_file: await this.prisma.cardDispute.count({ where: { mode, status: 'open' } }),
+        disputes_with_issuer: await this.prisma.cardDispute.count({ where: { mode, status: 'filed' } }),
       },
       floats: floats.data,
       daily: [...series.values()].map(entry => ({ day: entry.day, created: entry.created, funded: minor(entry.funded), spent: minor(entry.spent), declines: entry.declines })),
@@ -212,6 +216,7 @@ export class AdminCardsService {
         { status: 'frozen', frozenBy: { notIn: ['holder'] } },
         { status: { in: ['creating', 'terminating'] }, updatedAt: { lt: new Date(now.getTime() - unclearAfterMs) } },
         { movements: { some: { status: { in: ['pending', 'unclear'] }, createdAt: { lt: new Date(now.getTime() - unclearAfterMs) } } } },
+        { disputes: { some: { status: 'open' } } },
       ],
     };
     const where: Prisma.CardWhereInput = {
@@ -312,6 +317,7 @@ export class AdminCardsService {
         postings: entry.postings.map(posting => ({ account: posting.account.kind, owner: posting.account.ownerKey, currency: posting.account.currency, amount: minor(posting.amountMinor) })),
       })),
       reveals: { total: revealCount, last_24_hours: revealsToday, latest: reveals.map(row => ({ id: row.id, viewer: row.viewerKind, channel: row.channel, created_at: row.createdAt.toISOString() })) },
+      disputes: await this.cardDisputes.forCard(card),
       activity: audit.map(row => ({ id: row.id, action: row.action, actor: actors.find(actor => actor.id === row.actorId) ?? null, after: row.after, created_at: row.createdAt.toISOString() })),
       can: {
         freeze: card.status === 'active' || (card.status === 'frozen' && card.frozenBy === 'holder'),

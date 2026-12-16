@@ -11,7 +11,8 @@ import { InboxService } from '../notifications/inbox.service.js';
 import { formatMoney } from '../notifications/templates.js';
 import { CustomerWalletPayoutsService } from '../payouts/wallet-payouts.js';
 import { CardIssuers } from './card-issuers.js';
-import type { ResolvedProgram } from './card-programs.js';
+import { disputeReference } from '../disputes/disputes.service.js';
+import { defaultBlockedMccs, type ResolvedProgram } from './card-programs.js';
 import { CardWebhooksService } from './card-webhooks.js';
 import { cardReference, type CardIssuer, IssuerError, type IssuerMovement, type IssuerTransaction } from './issuers/issuer.js';
 
@@ -20,8 +21,9 @@ const minuteMs = 60_000;
 const dayMs = 86_400_000;
 /** One load per card in this window (issuers refuse faster ones). */
 const loadGapMs = 2 * minuteMs;
-/** Loads a cardholder may make in a UTC day, across their cards. */
-export const loadsPerDay = 5;
+/** New holders: their first 30 days, until 3 loads have succeeded. */
+const newHolderDays = 30;
+const newHolderLoads = 3;
 /** A movement the issuer has no record of this long after asking never happened. */
 const neverMadeAfterMs = 30 * minuteMs;
 /** A movement still unclear this long after asking is shown to finance. */
@@ -69,6 +71,7 @@ export type CardOwner = { customerId: string; storeId: string; country: string; 
 @Injectable()
 export class CardMoneyService implements OnModuleInit {
   private readonly logger = new Logger('CardMoney');
+  private readonly appliedHandlers: Array<(card: Card, row: CardTransaction) => Promise<void>> = [];
 
   constructor(
     private readonly prisma: PrismaService,
@@ -254,13 +257,14 @@ export class CardMoneyService implements OnModuleInit {
     const amount = BigInt(input.amount);
     const currency = input.currency.toUpperCase();
     if (amount < BigInt(program.minLoadCents)) throw badRequest('amount_too_small', `The smallest load is ${formatMoney(BigInt(program.minLoadCents), usd)}.`, 'amount');
+    const now = Date.now();
+    const fresh = await this.newHolder(card.cardholderId, now);
     const money = await this.balances(card.id, card.mode);
-    const most = BigInt(program.maxBalanceCents);
+    const most = BigInt(fresh ? Math.min(program.maxBalanceCents, program.newHolderMaxBalanceCents) : program.maxBalanceCents);
     if (money.balance + money.pending + money.moving + amount > most) {
       const room = most - money.balance - money.pending - money.moving;
-      throw badRequest('card_balance_limit', `A card can hold up to ${formatMoney(most, usd)}. You can load up to ${formatMoney(room > 0n ? room : 0n, usd)} more.`, 'amount');
+      throw badRequest('card_balance_limit', `${fresh ? 'While your cards are new, a' : 'A'} card can hold up to ${formatMoney(most, usd)}. You can load up to ${formatMoney(room > 0n ? room : 0n, usd)} more.`, 'amount');
     }
-    const now = Date.now();
     const recent = await this.prisma.cardMovement.findFirst({ where: { cardId: card.id, kind: 'fund', createdAt: { gt: new Date(now - loadGapMs) } }, select: { id: true } });
     if (recent) throw new ApiError(HttpStatus.TOO_MANY_REQUESTS, 'rate_limit_error', 'card_load_too_soon', 'One load per card every 2 minutes. Try again shortly.');
     const day = new Date(new Date(now).toISOString().slice(0, 10));
@@ -270,13 +274,25 @@ export class CardMoneyService implements OnModuleInit {
       this.prisma.cardMovement.aggregate({ where: { ...loads, createdAt: { gte: day } }, _sum: { amountMinor: true }, _count: true }),
       this.prisma.cardMovement.aggregate({ where: { ...loads, createdAt: { gte: month } }, _sum: { amountMinor: true } }),
     ]);
-    if (today._count >= loadsPerDay) throw new ApiError(HttpStatus.TOO_MANY_REQUESTS, 'rate_limit_error', 'card_load_limit', `You can load cards ${loadsPerDay} times a day. Try again tomorrow.`);
-    if ((today._sum.amountMinor ?? 0n) + amount > BigInt(program.dailyLoadCents)) throw badRequest('card_daily_limit', `You can load up to ${formatMoney(BigInt(program.dailyLoadCents), usd)} a day onto cards.`, 'amount');
+    if (today._count >= program.holderDailyLoads) throw new ApiError(HttpStatus.TOO_MANY_REQUESTS, 'rate_limit_error', 'card_load_limit', `You can load cards ${program.holderDailyLoads} times a day. Try again tomorrow.`);
+    const daily = BigInt(fresh ? Math.min(program.dailyLoadCents, program.newHolderDailyLoadCents) : program.dailyLoadCents);
+    if ((today._sum.amountMinor ?? 0n) + amount > daily) throw badRequest('card_daily_limit', `${fresh ? 'While your cards are new, you' : 'You'} can load up to ${formatMoney(daily, usd)} a day onto cards.`, 'amount');
     if ((thisMonth._sum.amountMinor ?? 0n) + amount > BigInt(program.monthlyLoadCents)) throw badRequest('card_monthly_limit', `You can load up to ${formatMoney(BigInt(program.monthlyLoadCents), usd)} a month onto cards.`, 'amount');
     const fee = fundingFee(program, amount);
     const total = amount + fee;
     const cost = await this.walletCost(total, currency);
     return { amount, fee, total, currency, cost, rate: rateText(cost, currency, total) };
+  }
+
+  /**
+   * Whether the holder still has new holders' lower limits: enrolled in the last 30 days and fewer than 3 loads
+   * succeeded on their cards (the plan's section 12).
+   */
+  async newHolder(cardholderId: string, now = Date.now()) {
+    const holder = await this.prisma.cardholder.findUnique({ where: { id: cardholderId }, select: { createdAt: true } });
+    if (!holder || holder.createdAt.getTime() <= now - newHolderDays * 24 * 3600_000) return false;
+    const loaded = await this.prisma.cardMovement.count({ where: { kind: 'fund', status: 'succeeded', card: { cardholderId } } });
+    return loaded < newHolderLoads;
   }
 
   /**
@@ -645,22 +661,47 @@ export class CardMoneyService implements OnModuleInit {
       if (!row) return null;
     }
     if (item.kind === 'decline') await this.declined(card, row);
+    for (const handler of this.appliedHandlers) {
+      await handler(card, row).catch(error => this.logger.error({ err: error, card: card.id, transaction: row.id }, 'Card transaction handler failed'));
+    }
     await this.mirror(card);
     if (card.status === 'terminated') await this.refundClosed(card);
     return row;
   }
 
+  /**
+   * The decline guard (plan, section 12): every decline counted and told to the holder with why and what to do; a
+   * second within 24 hours also suggests freezing the card, since issuers close cards after repeated declines.
+   */
   private async declined(card: Card, row: CardTransaction) {
     const updated = await this.prisma.card.update({ where: { id: card.id }, data: { declineCount: { increment: 1 } } });
     const owner = await this.ownerOf(card);
     if (!owner) return;
-    await this.inbox.customer({ customerId: owner.customerId, storeId: owner.storeId }, 'customer.card.declined', {
+    const to = { customerId: owner.customerId, storeId: owner.storeId };
+    const name = `•••• ${card.last4 ?? ''}`.trim();
+    const link = `/account/cards/${card.id}`;
+    await this.inbox.customer(to, 'customer.card.declined', {
       subject: row.id,
-      title: `Card •••• ${card.last4 ?? ''} payment declined`.replace('  ', ' '),
-      body: `${row.merchantName ? `${row.merchantName}: ` : ''}${row.declineReason ?? 'The payment was declined.'} Cards can be closed by our card partner after repeated declines (${updated.declineCount} so far), so keep enough on the card.`,
-      link: `/account/cards/${card.id}`,
+      title: `Card ${name} payment declined`,
+      body: `${row.merchantName ? `${row.merchantName}: ` : ''}${declineAdvice(row.declineReason, row.mcc)} Our card partner can close a card after repeated declines (${updated.declineCount} so far).`,
+      link,
       mode: card.mode,
     });
+    const lately = await this.prisma.cardTransaction.count({ where: { cardId: card.id, kind: 'decline', createdAt: { gte: new Date(Date.now() - dayMs) } } });
+    if (lately >= 2) {
+      await this.inbox.customer(to, 'customer.card.decline_warning', {
+        subject: `${card.id}:${new Date().toISOString().slice(0, 10)}`,
+        title: `Card ${name} declined ${lately} times today`,
+        body: 'Freeze the card until you have checked which subscriptions or merchants use it, or add money to it: our card partner may close a card after more declines.',
+        link,
+        mode: card.mode,
+      });
+    }
+  }
+
+  /** Called for every transaction posted (once), for the risk checks; registered by `CardRiskService`. */
+  onApplied(handler: (card: Card, row: CardTransaction) => Promise<void>) {
+    this.appliedHandlers.push(handler);
   }
 
   /** Keeps `cards.balance_minor` in step with the ledger (the ledger is the truth). */
@@ -700,7 +741,22 @@ export class CardMoneyService implements OnModuleInit {
       this.prisma.cardMovement.findMany({ where: { cardId: card.id }, orderBy: { createdAt: 'desc' }, take: limit }),
       this.prisma.cardTransaction.findMany({ where: { cardId: card.id }, orderBy: { createdAt: 'desc' }, take: limit }),
     ]);
-    const items = [...movements.map(presentMovement), ...transactions.map(presentTransaction)].sort((a, b) => b.created_at.localeCompare(a.created_at));
+    const settled = new Set(transactions.filter(row => row.kind === 'settlement' && row.parentId).map(row => row.parentId!));
+    const disputes = await this.prisma.cardDispute.findMany({ where: { cardId: card.id }, select: { transactionId: true, disputeId: true, status: true } });
+    const numbers = new Map((await this.prisma.dispute.findMany({ where: { id: { in: disputes.map(item => item.disputeId) } }, select: { id: true, number: true } })).map(row => [row.id, row.number]));
+    const byTransaction = new Map(disputes.map(item => [item.transactionId, item]));
+    const now = Date.now();
+    const items = [
+      ...movements.map(presentMovement),
+      ...transactions.map(row => {
+        const dispute = byTransaction.get(row.id);
+        return {
+          ...presentTransaction(row),
+          dispute: dispute ? { id: dispute.disputeId, reference: disputeReference(numbers.get(dispute.disputeId) ?? 0), status: dispute.status } : null,
+          can_dispute: !dispute && card.status !== 'creating' && disputable(row, settled, now),
+        };
+      }),
+    ].sort((a, b) => b.created_at.localeCompare(a.created_at));
     return { object: 'list' as const, data: items.slice(0, limit) };
   }
 
@@ -892,3 +948,32 @@ export function presentReconciliation(row: { id: string; issuer: string; mode: L
 }
 
 export const quoteMoney = { rateText };
+
+/**
+ * Why a payment was declined, in the holder's words, with what to do: not enough on the card, a blocked kind of
+ * merchant, a limit, a frozen card, or the issuer's own reason.
+ */
+export function declineAdvice(reason: string | null, mcc: string | null, blocked: readonly string[] = defaultBlockedMccs) {
+  const text = (reason ?? '').toLowerCase();
+  if ((mcc && blocked.includes(mcc)) || /merchant|category|mcc|gambl|crypto|not allowed|restricted/.test(text)) {
+    return 'BitoCard cards cannot be used for gambling, crypto or money transfers, so this kind of merchant is blocked.';
+  }
+  if (/insufficient|balance|funds/.test(text)) return 'There was not enough money on the card. Add money to it and try again.';
+  if (/limit|velocity|too many/.test(text)) return 'It went over a spending limit on the card. Try a smaller amount, or again later.';
+  if (/frozen|inactive|blocked card|terminated/.test(text)) return 'The card is frozen or closed. Unfreeze it in your cards, or use another card.';
+  return reason ? `${reason.replace(/\.?$/, '.')} Check the details and try again.` : 'The payment was declined. Check the details and try again.';
+}
+
+/** How long after a payment its holder can dispute it. */
+export const disputeWindowMs = 120 * 86_400_000;
+
+/**
+ * Whether a holder can dispute a card transaction: money that left the card (a payment, its settlement or an issuer's
+ * fee), within the window. A payment held then settled is disputed once, on its settlement.
+ */
+export function disputable(row: Pick<CardTransaction, 'id' | 'kind' | 'status' | 'createdAt'>, settledParents: Set<string>, now = Date.now()) {
+  if (row.createdAt.getTime() < now - disputeWindowMs) return false;
+  if (row.status === 'declined' || row.status === 'reversed') return false;
+  if (row.kind === 'settlement' || row.kind === 'fee') return true;
+  return row.kind === 'authorisation' && !settledParents.has(row.id);
+}

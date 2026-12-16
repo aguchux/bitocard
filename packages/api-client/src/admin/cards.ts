@@ -105,7 +105,7 @@ export type AdminCardOverview = {
   };
   channels: { bitocard: number; stores: number };
   markets: Array<{ country: string; cards: number }>;
-  attention: { unclear_movements: number; frozen_by_bitocard: number; stuck: number; holders_pending: number; reconciliation_mismatches: number };
+  attention: { unclear_movements: number; frozen_by_bitocard: number; stuck: number; holders_pending: number; reconciliation_mismatches: number; disputes_to_file: number; disputes_with_issuer: number };
   floats: AdminCardFloat[];
   daily: Array<{ day: string; created: number; funded: number; spent: number; declines: number }>;
 };
@@ -150,8 +150,31 @@ export type AdminCardDetail = {
   transactions: AdminCardTransaction[];
   ledger: Array<{ id: string; type: string; reference: string; description: string; created_at: string; postings: Array<{ account: string; owner: string; currency: string; amount: number }> }>;
   reveals: { total: number; last_24_hours: number; latest: Array<{ id: string; viewer: string; channel: string; created_at: string }> };
+  disputes: AdminCardDispute[];
   activity: Array<{ id: string; action: string; actor: { id: string; name: string; email: string } | null; after: unknown; created_at: string }>;
   can: { freeze: boolean; unfreeze: boolean; terminate: boolean };
+};
+
+/** A holder's dispute of a card payment, and where it stands with the issuer. */
+export type AdminCardDispute = {
+  object: 'card_dispute';
+  id: string;
+  dispute_id: string;
+  dispute_reference: string | null;
+  transaction_id: string;
+  reason: 'unrecognised' | 'not_received' | 'duplicate' | 'wrong_amount';
+  reason_label: string;
+  amount: number;
+  currency: 'USD';
+  status: 'open' | 'filed' | 'won' | 'lost';
+  reference: string;
+  issuer_dispute_id: string | null;
+  fee: number;
+  holder_at_fault: boolean;
+  note: string | null;
+  filed_at: string | null;
+  decided_at: string | null;
+  created_at: string;
 };
 
 export type AdminCardProgram = {
@@ -170,6 +193,9 @@ export type AdminCardProgram = {
   monthly_load: number;
   fees: { creation: number; funding_bps: number; funding_min: number; monthly: number; unload: number };
   decline_limit: number;
+  new_holders: { daily_load: number; max_balance: number };
+  holder_daily_loads: number;
+  blocked_mccs: string[];
 };
 
 export type AdminCardProgramInput = {
@@ -187,6 +213,10 @@ export type AdminCardProgramInput = {
   monthly_fee_cents?: number;
   unload_fee_cents?: number;
   decline_limit?: number;
+  new_holder_daily_load_cents?: number;
+  new_holder_max_balance_cents?: number;
+  holder_daily_loads?: number;
+  blocked_mccs?: string[];
 };
 
 export type AdminCardListArgs = { mode?: Mode; status?: AdminCardStatus | 'attention' | 'all'; q?: string; limit?: number; offset?: number };
@@ -237,6 +267,14 @@ export const adminCardsApi = bitocardApi.injectEndpoints({
       query: params => ({ url: '/v1/admin/cards/programs', params: clean(params) }),
       providesTags: ['Cards'],
     }),
+    fileCardDispute: build.mutation<AdminCardDispute, string>({
+      query: id => ({ url: `/v1/admin/cards/disputes/${id}/file`, method: 'POST', body: {} }),
+      invalidatesTags: ['Cards', 'Activity'],
+    }),
+    decideCardDispute: build.mutation<AdminCardDispute, { id: string; outcome: 'won' | 'lost'; holder_at_fault?: boolean; fee?: number; note: string }>({
+      query: ({ id, ...body }) => ({ url: `/v1/admin/cards/disputes/${id}/decide`, method: 'POST', body }),
+      invalidatesTags: ['Cards', 'Activity', 'Dispute'],
+    }),
     saveCardProgram: build.mutation<AdminCardProgram, { issuer: string; country: string; mode: Mode; body: AdminCardProgramInput }>({
       query: ({ issuer, country, mode, body }) => ({ url: `/v1/admin/cards/programs/${issuer}/${country}/${mode}`, method: 'PUT', body }),
       invalidatesTags: ['Cards', 'Activity'],
@@ -256,6 +294,8 @@ export const {
   useReconcileCardsMutation,
   useCardProgramsQuery,
   useSaveCardProgramMutation,
+  useFileCardDisputeMutation,
+  useDecideCardDisputeMutation,
 } = adminCardsApi;
 
 /** Downloads every load, unload and card transaction of a period as CSV (the admin session's cookie goes with it). */

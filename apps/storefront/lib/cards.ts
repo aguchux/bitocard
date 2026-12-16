@@ -59,7 +59,34 @@ export type StoreCardSummary = {
 
 export type StoreCardActivity =
   | { object: "card_movement"; id: string; kind: "fund" | "unload" | "termination_refund"; status: "pending" | "succeeded" | "failed"; amount: number; fee: number; wallet: { amount: number; currency: string }; failure_reason: string | null; created_at: string }
-  | { object: "card_transaction"; id: string; kind: "authorisation" | "settlement" | "reversal" | "refund" | "fee" | "decline"; status: string; amount: number; merchant: { name: string | null; amount: number | null; currency: string | null }; decline_reason: string | null; created_at: string };
+  | {
+      object: "card_transaction";
+      id: string;
+      kind: "authorisation" | "settlement" | "reversal" | "refund" | "fee" | "decline";
+      status: string;
+      amount: number;
+      merchant: { name: string | null; amount: number | null; currency: string | null };
+      decline_reason: string | null;
+      created_at: string;
+      /** The holder's dispute of this payment, when there is one. */
+      dispute?: { id: string; reference: string; status: CardDisputeStatus } | null;
+      can_dispute?: boolean;
+    };
+
+export type CardDisputeStatus = "open" | "filed" | "won" | "lost";
+
+/** Why a holder disputes a card payment (`/v1/store/cards/:id/transactions/:transaction/dispute`). */
+export const cardDisputeReasons = [
+  { value: "unrecognised", label: "I don’t recognise this payment" },
+  { value: "not_received", label: "I didn’t get what I paid for" },
+  { value: "duplicate", label: "I was charged twice" },
+  { value: "wrong_amount", label: "I was charged the wrong amount" },
+] as const;
+
+/** Where a card payment's dispute stands, in the holder's words. */
+export function cardDisputeLabel(status: CardDisputeStatus) {
+  return { open: "Disputed: being sent to our card partner", filed: "Disputed: with our card partner", won: "Dispute won: refunded to the card", lost: "Dispute decided: the payment stands" }[status];
+}
 
 /** The money quote shown before a card is paid for, loaded or unloaded (minor units). */
 export type CardPrice = { amount?: number; fee: number; total?: number; wallet: { amount: number; currency: string }; rate: string | null };

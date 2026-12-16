@@ -1,6 +1,7 @@
 // Virtual cards in the app: Home's slider shows the cards after the wallets and ends with Get a card (Cash out moving
 // onto each wallet card); Get a card asks the holder's details, then the fee from a wallet; the card's page reveals the
-// details with screen capture blocked, freezes and closes it; money goes on from a wallet at the quoted price.
+// details with screen capture blocked, freezes and closes it; money goes on from a wallet at the quoted price; a
+// payment is disputed from its row.
 import { fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 import * as Clipboard from 'expo-clipboard';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -8,6 +9,7 @@ import { usePreventScreenCapture } from 'expo-screen-capture';
 
 import Home from '@/app/(tabs)/index';
 import CardScreen from '@/app/cards/[id]';
+import DisputeCardPayment from '@/app/cards/dispute';
 import CardsScreen from '@/app/cards/index';
 import MoveCardMoney from '@/app/cards/move';
 import NewCard from '@/app/cards/new';
@@ -209,6 +211,46 @@ test('adding money: the wallet and what can go on a card, the exact price, then 
   await fireEvent.press(await screen.findByRole('button', { name: 'Add $10.00 for $11.00' }));
   await waitFor(() => expect(router.back).toHaveBeenCalled());
   expect(sent).toEqual([{ amount: 1_000, currency: 'USD', expected_amount: 1_100 }]);
+});
+
+test('a card payment: Report a problem from its row, the reason and what happened, then the dispute opened', async () => {
+  (useLocalSearchParams as jest.Mock).mockReturnValue({ id: 'card-1' });
+  const payment = { object: 'card_transaction', kind: 'authorisation', status: 'settled', amount: 1_500, currency: 'USD', merchant: { name: 'Unknown Shop', country: 'US', amount: null, currency: null }, decline_reason: null, created_at: '2026-12-16T10:00:00Z' };
+  answers({
+    'GET /v1/store/cards/card-1': card,
+    'GET /v1/store/cards': summary,
+    'GET /v1/store/cards/card-1/activity': {
+      object: 'list',
+      data: [
+        { ...payment, id: 't1', can_dispute: true, dispute: null },
+        { ...payment, id: 't2', can_dispute: false, dispute: { id: 'd2', reference: 'D-000042', status: 'filed' } },
+      ],
+    },
+  });
+  await renderScreen(<CardScreen />);
+  await fireEvent.press(await screen.findByRole('button', { name: 'Report a problem' }));
+  expect(router.push).toHaveBeenCalledWith({ pathname: '/cards/dispute', params: { id: 'card-1', transaction: 't1', merchant: 'Unknown Shop', amount: '1500' } });
+  await fireEvent.press(screen.getByRole('link', { name: 'Disputed: with our card partner (D-000042)' }));
+  expect(router.push).toHaveBeenCalledWith({ pathname: '/disputes/[id]', params: { id: 'd2' } });
+
+  (useLocalSearchParams as jest.Mock).mockReturnValue({ id: 'card-1', transaction: 't1', merchant: 'Unknown Shop', amount: '1500' });
+  const sent: unknown[] = [];
+  answers({
+    'POST /v1/store/cards/card-1/transactions/t1/dispute': (body: unknown) => {
+      sent.push(body);
+      return { object: 'card_dispute', id: 'cd1', dispute_id: 'd1', status: 'filed', card_frozen: true };
+    },
+  });
+  await renderScreen(<DisputeCardPayment />);
+  expect(screen.getByText('Unknown Shop, $15.00')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Open a dispute' })).toBeDisabled();
+  await fireEvent.press(screen.getByRole('radio', { name: 'I don’t recognise this payment' }));
+  await fireEvent.changeText(screen.getByLabelText('What happened?'), 'I never shopped at this merchant.');
+  await fireEvent.press(screen.getByRole('button', { name: 'Open a dispute' }));
+  expect(await screen.findByText(/your card is frozen to keep it safe/)).toBeTruthy();
+  expect(sent).toEqual([{ reason: 'unrecognised', message: 'I never shopped at this merchant.' }]);
+  await fireEvent.press(screen.getByRole('button', { name: 'See the dispute' }));
+  expect(router.replace).toHaveBeenCalledWith({ pathname: '/disputes/[id]', params: { id: 'd1' } });
 });
 
 test('Account > Cards: every card, Get a card while there is room, and closed cards on request', async () => {

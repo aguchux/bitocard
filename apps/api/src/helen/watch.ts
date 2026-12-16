@@ -108,6 +108,8 @@ const signalRules: Record<string, { label: string; points: number; cap: number }
   disputes_lost: { label: 'Disputes decided against the store', points: 2, cap: 6 },
   shared_signup_phone: { label: 'Sign-up mobile number used by other resellers', points: 3, cap: 3 },
   customers_flagged: { label: 'Their stores’ customers refused for shared numbers', points: 1, cap: 6 },
+  card_load_unload: { label: 'Loads a virtual card and moves the money off within the hour, repeatedly', points: 3, cap: 9 },
+  card_decline_closures: { label: 'Virtual cards closed by the card partner after repeated declines', points: 2, cap: 6 },
 };
 
 function signal(code: string, count: number): Signal {
@@ -445,7 +447,32 @@ export class HelenWatchService {
       const waiting = unconfirmed.find(item => item.referredById === row.referredById)?._count._all ?? 0;
       if (waiting * 2 >= row._count._all) add(tally, row.referredById, 'referrals_unconfirmed', 1);
     }
+    await this.cardSignals(tally, now);
     return tally;
+  }
+
+  /**
+   * Virtual cards (plan, section 12): money loaded onto a card and moved off it again within the hour, more than once
+   * in 30 days (passing money through a card), and cards the issuer closed after repeated declines in 90 days.
+   */
+  private async cardSignals(tally: Tally, now: Date) {
+    const d30 = ago(now, 30);
+    const d90 = ago(now, 90);
+    const [through, closures] = await Promise.all([
+      this.prisma.$queryRaw<Array<{ id: string; n: number }>>`
+        SELECT ch.customer_id AS id, count(*)::int AS n FROM card_movements f
+        JOIN cards c ON c.id = f.card_id JOIN cardholders ch ON ch.id = c.cardholder_id
+        WHERE f.kind = 'fund' AND f.status = 'succeeded' AND f.created_at >= ${d30} AND ch.customer_id IS NOT NULL
+          AND EXISTS (SELECT 1 FROM card_movements u WHERE u.card_id = f.card_id AND u.kind = 'unload' AND u.status = 'succeeded'
+                      AND u.created_at > f.created_at AND u.created_at <= f.created_at + interval '1 hour')
+        GROUP BY ch.customer_id HAVING count(*) >= 2`,
+      this.prisma.$queryRaw<Array<{ id: string; n: number }>>`
+        SELECT ch.customer_id AS id, count(*)::int AS n FROM cards c JOIN cardholders ch ON ch.id = c.cardholder_id
+        WHERE c.status = 'terminated' AND c.terminated_at >= ${d90} AND c.status_reason ILIKE '%decline%' AND ch.customer_id IS NOT NULL
+        GROUP BY ch.customer_id HAVING count(*) >= 2`,
+    ]);
+    for (const row of through) add(tally, row.id, 'card_load_unload', row.n);
+    for (const row of closures) add(tally, row.id, 'card_decline_closures', row.n);
   }
 
   /** Customers whose names or addresses look made up, and names shared by many new accounts. */

@@ -1,6 +1,6 @@
 import { Body, Controller, Get, HttpStatus, Injectable, Param, Put, Query } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
-import { IsBoolean, IsIn, IsInt, IsOptional, IsString, Length, Max, Min } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, Length, Matches, Max, Min } from 'class-validator';
 import { AdminRoles, type Caller, CurrentCaller, RealmOnly, StepUp } from '../auth/caller.js';
 import { AuditService } from '../audit/audit.service.js';
 import { ApiError } from '../common/errors/api-error.js';
@@ -8,6 +8,12 @@ import { adminId } from '../countries/countries.controller.js';
 import { PrismaService } from '../database/prisma.service.js';
 import type { CardProgram, LedgerMode } from '../generated/prisma/client.js';
 import { ProductOnly } from '../products/product.js';
+
+/**
+ * Merchant categories cards never pay unless finance changes a programme: money transfer (4829), quasi-cash and crypto
+ * (6051), stored-value loads (6540), lotteries and race betting (7800 to 7802) and gambling (7995).
+ */
+export const defaultBlockedMccs = ['4829', '6051', '6540', '7800', '7801', '7802', '7995'] as const;
 
 /** What a programme gives when none is saved: BitoCard's sandbox issuer in test mode, so the whole flow can be tried. */
 const defaults = {
@@ -25,7 +31,11 @@ const defaults = {
   monthlyFeeCents: 0,
   unloadFeeCents: 0,
   declineLimit: 3,
-} as const;
+  newHolderDailyLoadCents: 50_000,
+  newHolderMaxBalanceCents: 50_000,
+  holderDailyLoads: 5,
+  blockedMccs: [...defaultBlockedMccs],
+};
 
 export type ResolvedProgram = Omit<CardProgram, 'id' | 'createdAt' | 'updatedAt'> & { id: string | null };
 
@@ -71,15 +81,19 @@ export class CardProgramsService {
       monthlyFeeCents: input.monthly_fee_cents,
       unloadFeeCents: input.unload_fee_cents,
       declineLimit: input.decline_limit,
+      newHolderDailyLoadCents: input.new_holder_daily_load_cents,
+      newHolderMaxBalanceCents: input.new_holder_max_balance_cents,
+      holderDailyLoads: input.holder_daily_loads,
+      blockedMccs: input.blocked_mccs === undefined ? undefined : [...new Set(input.blocked_mccs)].sort(),
     };
     const saved = await this.prisma.cardProgram.upsert({
       where: { issuer_country_mode: { issuer, country, mode } },
       create: { issuer, country, mode, ...defaults, enabled: false, ...stripUndefined(data) },
       update: stripUndefined(data),
     });
-    if (saved.minLoadCents > saved.maxBalanceCents || saved.dailyLoadCents > saved.monthlyLoadCents) {
+    if (saved.minLoadCents > saved.maxBalanceCents || saved.dailyLoadCents > saved.monthlyLoadCents || saved.newHolderDailyLoadCents > saved.dailyLoadCents || saved.newHolderMaxBalanceCents > saved.maxBalanceCents) {
       await this.prisma.cardProgram.update({ where: { id: saved.id }, data: before ? stripId(before) : { enabled: false } });
-      throw new ApiError(HttpStatus.BAD_REQUEST, 'invalid_request_error', 'parameter_invalid', 'The least load must be below the most a card holds, and the daily limit below the monthly one.');
+      throw new ApiError(HttpStatus.BAD_REQUEST, 'invalid_request_error', 'parameter_invalid', 'The least load must be below the most a card holds, the daily limit below the monthly one, and new holders’ limits within everyone’s.');
     }
     await this.audit.record({ actorId: actor, action: 'card_program.changed', targetType: 'card_program', targetId: saved.id, before: before ? presentProgram(before) : null, after: presentProgram(saved) });
     return presentProgram(saved);
@@ -120,6 +134,9 @@ export function presentProgram(program: ResolvedProgram) {
       unload: program.unloadFeeCents,
     },
     decline_limit: program.declineLimit,
+    new_holders: { daily_load: program.newHolderDailyLoadCents, max_balance: program.newHolderMaxBalanceCents },
+    holder_daily_loads: program.holderDailyLoads,
+    blocked_mccs: program.blockedMccs,
   };
 }
 
@@ -141,6 +158,11 @@ export class CardProgramDto {
   @apply(cents()) monthly_fee_cents?: number;
   @apply(cents()) unload_fee_cents?: number;
   @IsOptional() @IsInt() @Min(2) @Max(11) decline_limit?: number;
+  @apply(cents()) new_holder_daily_load_cents?: number;
+  @apply(cents()) new_holder_max_balance_cents?: number;
+  @IsOptional() @IsInt() @Min(1) @Max(50) holder_daily_loads?: number;
+  /** Four-digit merchant category codes the cards never pay. */
+  @IsOptional() @IsArray() @ArrayMaxSize(60) @Matches(/^\d{4}$/, { each: true, message: 'blocked_mccs must be four-digit merchant category codes' }) blocked_mccs?: string[];
 }
 
 class ProgramListDto {

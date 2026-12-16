@@ -6140,6 +6140,13 @@ model CardProgram {
   unloadFeeCents     Int        @default(0) @map("unload_fee_cents")
   /// Declines the issuer allows before it terminates a card (Bitnob: 2 to 11, 3 by default).
   declineLimit       Int        @default(3) @map("decline_limit")
+  /// New holders (their first 30 days, until 3 loads have succeeded) load at most this a day and hold at most this on a card.
+  newHolderDailyLoadCents  Int      @default(50000) @map("new_holder_daily_load_cents")
+  newHolderMaxBalanceCents Int      @default(50000) @map("new_holder_max_balance_cents")
+  /// Loads a holder may make a day, across their cards.
+  holderDailyLoads   Int        @default(5) @map("holder_daily_loads")
+  /// Merchant category codes the cards never pay (gambling, crypto and money transfer); the holder cannot unblock them.
+  blockedMccs        String[]   @default(["4829", "6051", "6540", "7800", "7801", "7802", "7995"]) @map("blocked_mccs")
   createdAt          DateTime   @default(now()) @map("created_at")
   updatedAt          DateTime   @updatedAt @map("updated_at")
 
@@ -6215,6 +6222,7 @@ model Card {
   movements    CardMovement[]
   transactions CardTransaction[]
   reveals      CardReveal[]
+  disputes     CardDispute[]
 
   @@unique([issuer, mode, issuerCardId])
   @@index([cardholderId])
@@ -6278,6 +6286,40 @@ model CardTransaction {
   @@unique([cardId, issuerTransactionId])
   @@index([cardId, createdAt])
   @@map("card_transactions")
+}
+
+/// A holder's dispute of a card transaction: its dispute in the disputes module, and what was filed with the issuer.
+model CardDispute {
+  id              String     @id @default(uuid()) @db.Uuid
+  cardId          String     @map("card_id") @db.Uuid
+  /// The card transaction disputed: one dispute each.
+  transactionId   String     @unique @map("transaction_id") @db.Uuid
+  /// The dispute (D-000123) the holder and BitoCard talk on.
+  disputeId       String     @unique @map("dispute_id") @db.Uuid
+  mode            LedgerMode
+  /// unrecognised, not_received, duplicate or wrong_amount.
+  reason          String
+  /// In US cents: what the holder disputes.
+  amountMinor     BigInt     @map("amount_minor")
+  /// Our reference with the issuer (bc_vcd_…).
+  reference       String     @unique
+  /// open (not filed yet), filed (with the issuer), won (money back on the card), lost, withdrawn.
+  status          String     @default("open")
+  issuerDisputeId String?    @map("issuer_dispute_id")
+  /// The issuer's fee passed on to the holder (only when the holder was at fault), in US cents.
+  feeMinor        BigInt     @default(0) @map("fee_minor")
+  holderAtFault   Boolean    @default(false) @map("holder_at_fault")
+  note            String?
+  filedAt         DateTime?  @map("filed_at")
+  decidedAt       DateTime?  @map("decided_at")
+  nextCheckAt     DateTime?  @map("next_check_at")
+  createdAt       DateTime   @default(now()) @map("created_at")
+  updatedAt       DateTime   @updatedAt @map("updated_at")
+  card            Card       @relation(fields: [cardId], references: [id])
+
+  @@index([cardId])
+  @@index([status, nextCheckAt])
+  @@map("card_disputes")
 }
 
 /// Issuers' notifications, stored sealed before they are acknowledged (once per body), processed after the reply.

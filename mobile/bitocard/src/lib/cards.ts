@@ -89,9 +89,29 @@ export type CardTransaction = {
   merchant: { name: string | null; country: string | null; amount: number | null; currency: string | null };
   decline_reason: string | null;
   created_at: string;
+  /** The holder's dispute of this payment, when there is one. */
+  dispute?: { id: string; reference: string; status: CardDisputeStatus } | null;
+  can_dispute?: boolean;
 };
 
 export type CardActivity = CardMovement | CardTransaction;
+
+export type CardDisputeStatus = 'open' | 'filed' | 'won' | 'lost';
+export type CardDisputeReason = 'unrecognised' | 'not_received' | 'duplicate' | 'wrong_amount';
+export type CardDisputeResult = { object: 'card_dispute'; id: string; dispute_id: string; status: CardDisputeStatus; card_frozen: boolean };
+
+/** Why a holder disputes a card payment. */
+export const cardDisputeReasons: { value: CardDisputeReason; label: string }[] = [
+  { value: 'unrecognised', label: 'I don’t recognise this payment' },
+  { value: 'not_received', label: 'I didn’t get what I paid for' },
+  { value: 'duplicate', label: 'I was charged twice' },
+  { value: 'wrong_amount', label: 'I was charged the wrong amount' },
+];
+
+/** Where a card payment's dispute stands, in the holder's words. */
+export function cardDisputeLabel(status: CardDisputeStatus) {
+  return { open: 'Disputed: being sent to our card partner', filed: 'Disputed: with our card partner', won: 'Dispute won: refunded to the card', lost: 'Dispute decided: the payment stands' }[status];
+}
 
 export type CardReveal =
   | { object: 'card_reveal'; card_id: string; kind: 'secure_view_url'; url: string; expires_at: string }

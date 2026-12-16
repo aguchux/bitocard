@@ -4,14 +4,14 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { usePreventScreenCapture } from 'expo-screen-capture';
 import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useState } from 'react';
-import { StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { SkeletonList } from '@/components/skeleton';
 import { Button, Card, inter, Line, Notice, Page, T, useTheme } from '@/components/ui';
 import { VirtualCardFace } from '@/components/virtual-card';
 import { api, ApiError } from '@/lib/api';
 import { confirmOnPhone } from '@/lib/biometrics';
-import { activityLine, type CardActivity, type CardReveal, type CardSummary, cardName, cardState, groupNumber, type VirtualCard } from '@/lib/cards';
+import { activityLine, type CardActivity, cardDisputeLabel, type CardReveal, type CardSummary, cardName, cardState, groupNumber, type VirtualCard } from '@/lib/cards';
 import { formatMoney } from '@/lib/money';
 
 const usd = (cents: number) => formatMoney(cents, 'USD');
@@ -141,7 +141,7 @@ export default function CardScreen() {
         <Card>
           {activity.data.data.map(item => {
             const line = activityLine(item, formatMoney);
-            return (
+            const row = (
               <View key={item.id} style={styles.item} accessible accessibilityLabel={`${line.title}, ${line.amount}${line.note ? `, ${line.note}` : ''}`}>
                 <View style={{ flex: 1 }}>
                   <T kind="label">{line.title}</T>
@@ -152,6 +152,29 @@ export default function CardScreen() {
                 <T style={{ fontFamily: inter.bold }} color={line.tone === 'good' ? theme.good : line.tone === 'bad' ? theme.bad : theme.text}>
                   {line.amount}
                 </T>
+              </View>
+            );
+            const disputed = item.object === 'card_transaction' ? item.dispute : null;
+            const canDispute = item.object === 'card_transaction' && item.can_dispute;
+            if (!disputed && !canDispute) return row;
+            return (
+              <View key={item.id}>
+                {row}
+                {disputed ? (
+                  <Pressable accessibilityRole="link" onPress={() => router.push({ pathname: '/disputes/[id]', params: { id: disputed.id } })} style={styles.disputeLink}>
+                    <T kind="small" color={theme.pink}>{`${cardDisputeLabel(disputed.status)} (${disputed.reference})`}</T>
+                  </Pressable>
+                ) : (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => router.push({ pathname: '/cards/dispute', params: { id: data.id, transaction: item.id, merchant: item.object === 'card_transaction' ? (item.merchant.name ?? '') : '', amount: String(item.amount) } })}
+                    style={styles.disputeLink}
+                  >
+                    <T kind="small" color={theme.pink}>
+                      Report a problem
+                    </T>
+                  </Pressable>
+                )}
               </View>
             );
           })}
@@ -244,6 +267,7 @@ const styles = StyleSheet.create({
   amount: { fontFamily: inter.extrabold, fontSize: 30 },
   actions: { flexDirection: 'row', gap: 10 },
   item: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 6 },
+  disputeLink: { paddingBottom: 6, minHeight: 32, justifyContent: 'center' },
   secret: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   value: { fontFamily: inter.bold, fontSize: 18, letterSpacing: 1 },
 });

@@ -56,6 +56,9 @@ const detail = {
   transactions: [{ id: "t1", kind: "authorisation", status: "settled", amount: 500, merchant: { name: "Netflix", country: "US", amount: null, currency: null }, decline_reason: null, issuer_transaction_id: "tx1", mcc: "4899", parent_id: null, created_at: "2026-12-16T09:10:00Z", settled_at: null }],
   ledger: [],
   reveals: { total: 2, last_24_hours: 1, latest: [] },
+  disputes: [
+    { object: "card_dispute", id: "33333333-3333-4333-8333-333333333333", dispute_id: "d1", dispute_reference: "D-000042", transaction_id: "t1", reason: "unrecognised", reason_label: "I don’t recognise this payment", amount: 500, currency: "USD", status: "filed", reference: "bc_vcd_1", issuer_dispute_id: "sbx_dsp_1", fee: 0, holder_at_fault: false, note: null, filed_at: "2026-12-16T09:11:00Z", decided_at: null, created_at: "2026-12-16T09:11:00Z" },
+  ],
   activity: [],
   can: { freeze: true, unfreeze: false, terminate: true },
 };
@@ -103,6 +106,7 @@ beforeEach(() => {
     if (url.pathname === `/v1/admin/cards/${card.id}`) return ok(detail);
     if (url.pathname === `/v1/admin/cards/${card.id}/freeze`) return ok({ ...detail, card: { ...card, status: "frozen", frozen_by: "bitocard" }, can: { freeze: false, unfreeze: true, terminate: true } });
     if (url.pathname === `/v1/admin/cards/${card.id}/check`) return ok({ object: "card_check", status_before: "active", status: "active", transactions_posted: 2, movements_settled: 1, balance_returned: 0, detail });
+    if (url.pathname.endsWith("/decide")) return ok({ ...detail.disputes[0], status: "won" });
     if (url.pathname.includes("notifications")) return ok({ object: "list", data: [], has_more: false, count: 0 });
     return Response.json({ error: { type: "not_found_error", code: "resource_missing", message: "Not found." } }, { status: 404 });
   });
@@ -167,6 +171,28 @@ describe("Virtual cards in the admin app", () => {
       expect(screen.queryByRole("button", { name: /Check with issuer/ })).toBeNull();
       expect(screen.queryByRole("button", { name: /^Freeze$/ })).toBeNull();
       expect(screen.queryByRole("button", { name: /Close card/ })).toBeNull();
+    },
+  );
+
+  test(
+    "finance records the card partner's decision on a dispute; operations cannot",
+    slow,
+    async () => {
+      route.params = { id: card.id };
+      roles = ["finance"];
+      render_(<CardPage />);
+      expect((await screen.findAllByText("D-000042: $5")).length).toBeGreaterThan(0);
+      fireEvent.click(screen.getAllByRole("button", { name: "Decide" })[0]);
+      const dialog = await screen.findByRole("dialog");
+      fireEvent.change(within(dialog).getByLabelText(/reason/i), { target: { value: "Partner ruled for the holder" } });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Record decision" }));
+      await waitFor(() => expect(sent.find(call => call.path.endsWith("/decide"))?.body).toEqual({ outcome: "won", holder_at_fault: false, note: "Partner ruled for the holder" }));
+      cleanup();
+
+      roles = ["operations"];
+      render_(<CardPage />);
+      expect((await screen.findAllByText("D-000042: $5")).length).toBeGreaterThan(0);
+      expect(screen.queryByRole("button", { name: "Decide" })).toBeNull();
     },
   );
 });

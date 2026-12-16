@@ -311,7 +311,7 @@ export class CardsService implements OnModuleInit {
     );
     const name = context.mode === 'live' ? await this.identity.customerVerifiedName(context.seller.id, context.mode, context.customer.id) : context.customer.name;
     try {
-      const issued = await issuer.createCard({ cardholderId: holder.issuerCardholderId, reference: card.reference, nameOnCard: nameOnCard(name ?? context.customer.name), amountMinor: null });
+      const issued = await issuer.createCard({ cardholderId: holder.issuerCardholderId, reference: card.reference, nameOnCard: nameOnCard(name ?? context.customer.name), amountMinor: null, blockedMccs: program.blockedMccs, declineLimit: program.declineLimit });
       return this.present(await this.apply(card, issued));
     } catch (error) {
       if (!(error instanceof IssuerError)) throw error;
@@ -325,7 +325,7 @@ export class CardsService implements OnModuleInit {
   }
 
   /** The holder's own card, in their mode. */
-  private async own(context: CardHolderContext, id: string) {
+  async own(context: CardHolderContext, id: string) {
     const card = await this.prisma.card.findFirst({ where: { id, mode: context.mode, cardholder: { customerId: context.customer.id } } });
     if (!card) throw notFound();
     return card;
@@ -389,11 +389,11 @@ export class CardsService implements OnModuleInit {
    * Admins: freezes a card for BitoCard (`frozen_by: bitocard`); only BitoCard can unfreeze it, and its holder is told.
    * Nothing changes if the issuer cannot be reached.
    */
-  async adminFreeze(card: Card, reason: string) {
+  async adminFreeze(card: Card, reason: string, by: 'bitocard' | 'risk' = 'bitocard') {
     if (card.status === 'frozen' && card.frozenBy !== 'holder') return card;
     if (card.status !== 'active' && card.status !== 'frozen') throw conflict('card_not_active', 'Only an active card can be frozen.');
     const answer = card.status === 'frozen' ? await this.call(card, issuer => issuer.card(card.issuerCardId!)) : await this.call(card, issuer => issuer.freeze(card.issuerCardId!));
-    return this.apply(card, { ...answer, status: answer.status === 'active' || answer.status === 'frozen' ? 'frozen' : answer.status, reason }, null, 'bitocard');
+    return this.apply(card, { ...answer, status: answer.status === 'active' || answer.status === 'frozen' ? 'frozen' : answer.status, reason }, null, by);
   }
 
   /** Admins: unfreezes a card whoever froze it. */
@@ -610,7 +610,7 @@ export class CardsService implements OnModuleInit {
    * Test mode only: card spending (and an issuer closing the card) as the issuer would report it, through the same path
    * as real transactions, so every ledger step can be tried.
    */
-  async simulate(context: CardHolderContext, id: string, input: { kind: 'authorisation' | 'settlement' | 'purchase' | 'reversal' | 'refund' | 'decline' | 'fee' | 'issuer_terminated'; amount?: number; authorisation_id?: string; merchant?: string }) {
+  async simulate(context: CardHolderContext, id: string, input: { kind: 'authorisation' | 'settlement' | 'purchase' | 'reversal' | 'refund' | 'decline' | 'fee' | 'issuer_terminated'; amount?: number; authorisation_id?: string; merchant?: string; mcc?: string }) {
     if (context.mode !== 'test') throw testModeOnly();
     const card = await this.own(context, id);
     if (input.kind === 'issuer_terminated') {
@@ -622,18 +622,23 @@ export class CardsService implements OnModuleInit {
     if (input.authorisation_id && !parent) throw notFound();
     const amount = BigInt(input.amount ?? (parent ? Number(parent.amountMinor) : 0));
     if (amount <= 0n && input.kind !== 'decline') throw new ApiError(HttpStatus.BAD_REQUEST, 'invalid_request_error', 'parameter_missing', 'Give an amount in US cents.', 'amount');
+    // The sandbox issuer declines a payment at a merchant category the programme blocks, as a real issuer does.
+    const program = await this.programs.resolve(card.issuer, context.country, context.mode);
+    const mcc = input.mcc ?? '5734';
+    const blocked = (input.kind === 'authorisation' || input.kind === 'purchase') && (program?.blockedMccs ?? []).includes(mcc);
+    const kind = blocked ? 'decline' : input.kind;
     const item: IssuerTransaction = {
       id: `sbx_tx_${randomUUID().replace(/-/g, '')}`,
       cardId: card.issuerCardId,
-      kind: input.kind === 'purchase' ? 'authorisation' : input.kind,
-      status: input.kind === 'purchase' ? 'settled' : input.kind === 'decline' ? 'declined' : input.kind === 'authorisation' ? 'pending' : input.kind === 'reversal' ? 'reversed' : 'settled',
+      kind: kind === 'purchase' ? 'authorisation' : kind,
+      status: kind === 'purchase' ? 'settled' : kind === 'decline' ? 'declined' : kind === 'authorisation' ? 'pending' : kind === 'reversal' ? 'reversed' : 'settled',
       amountMinor: amount,
       merchantAmountMinor: amount,
       merchantCurrency: 'USD',
       merchantName: input.merchant ?? 'Sandbox merchant',
       merchantCountry: 'US',
-      mcc: '5734',
-      declineReason: input.kind === 'decline' ? 'Insufficient balance on the card.' : null,
+      mcc,
+      declineReason: blocked ? 'Merchant category not allowed.' : kind === 'decline' ? 'Insufficient balance on the card.' : null,
       parentId: parent?.issuerTransactionId ?? null,
       at: new Date(),
     };

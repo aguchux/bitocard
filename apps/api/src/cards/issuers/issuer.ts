@@ -97,7 +97,11 @@ export interface CardIssuer {
   readonly code: string;
   enrol(input: CardholderInput): Promise<IssuerCardholder>;
   cardholder(issuerCardholderId: string): Promise<IssuerCardholder>;
-  createCard(input: { cardholderId: string; reference: string; nameOnCard: string; amountMinor: bigint | null }): Promise<IssuerCard>;
+  /**
+   * Makes a card. `blockedMccs` are merchant categories it must never pay (the programme's; the holder cannot unblock
+   * them) and `declineLimit` the declines it allows before the issuer closes it, set to the most the programme allows.
+   */
+  createCard(input: { cardholderId: string; reference: string; nameOnCard: string; amountMinor: bigint | null; blockedMccs?: string[]; declineLimit?: number }): Promise<IssuerCard>;
   card(issuerCardId: string): Promise<IssuerCard>;
   /** An unclear create, found again by our reference; null when the issuer has no such card. */
   findCardByReference(reference: string): Promise<IssuerCard | null>;
@@ -112,6 +116,21 @@ export interface CardIssuer {
   transactions(issuerCardId: string, since: Date | null): Promise<IssuerTransaction[]>;
   /** BitoCard's own balance at the issuer (the float), in US cents; null when the issuer does not report one. */
   float(): Promise<bigint | null>;
+  /** Files the holder's dispute of a transaction with the issuer, under our reference (a repeat finds the same one). */
+  fileDispute(issuerCardId: string, input: { issuerTransactionId: string; reference: string; reason: CardDisputeReason; amountMinor: bigint; note: string }): Promise<IssuerDispute>;
+  /** A filed dispute, read back: still filed, or decided. */
+  dispute(issuerCardId: string, issuerDisputeId: string): Promise<IssuerDispute>;
+}
+
+export type CardDisputeReason = 'unrecognised' | 'not_received' | 'duplicate' | 'wrong_amount';
+
+export interface IssuerDispute {
+  id: string;
+  reference: string;
+  status: 'filed' | 'won' | 'lost';
+  /** What the issuer charges BitoCard for the dispute, in US cents, when it says. */
+  feeMinor: bigint | null;
+  reason: string | null;
 }
 
 /**
@@ -131,4 +150,4 @@ export class IssuerError extends Error {
 }
 
 /** Our references with issuers: letters, digits and underscores, so every issuer accepts them. */
-export const cardReference = (prefix: 'bc_vch' | 'bc_vc' | 'bc_vcf' | 'bc_vcu', id: string) => `${prefix}_${id.replace(/-/g, '')}`;
+export const cardReference = (prefix: 'bc_vch' | 'bc_vc' | 'bc_vcf' | 'bc_vcu' | 'bc_vcd', id: string) => `${prefix}_${id.replace(/-/g, '')}`;

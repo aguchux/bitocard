@@ -90,6 +90,7 @@ export const notIndexed: Record<string, { reason: LeftOutReason; note?: string }
   Cardholder: { reason: 'part_of', note: 'card' },
   CardMovement: { reason: 'part_of', note: 'card (its latest loads and unloads)' },
   CardTransaction: { reason: 'part_of', note: 'card (its latest transactions)' },
+  CardDispute: { reason: 'part_of', note: 'card (its disputes), and the dispute itself' },
   CardProgram: { reason: 'settings', note: 'Settings > Markets > Virtual cards' },
   CardReconciliation: { reason: 'log', note: 'Orders > Cards, reconciliation' },
   CardReveal: { reason: 'log', note: 'counted on each card' },

@@ -1,12 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useParams } from "next/navigation";
 import { Lock, LockOpen, RefreshCw, XCircle } from "lucide-react";
-import { ActionDialog, Badge, Button, Card, CardHeader, DataTable, ErrorState, errorMessage, formatDateTime, formatRelative, humanise, KeyValue, Notice, PageHeader, RefreshFailed, Skeleton } from "@bitocard/admin-ui";
+import { ActionDialog, Badge, Button, Card, CardHeader, DataTable, ErrorState, errorMessage, Field, formatDateTime, formatRelative, humanise, Input, KeyValue, Notice, PageHeader, RefreshFailed, Select, Skeleton, Toggle } from "@bitocard/admin-ui";
 import { AdminShell, AppLink, can, useAdmin } from "@bitocard/admin-ui/shell";
-import { useAdminCardQuery, useCardActionMutation, useCheckAdminCardMutation, useCheckCardMovementMutation } from "@bitocard/api-client/admin";
-import { CardState, issuerName } from "@/components/cards";
+import { type AdminCardDispute, useAdminCardQuery, useCardActionMutation, useCheckAdminCardMutation, useCheckCardMovementMutation, useDecideCardDisputeMutation, useFileCardDisputeMutation } from "@bitocard/api-client/admin";
+import { CardState, dollarsToCents, issuerName } from "@/components/cards";
 import { usd } from "@/components/tremendous";
 
 const movementLabel = { fund: "Load", unload: "Moved to a wallet", termination_refund: "Returned on closing" } as const;
@@ -20,6 +20,8 @@ export default function CardPage() {
   const [act] = useCardActionMutation();
   const [checkMovement, movementCheck] = useCheckCardMovementMutation();
   const [dialog, setDialog] = useState<"freeze" | "unfreeze" | "terminate" | null>(null);
+  const [deciding, setDeciding] = useState<AdminCardDispute | null>(null);
+  const [fileDispute, filing] = useFileCardDisputeMutation();
   const [checked, setChecked] = useState<string | null>(null);
   const detail = query.data;
   const card = detail?.card;
@@ -201,6 +203,67 @@ export default function CardPage() {
             />
           </Card>
 
+          {detail.disputes.length ? (
+            <Card>
+              <CardHeader title="Disputes" description="Payments the holder disputed. Filed with the card partner at once; finance records the partner's decision." />
+              {filing.error ? <Notice tone="red">{errorMessage(filing.error)}</Notice> : null}
+              <DataTable
+                searchable={false}
+                caption="Card disputes"
+                rows={detail.disputes}
+                rowKey={row => row.id}
+                columns={[
+                  {
+                    key: "what",
+                    header: "Dispute",
+                    cell: row => (
+                      <div className="space-y-0.5">
+                        <AppLink href={`/orders/disputes/${row.dispute_id}`} className="font-semibold hover:underline">
+                          {`${row.dispute_reference ?? "Dispute"}: ${usd(row.amount)}`}
+                        </AppLink>
+                        <p className="text-xs text-muted">{row.reason_label}</p>
+                        {row.note ? <p className="text-xs text-muted">{row.note}</p> : null}
+                      </div>
+                    ),
+                  },
+                  {
+                    key: "status",
+                    header: "With the partner",
+                    cell: row => (
+                      <div className="space-y-0.5">
+                        <Badge tone={row.status === "won" ? "green" : row.status === "lost" ? "grey" : row.status === "filed" ? "blue" : "amber"}>
+                          {row.status === "open" ? "Not filed" : row.status === "filed" ? "Filed" : row.status === "won" ? "Won, refunded" : "Lost"}
+                        </Badge>
+                        {row.issuer_dispute_id ? <p className="font-mono text-xs text-muted">{row.issuer_dispute_id}</p> : null}
+                        {row.fee ? <p className="text-xs text-muted">{`Fee passed on ${usd(row.fee)}`}</p> : null}
+                      </div>
+                    ),
+                  },
+                  { key: "when", header: "Opened", hideOnMobile: true, cell: row => <span className="text-sm text-muted">{formatRelative(row.created_at)}</span> },
+                  {
+                    key: "actions",
+                    header: "",
+                    align: "right",
+                    cell: row => (
+                      <div className="flex justify-end gap-2">
+                        {row.status === "open" && can(admin, "finance", "operations") ? (
+                          <Button size="sm" variant="secondary" loading={filing.isLoading && filing.originalArgs === row.id} onClick={() => fileDispute(row.id)}>
+                            File again
+                          </Button>
+                        ) : null}
+                        {(row.status === "open" || row.status === "filed") && can(admin, "finance") ? (
+                          <Button size="sm" onClick={() => setDeciding(row)}>
+                            Decide
+                          </Button>
+                        ) : null}
+                      </div>
+                    ),
+                  },
+                ]}
+              />
+            </Card>
+          ) : null}
+
           <div className="grid gap-4 lg:grid-cols-2">
             <Card>
               <CardHeader title="Ledger entries" />
@@ -260,8 +323,52 @@ export default function CardPage() {
             tone="danger"
             onConfirm={reason => act({ id: card.id, action: "terminate", reason }).unwrap()}
           />
+          {deciding ? <DecideDispute dispute={deciding} onClose={() => setDeciding(null)} /> : null}
         </>
       )}
     </AdminShell>
+  );
+}
+
+/** Finance records the card partner's decision on a dispute: won puts the money back on the card; lost may pass the partner's fee on. */
+function DecideDispute({ dispute, onClose }: { dispute: AdminCardDispute; onClose: () => void }) {
+  const id = useId();
+  const [decide] = useDecideCardDisputeMutation();
+  const [outcome, setOutcome] = useState<"won" | "lost">("won");
+  const [atFault, setAtFault] = useState(false);
+  const [fee, setFee] = useState("");
+  return (
+    <ActionDialog
+      open
+      onClose={onClose}
+      title={`Decide ${dispute.dispute_reference ?? "the dispute"}`}
+      description={`${dispute.reason_label}: ${usd(dispute.amount)}. Record what the card partner decided; the holder is told.`}
+      confirmLabel="Record decision"
+      onConfirm={async note => {
+        const cents = outcome === "lost" && atFault && fee ? dollarsToCents(fee) : 0;
+        if (cents === null) throw new Error("Enter the partner's fee in US dollars.");
+        await decide({ id: dispute.id, outcome, holder_at_fault: outcome === "lost" && atFault, fee: cents || undefined, note }).unwrap();
+      }}
+    >
+      <Field label="The partner decided" htmlFor={`${id}-outcome`}>
+        <Select id={`${id}-outcome`} value={outcome} onChange={event => setOutcome(event.target.value === "lost" ? "lost" : "won")}>
+          <option value="won">For the holder: the money goes back on the card</option>
+          <option value="lost">Against the holder: the payment stands</option>
+        </Select>
+      </Field>
+      {outcome === "lost" ? (
+        <>
+          <div className="flex items-center justify-between gap-3 rounded-lg border border-line p-3">
+            <span className="text-sm font-semibold">The payment was the holder&apos;s own</span>
+            <Toggle checked={atFault} onChange={setAtFault} label="The payment was the holder's own" />
+          </div>
+          {atFault ? (
+            <Field label="Partner's dispute fee to pass on (US$)" htmlFor={`${id}-fee`} hint="Never more than the card holds.">
+              <Input id={`${id}-fee`} inputMode="decimal" value={fee} onChange={event => setFee(event.target.value)} placeholder="15.00" />
+            </Field>
+          ) : null}
+        </>
+      ) : null}
+    </ActionDialog>
   );
 }

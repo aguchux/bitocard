@@ -77,8 +77,15 @@ export class FraudReserveService {
     return this.prisma.ledgerAccount.findMany({ where: { ...this.ownerWhere(kind, subjectId), kind: { in: sweptKinds[kind] }, balanceMinor: { gt: 0n } } });
   }
 
+  /**
+   * Whether the account holds money: a swept balance, or (customers) money on an open virtual card, which the cards
+   * job returns to the wallet by closing the card once the account is closed for fraud, and which then follows the
+   * rest into the reserve.
+   */
   async holdsMoney(kind: 'customer' | 'reseller', subjectId: string) {
-    return (await this.holdings(kind, subjectId)).length > 0;
+    if ((await this.holdings(kind, subjectId)).length > 0) return true;
+    if (kind !== 'customer') return false;
+    return (await this.prisma.card.count({ where: { status: { in: ['active', 'frozen', 'terminating'] }, balanceMinor: { gt: 0n }, cardholder: { customerId: subjectId } } })) > 0;
   }
 
   /** Who the account belongs to, as it is now: the email and name to log, and the account's details. */

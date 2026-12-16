@@ -17,7 +17,10 @@ import { AdminCardFloatController } from './admin-card-float.js';
 import { CardMoneyService } from './card-money.js';
 import { AdminCardsController, AdminCardsService } from './admin-cards.js';
 import { AdminCardProgramsController, CardProgramsService } from './card-programs.js';
+import { AdminCardDisputesController, CardDisputesService, cardDisputeReasons } from './card-disputes.js';
+import { CardRiskService } from './card-risk.js';
 import { CardsService } from './cards.service.js';
+import { DisputesModule } from '../disputes/disputes.module.js';
 
 class EnrolDto {
   @IsBoolean() consent!: boolean;
@@ -55,6 +58,14 @@ class SimulateCardDto {
   @IsOptional() @IsInt() @Min(1) @Max(100_000_000) amount?: number;
   @IsOptional() @IsUUID() authorisation_id?: string;
   @IsOptional() @IsString() @Length(1, 60) merchant?: string;
+  /** The merchant category code (default 5734, software); a programme's blocked ones are declined. */
+  @IsOptional() @Matches(/^\d{4}$/) mcc?: string;
+}
+
+class DisputeCardPaymentDto {
+  @IsIn(cardDisputeReasons) reason!: (typeof cardDisputeReasons)[number];
+  /** What happened, in the holder's words. */
+  @IsString() @Length(10, 2000) message!: string;
 }
 
 class RenameCardDto {
@@ -80,7 +91,16 @@ class CardListDto {
 @Controller('store/cards')
 @ProductOnly('bitocard')
 export class StoreCardsController {
-  constructor(private readonly cards: CardsService) {}
+  constructor(
+    private readonly cards: CardsService,
+    private readonly cardDisputes: CardDisputesService,
+  ) {}
+
+  /** The holder disputes a payment on the card ("I don't recognise this" also freezes the card). */
+  @Post(':id/transactions/:transaction/dispute')
+  async dispute(@CurrentCustomer() caller: CustomerCaller, @Param('id', ParseUUIDPipe) id: string, @Param('transaction', ParseUUIDPipe) transaction: string, @Body() body: DisputeCardPaymentDto) {
+    return this.cardDisputes.open(await this.cards.context(caller.customer), id, transaction, body);
+  }
 
   @Get()
   async summary(@CurrentCustomer() caller: CustomerCaller, @Query() query: CardListDto) {
@@ -177,10 +197,10 @@ export class StoreCardsController {
 
 /** Cardholders and cards for store customers, and the card programmes admins set. */
 @Module({
-  imports: [CheckoutModule, FxModule, IdentityModule, PayoutsModule, SettingsModule],
-  // AdminCardsController last: its `:id` routes come after the named ones (`float`, `programs`, `reconcile`).
-  controllers: [StoreCardsController, AdminCardProgramsController, AdminCardFloatController, AdminCardsController],
-  providers: [CardsService, CardProgramsService, CardMoneyService, AdminCardsService],
-  exports: [CardsService, CardProgramsService, CardMoneyService],
+  imports: [CheckoutModule, DisputesModule, FxModule, IdentityModule, PayoutsModule, SettingsModule],
+  // AdminCardsController last: its `:id` routes come after the named ones (`float`, `programs`, `reconcile`, `disputes`).
+  controllers: [StoreCardsController, AdminCardProgramsController, AdminCardFloatController, AdminCardDisputesController, AdminCardsController],
+  providers: [CardsService, CardProgramsService, CardMoneyService, AdminCardsService, CardDisputesService, CardRiskService],
+  exports: [CardsService, CardProgramsService, CardMoneyService, CardDisputesService, CardRiskService],
 })
 export class CardLifecycleModule {}

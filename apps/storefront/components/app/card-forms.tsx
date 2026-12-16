@@ -5,8 +5,8 @@ import { Copy, CreditCard, Eye, Snowflake, Sun, Trash2, X } from "lucide-react";
 import { formatCurrency } from "@bitocard/api-client/money";
 import { FormMessage, Submit, TextField } from "@/components/store/account-forms";
 import type { FormState } from "@/lib/account-actions";
-import { type CardFormState, cardAction, createCard, enrolCardholder, moveCardMoney, revealCard } from "@/lib/card-actions";
-import { type CardDetails, type CardPrice, cardIdTypes, groupNumber, usd } from "@/lib/cards";
+import { type CardFormState, cardAction, createCard, disputeCardPayment, enrolCardholder, moveCardMoney, revealCard } from "@/lib/card-actions";
+import { type CardDetails, type CardPrice, cardDisputeReasons, cardIdTypes, groupNumber, usd } from "@/lib/cards";
 
 const asForm = (state: CardFormState): FormState => ({ error: state.error, field: state.field, notice: state.notice });
 const select = "min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20";
@@ -258,6 +258,54 @@ export function RevealCard({ cardId }: { cardId: string }) {
       <Submit pending={pending}>
         <Eye className="size-4" aria-hidden="true" /> Show card details
       </Submit>
+    </form>
+  );
+}
+
+/**
+ * Report a problem with a card payment: what went wrong and what happened. Opens a dispute that BitoCard files with
+ * the card partner; "I don't recognise this payment" also freezes the card.
+ */
+export function DisputePayment({ cardId, transactionId }: { cardId: string; transactionId: string }) {
+  const [state, action, pending] = useActionState<CardFormState, FormData>(disputeCardPayment, {});
+  const [open, setOpen] = useState(false);
+  if (state.notice) return <FormMessage state={asForm(state)} />;
+  if (!open) {
+    return (
+      <button type="button" onClick={() => setOpen(true)} className="text-xs font-semibold text-brand-700 hover:underline">
+        Report a problem
+      </button>
+    );
+  }
+  return (
+    <form action={action} className="mt-2 w-full space-y-3 rounded-2xl bg-slate-50 p-4">
+      <FormMessage state={asForm(state)} />
+      <input type="hidden" name="id" value={cardId} />
+      <input type="hidden" name="transaction" value={transactionId} />
+      <label className="block text-sm font-semibold">
+        What went wrong?
+        <select name="reason" required defaultValue="" className={`${select} mt-1 font-normal`}>
+          <option value="" disabled>
+            Choose one
+          </option>
+          {cardDisputeReasons.map(item => (
+            <option key={item.value} value={item.value}>
+              {item.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="block text-sm font-semibold">
+        What happened?
+        <textarea name="message" required minLength={10} maxLength={2000} rows={3} className={`${select} mt-1 min-h-20 py-2 font-normal`} placeholder="For example: I never shopped there, or the order never arrived." />
+      </label>
+      <p className="text-xs text-slate-500">We file it with our card partner, who decides after hearing from the merchant. If you don&apos;t recognise the payment, we freeze the card to keep it safe.</p>
+      <div className="flex flex-wrap gap-2">
+        <Submit pending={pending}>Open a dispute</Submit>
+        <button type="button" onClick={() => setOpen(false)} className="min-h-11 rounded-full px-4 text-sm font-semibold ring-1 ring-slate-200">
+          Cancel
+        </button>
+      </div>
     </form>
   );
 }

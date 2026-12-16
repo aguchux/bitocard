@@ -106,6 +106,27 @@ export async function moveCardMoney(_state: CardFormState, form: FormData): Prom
   return { notice: direction === "fund" ? "Money is on its way to your card." : "Money is on its way to your wallet." };
 }
 
+/**
+ * The holder disputes a payment on the card: a dispute opens and is filed with the card partner. "I don't recognise
+ * this payment" also freezes the card.
+ */
+export async function disputeCardPayment(_state: CardFormState, form: FormData): Promise<CardFormState> {
+  const id = text(form, "id");
+  const transaction = text(form, "transaction");
+  const reason = text(form, "reason");
+  const message = text(form, "message");
+  if (!isId(id) || !isId(transaction)) return { error: "That payment cannot be disputed." };
+  if (!["unrecognised", "not_received", "duplicate", "wrong_amount"].includes(reason)) return { error: "Choose what went wrong.", field: "reason" };
+  if (message.length < 10) return { error: "Tell us what happened, in at least 10 characters.", field: "message" };
+  const result = await customerApi<{ dispute_id: string; card_frozen: boolean }>("POST", `/v1/store/cards/${id}/transactions/${transaction}/dispute`, { reason, message });
+  if (!result.ok) {
+    signedOut(result.status, cardPage(id));
+    return { error: result.message, field: result.param };
+  }
+  revalidatePath("/account", "layout");
+  return { notice: result.data.card_frozen ? "Dispute opened, and your card is frozen to keep it safe. We have filed it with our card partner." : "Dispute opened. We have filed it with our card partner and will tell you the outcome." };
+}
+
 /** Freezing, unfreezing, closing (with the PIN) and removing a closed card from the list. */
 export async function cardAction(_state: CardFormState, form: FormData): Promise<CardFormState> {
   const id = text(form, "id");

@@ -1504,6 +1504,7 @@ export const recordSources: HelenSource[] = [
       reseller: { select: { name: true, house: true } },
       movements: { orderBy: { createdAt: 'desc' }, take: 5, select: { kind: true, status: true, amountMinor: true, feeMinor: true, reference: true, lastError: true, createdAt: true } },
       transactions: { orderBy: { createdAt: 'desc' }, take: 10, select: { kind: true, status: true, amountMinor: true, merchantName: true, declineReason: true, createdAt: true } },
+      disputes: { orderBy: { createdAt: 'desc' }, take: 5, select: { reason: true, status: true, amountMinor: true, reference: true, issuerDisputeId: true, note: true, createdAt: true } },
     },
     // Only the last four digits: a card number, CVV or expiry date never reaches the index (none is ever stored).
     build: (c: Row) => ({
@@ -1525,8 +1526,9 @@ export const recordSources: HelenSource[] = [
       body: [
         ...(c.movements ?? []).map((m: Row) => `${day(m.createdAt)} ${m.kind} ${amount(m.amountMinor, 'USD')} (${m.status})${m.lastError ? `: ${said(m.lastError, 120)}` : ''}`),
         ...(c.transactions ?? []).map((t: Row) => `${day(t.createdAt)} ${t.kind} ${amount(t.amountMinor, 'USD')} at ${t.merchantName ?? 'a merchant'} (${t.status})${t.declineReason ? `: ${said(t.declineReason, 120)}` : ''}`),
+        ...(c.disputes ?? []).map((d: Row) => `${day(d.createdAt)} dispute (${d.reason}) of ${amount(d.amountMinor, 'USD')}: ${d.status}${d.note ? `, ${said(d.note, 120)}` : ''}`),
       ],
-      refs: [c.reference, c.issuerCardId, c.cardholder?.reference, c.cardholder?.customer?.email, c.cardholder?.customerReference, ...(c.movements ?? []).map((m: Row) => m.reference)],
+      refs: [c.reference, c.issuerCardId, c.cardholder?.reference, c.cardholder?.customer?.email, c.cardholder?.customerReference, ...(c.movements ?? []).map((m: Row) => m.reference), ...(c.disputes ?? []).flatMap((d: Row) => [d.reference, d.issuerDisputeId])],
       updatedAt: c.updatedAt,
     }),
   }),
