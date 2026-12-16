@@ -1,4 +1,4 @@
-import { ArrowUpRight, Banknote, ChartColumn, CircleCheck, DollarSign, Gift, HandCoins, LayoutGrid, ListOrdered, MessageSquareWarning, ReceiptText, RotateCcw, Truck, Wallet, type LucideIcon } from "lucide-react";
+import { ArrowUpRight, Banknote, ChartColumn, CircleCheck, CreditCard, DollarSign, Gift, HandCoins, LayoutGrid, ListOrdered, MessageSquareWarning, ReceiptText, RotateCcw, Truck, Wallet, type LucideIcon } from "lucide-react";
 import { groupIcon } from "@/components/store/theme";
 import { accountSectionsFor, activeAccountSection } from "./account-sections";
 
@@ -62,6 +62,7 @@ export const walletSections = (currency: string | null, wallets?: string[]): Sub
     ...held.slice(1).map(code => ({ href: `/account/wallet?wallet=${code}`, label: code === "USD" ? "US dollars" : `${code} wallet`, icon: code === "USD" ? DollarSign : Wallet })),
     { href: "/account/wallet/deposits", label: "Deposits", icon: Banknote },
     { href: "/account/wallet/withdraw", label: "Withdraw", icon: ArrowUpRight },
+    { href: "/account/cards", label: "Cards", icon: CreditCard },
     { href: "/account/wallet/transactions", label: "Transactions", icon: ReceiptText },
   ];
 };
@@ -71,7 +72,7 @@ export function subMenusFor(context: SubMenuContext): SubMenu[] {
   return [
     { key: "catalog", label: "Catalog", href: "/account/catalog", param: "group", owns: ["/account/catalog", "/account/p"], items: catalogSections(context.groups) },
     { key: "orders", label: "Orders", href: "/account/orders", param: "show", owns: ["/account/orders", "/account/disputes", "/account/sold", "/account/report"], items: orderSections },
-    { key: "wallet", label: "Wallet", href: "/account/wallet", param: "wallet", owns: ["/account/wallet"], items: walletSections(context.currency, context.wallets) },
+    { key: "wallet", label: "Wallet", href: "/account/wallet", param: "wallet", owns: ["/account/wallet", "/account/cards"], items: walletSections(context.currency, context.wallets) },
     // Shown only on its screens (activeAccountSection), not on the Account page, whose rows are its menu.
     { key: "account", label: "Account", href: "/account/profile", owns: [], items: accountSectionsFor(context.house !== false).map(({ href, label, icon, soon }) => ({ href, label, icon, soon })) },
   ];

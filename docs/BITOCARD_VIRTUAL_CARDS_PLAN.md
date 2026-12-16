@@ -2,7 +2,7 @@
 
 Planned 16 December 2026 at the owner's request: virtual card issuing as a BitoCard product for bitocard.com's own customers (web and app), for resellers, and for resellers' customers (hosted stores and the reseller API). It replaces two earlier decisions: removing virtual cards (14 November 2026) and leaving them to Afrippa (4 December 2026). Provider research is in [`virtual-card-issuing.md`](virtual-card-issuing.md).
 
-Status: **phases 1 to 3 built** (see [Build progress](#build-progress)). Phase 0's gates (provider contract, written answers, legal view) come before any live code. Phases 1 to 3 are built against the sandbox issuer while phase 0 runs.
+Status: **phases 1 to 4 built** (see [Build progress](#build-progress)). Phase 0's gates (provider contract, written answers, legal view) come before any live code. Phases 1 to 4 are built against the sandbox issuer while phase 0 runs.
 
 **The owner's answers (16 December 2026):**
 - Bitnob is the first issuer.
@@ -63,7 +63,24 @@ Status: **phases 1 to 3 built** (see [Build progress](#build-progress)). Phase 0
   - **The daily reconciliation** (job `card-reconciliation`, 03:30 UTC; `POST /v1/admin/cards/reconcile` runs it now): per issuer and mode, each open card's issuer balance against `card_balance`, the issuer's own balance against the float less what is on cards, and every movement settled in the last two days against its entry. Recorded in `card_reconciliations`; finance and operations told of any difference (`admin.card.reconciliation_mismatch`). Nothing is corrected automatically.
   - **Notices:** `customer.card.funded`, `customer.card.load_failed`, `customer.card.unloaded`, `customer.card.declined`.
   - **Not yet:** the monthly fee and a first load at creation (programmes default both to none), resellers' cut of card fees (phase 7a).
-- **Next, phase 4:** the customer screens (the app's Home cards, getting a card, the card page with loads, unloads and reveal; bitocard.com).
+- **Phase 4 built** (16 December 2026): the customer screens, on the phase 2 and 3 routes (no API change).
+  - **The app** (`mobile/bitocard`; needs a new build, which waits for the owner's go):
+    - **Home's wallet slider** (`WalletCards`): the open cards after the wallets, each drawn as a card (`VirtualCardFace` in `src/components/virtual-card.tsx`: name, state, last four digits, balance, expiry, brand; never the full number). The row ends with **Get a card** (`AddVirtualCard`) wherever cards are offered or held. Cash out then moves onto each wallet card as a second button. Where cards are not offered (or an older API answers nothing), the slider keeps Cash out as before.
+    - **Get a card** (`/cards/new`): what it costs, with the fees from the market's programme. Then the holder's details for the partner (ID type by country, number, date of birth, address, consent), unless already approved. Then the wallet (US dollars first), quoted first, and paid at that price (`expected_amount`) with the phone's lock or the PIN.
+    - **The card page** (`/cards/[id]`, followed while it is made, closed or loaded):
+      - Show card details (the eye on the face, after the phone's lock or the PIN): shown with screen capture blocked, a copy button per field, hidden after 60 seconds, copied fields cleared from the clipboard. A partner's secure view opens in the in-app browser.
+      - The balance, what is held and what is on its way; Add money and Move to wallet (`/cards/move`: the wallet with how much of it can go on a card, the amount, the exact price, then confirm); Freeze and Unfreeze; Close card (asks first); Remove from my cards once closed.
+      - The activity, and the sandbox's tools in test mode.
+    - **Account > Cards** (`/cards`) has every card, with closed ones on request. Notices' `/account/cards(/<id>)` links open them.
+    - Rules: `src/lib/cards.ts`. Tests: `test/cards.test.ts`, `test/screens/cards.test.tsx`.
+  - **bitocard.com** (`apps/storefront`):
+    - **Wallet > Cards** (`/account/cards`, in the Wallet sub menu): the cards, Get a card, and closed cards (`?closed=1`).
+    - `/account/cards/new`: the fees, the holder's details form, then the fee quoted from a wallet and paid with the transaction PIN.
+    - `/account/cards/<id>`:
+      - Show card details after the PIN. The details pass through the site's server only in memory; a partner's secure view would be framed.
+      - Add money and Move to a wallet, each priced first and sent at that price with the form's key; freeze, close and remove; the activity; the sandbox's tools.
+    - Files: server actions in `lib/card-actions.ts`, rules in `lib/cards.ts`, `components/app/card-forms.tsx` and `card-face.tsx`. Tests: `test/cards.test.ts`.
+- **Next, phase 5:** admin (Orders > Cards, the float and reconciliation screens, actions, the report, Helen's card source in the admin app).
 
 ## Contents
 

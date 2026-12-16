@@ -1,5 +1,5 @@
 import { router, type Href } from 'expo-router';
-import { BadgeCheck, Bell, ChevronRight, CreditCard, Flag, Gift, KeyRound, Landmark, LifeBuoy, Phone, Settings, Sparkles, UserPlus, UserRound } from 'lucide-react-native';
+import { BadgeCheck, Banknote, Bell, ChevronRight, CreditCard, Flag, Gift, KeyRound, Landmark, LifeBuoy, Phone, Settings, Sparkles, UserPlus, UserRound } from 'lucide-react-native';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Button, Card, Page, T, useTheme } from '@/components/ui';
@@ -22,7 +22,8 @@ const groups: { title: string; rows: Row[] }[] = [
     title: 'Money and orders',
     rows: [
       { label: 'Gifts', hint: 'Send airtime, data or a gift card as a link', href: '/gifts', Icon: Sparkles },
-      { label: 'Cash-outs', hint: 'Wallet money sent to you as a Visa or gift card', href: '/rewards', Icon: CreditCard },
+      { label: 'Cards', hint: 'US dollar virtual cards for paying online', href: '/cards', Icon: CreditCard },
+      { label: 'Cash-outs', hint: 'Wallet money sent to you as a Visa or gift card', href: '/rewards', Icon: Banknote },
       { label: 'Gift cards you sold', hint: 'Every sale and what you were paid', href: '/sold', Icon: Gift },
       { label: 'Bank deposits', hint: 'Every deposit and its status', href: '/bank-deposit/all', Icon: Landmark },
       { label: 'Reported problems', hint: 'Problems with an order', href: '/disputes', Icon: Flag },

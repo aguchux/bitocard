@@ -87,6 +87,10 @@ function ThemedApp() {
         <Stack.Screen name="cash-out/index" options={{ title: 'Cash out' }} />
         <Stack.Screen name="cash-out/[id]" options={{ title: 'Your cash-out' }} />
         <Stack.Screen name="rewards" options={{ title: 'Cash-outs' }} />
+        <Stack.Screen name="cards/index" options={{ title: 'Cards' }} />
+        <Stack.Screen name="cards/new" options={{ title: 'Get a card' }} />
+        <Stack.Screen name="cards/[id]" options={{ title: 'Your card' }} />
+        <Stack.Screen name="cards/move" options={{ title: 'Card money' }} />
         <Stack.Screen name="account-number" options={{ title: 'Your account number' }} />
         <Stack.Screen name="bank-deposit/index" options={{ title: 'Bank deposit' }} />
         <Stack.Screen name="bank-deposit/[id]" options={{ title: 'Bank deposit' }} />

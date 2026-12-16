@@ -19,7 +19,7 @@ const faces = [
 /** A card's face, picked from its id so it keeps its look. */
 const faceOf = (id: string) => faces[[...id].reduce((sum, char) => sum + char.charCodeAt(0), 0) % faces.length];
 
-function Face({ id, width }: { id: string; width: number }) {
+export function Face({ id, width }: { id: string; width: number }) {
   const [from, to] = faceOf(id);
   const height = width / cardRatio;
   return (
@@ -37,7 +37,7 @@ function Face({ id, width }: { id: string; width: number }) {
   );
 }
 
-const toneColours = { good: '#34d399', warn: '#fbbf24', bad: '#f87171', muted: '#c9cde4' } as const;
+export const toneColours = { good: '#34d399', warn: '#fbbf24', bad: '#f87171', muted: '#c9cde4' } as const;
 
 /**
  * A cash-out drawn as a card: the amount, the masked email it was sent to and where it stands. It is the Tremendous

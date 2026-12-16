@@ -9,6 +9,7 @@ import { Card, inter, Notice, Page, T, useTheme } from '@/components/ui';
 import { WalletCards } from '@/components/wallet-cards';
 import { useAccount } from '@/lib/account';
 import { api } from '@/lib/api';
+import type { CardSummary } from '@/lib/cards';
 import type { GiftOptions } from '@/lib/gifts';
 import type { SpinRewards, Wallet } from '@/lib/types';
 
@@ -72,6 +73,8 @@ export default function Home() {
   const wallet = useQuery({ queryKey: ['wallet'], queryFn: () => api<Wallet>('/v1/store/wallet') });
   const unread = useQuery({ queryKey: ['notices-unread'], queryFn: () => api<{ unread_count: number }>('/v1/store/account/notifications/unread-count'), refetchInterval: 60_000 });
   const spins = useQuery({ queryKey: ['spins'], queryFn: () => api<SpinRewards>('/v1/store/spins') });
+  // Virtual cards: an older API (or a failure) leaves Home as it was, with Cash out at the end of the slider.
+  const cards = useQuery({ queryKey: ['cards'], queryFn: () => api<CardSummary>('/v1/store/cards') });
   // Bitocard Gift: offered where gifts are open in the customer's market.
   const gifts = useQuery({ queryKey: ['gift-options'], queryFn: () => api<GiftOptions>('/v1/store/gifts/options') });
   const giftsOpen = Boolean(gifts.data?.available);
@@ -124,7 +127,7 @@ export default function Home() {
         ) : null}
       </View>
 
-      <WalletCards wallet={wallet.data} spins={spins.data} loading={wallet.isPending} />
+      <WalletCards wallet={wallet.data} spins={spins.data} cards={cards.data} loading={wallet.isPending} />
       {wallet.isError ? <Notice tone="bad">Your wallet could not be read. Pull down or try again shortly.</Notice> : null}
 
       <View style={{ gap: 12 }}>
