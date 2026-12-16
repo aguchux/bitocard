@@ -51,6 +51,7 @@ const protectedRoutes = [
   ['put', `/v1/admin/resellers/${randomId}/store-limit`, { max_stores: 2, reason: 'x' }],
   ['post', `/v1/admin/resellers/${randomId}/make-customer`, { reason: 'x' }],
   ['post', `/v1/admin/tremendous/payouts/customer/${randomId}/cancel`, { reason: 'bounced email' }],
+  ['put', '/v1/admin/cards/programs/sandbox/NG/test', { enabled: true }],
   ['post', `/v1/admin/storefront/customers/${randomId}/make-reseller`, { business_name: 'x', reason: 'x' }],
   ['post', `/v1/admin/resellers/${randomId}/members/${randomId}/two-step/reset`, { reason: 'x' }],
   ['post', '/v1/admin/team', { name: 'Support Staff', email: 'support@bitocard.com', roles: ['support'] }],

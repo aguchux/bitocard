@@ -38,7 +38,7 @@ export class AccountDeletionService {
   /** What stands in the way of deleting, for the app to say before asking (`blockers` empty: it can be deleted). */
   async check(customer: Customer) {
     const customerId = customer.id;
-    const [money, orders, cardSales, airtime, deposits, payouts] = await Promise.all([
+    const [money, orders, cardSales, airtime, deposits, payouts, cards] = await Promise.all([
       this.prisma.ledgerAccount.count({ where: { customerId, mode: 'live', balanceMinor: { not: 0n } } }),
       this.prisma.checkout.count({ where: { customerId, status: { in: ['paid', 'refund_pending'] } } }),
       this.prisma.giftCardSale.count({ where: { customerId, status: { in: ['submitting', 'pending'] } } }),
@@ -48,6 +48,7 @@ export class AccountDeletionService {
       ]).then(([sales, purchases]) => sales + purchases),
       this.prisma.bankDeposit.count({ where: { customerId, status: { in: ['awaiting_payment', 'sent'] } } }),
       this.prisma.customerPayout.count({ where: { customerId, status: { in: ['pending', 'processing'] } } }),
+      this.prisma.card.count({ where: { mode: 'live', cardholder: { customerId }, status: { notIn: ['terminated', 'failed'] } } }),
     ]);
     const blockers: { code: string; message: string }[] = [];
     if (money) blockers.push({ code: 'account_has_money', message: 'Your wallets still hold money. Spend it first, or ask us to help.' });
@@ -56,6 +57,7 @@ export class AccountDeletionService {
     if (airtime) blockers.push({ code: 'account_has_airtime_trades', message: 'You have airtime trades still open. Finish or cancel them first.' });
     if (deposits) blockers.push({ code: 'account_has_bank_deposits', message: 'You have a bank deposit still open. Cancel it, or wait until it is credited.' });
     if (payouts) blockers.push({ code: 'account_has_payouts', message: 'A payout to your bank is still on its way. Wait until it arrives.' });
+    if (cards) blockers.push({ code: 'account_has_cards', message: 'You still have a virtual card. Move its money to your wallet and close it first.' });
     return { object: 'account_deletion_check' as const, can_delete: blockers.length === 0, password_required: Boolean(customer.passwordHash), blockers };
   }
 

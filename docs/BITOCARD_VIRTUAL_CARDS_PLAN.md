@@ -24,7 +24,26 @@ Status: **phase 1 built** (see [Build progress](#build-progress)). Phase 0's gat
   - Switches: `virtual_cards`, `reseller_virtual_cards` and `reseller_cards_api`, all off.
   - Helen: a `card` source, with only the last four digits.
   - Tests: `apps/api/test/virtual-cards.test.mjs`.
-- **Next, phase 2:** enrolling cardholders and the card lifecycle against the sandbox issuer.
+- **Phase 2, cardholders and cards (built 16 December 2026):**
+  - **The customer endpoints**, `/v1/store/cards` (`StoreCardsController` and `CardsService` in `apps/api/src/cards/`; customer sessions; left out of the OpenAPI document):
+    - `GET` (`?archived=true`): whether cards are offered and why not, the programme and its fees, the cardholder, the cards, how many more can be made, and the archived count.
+    - `POST cardholder { consent, date_of_birth?, id_type, id_number, address_line1, city, state?, postal_code? }`: the details are passed to the issuer and never kept. Live uses the verified name. Asking again returns the same holder; a refused holder may try again.
+    - `POST` (`{ label? }`, PIN).
+    - `GET` and `PATCH :id` (`label`).
+    - `POST :id/freeze` and `POST :id/unfreeze`. A card frozen by BitoCard or the issuer cannot be unfrozen or closed by its holder: `card_frozen_by_bitocard`.
+    - `POST :id/terminate` (PIN). Only an empty card can be closed until phase 3: `card_has_balance`.
+    - `POST :id/archive { archived }`, for closed cards only.
+    - `POST :id/reveal` (PIN, never stored for replay). It answers the issuer's short-lived token, or made-up test details from the sandbox issuer. Every showing is recorded in `card_reveals`, limited to 10 a day per card (`reveal_limit_reached`), and the holder is told (`customer.security.card_revealed`).
+  - **Who is offered cards:**
+    - on bitocard.com, `virtual_cards` must be on for the market's house account;
+    - on a reseller's store, `reseller_virtual_cards` must be on, the reseller verified for live, and the store's wallet must be BitoCard's;
+    - either way: the market's programme, an issuer, a confirmed email, and live, the identity check.
+  - **Waiting on the issuer:** a card shows as active only once the issuer confirms it. An unclear create stays `creating`, and an unclear close stays `terminating`. The `cards` job (and the issuer's `virtualcard.created`, `virtualcard.terminated`, `virtualcard.expiration` and `virtualcard.regularized` notifications) reads them back by issuer ID or our reference. After 30 minutes with no record at the issuer, a card is failed.
+  - **Card programmes** (`CardProgramsService`): admin `GET /v1/admin/cards/programs` (finance, operations, support) and `PUT /v1/admin/cards/programs/:issuer/:country/:mode` (finance, step-up, audited `card_program.changed`). Test mode with the sandbox issuer falls back to the defaults when none is saved.
+  - **Notices:** `customer.card.holder_updated`, `customer.card.ready`, `customer.card.failed`, `customer.card.frozen`, `customer.card.terminated`.
+  - **Account deletion** is blocked while a live card is open (`account_has_cards`).
+  - Card fees and loads come with phase 3.
+- **Next, phase 3:** loading and unloading cards (the creation fee, funding with FX from withdrawable money), transactions to the ledger, reconciliation and the float.
 
 ## Contents
 

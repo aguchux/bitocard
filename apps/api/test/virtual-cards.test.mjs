@@ -1,10 +1,11 @@
-// Virtual cards, phase 1 (docs/BITOCARD_VIRTUAL_CARDS_PLAN.md): the sandbox issuer, the card ledger accounts, choosing
+// Virtual cards (docs/BITOCARD_VIRTUAL_CARDS_PLAN.md). Phase 1: the sandbox issuer, the card ledger accounts, choosing
 // an issuer, Bitnob's signed client and Test connection, and issuers' notifications (verified, stored sealed once,
-// dispatched to their handler, kept when nothing handles them yet).
+// dispatched to their handler, kept when nothing handles them yet). Phase 2: store customers enrolling and their cards'
+// lives (made, frozen, unfrozen, details shown, closed, archived), card programmes and the cards job's read-backs.
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
-import { adminClient, fakeService, resellerClient, startApp } from './helpers.mjs';
+import { adminClient, fakeService, lastEmailCode, resellerClient, startApp } from './helpers.mjs';
 
 let server;
 let bitnob;
@@ -30,6 +31,8 @@ before(async () => {
   server = await startApp({
     env: {
       CRON_SECRET: 'cron-secret',
+      // bitocard.com's own store in its sandbox, so its customers' cards come from BitoCard's sandbox issuer.
+      CHECKOUT_SANDBOX: 'on',
       BITNOB_CLIENT_ID: 'bitnob-client',
       BITNOB_CLIENT_SECRET: 'bitnob-secret',
       BITNOB_WEBHOOK_SECRET: 'bitnob-webhook-secret',
@@ -251,5 +254,218 @@ describe('issuers’ notifications', () => {
     assert.equal(bitnobWebhookValid(undefined, body, sign(body)), false);
     assert.equal(bitnobWebhookValid('bitnob-webhook-secret', body, sign(body)), true);
     assert.equal(bitnobWebhookValid('bitnob-webhook-secret', body, sign(body).toUpperCase()), true);
+  });
+});
+
+/** A bitocard.com customer with a confirmed email and a transaction PIN. */
+function shopperClient() {
+  let token = null;
+  let pin = null;
+  const request = async (method, path, body, { withPin = true } = {}) => {
+    const res = await fetch(`${server.base}${path}`, {
+      method,
+      headers: {
+        ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+        ...(token ? { 'bitocard-customer-session': token } : {}),
+        ...(token && pin && withPin ? { 'bitocard-transaction-pin': pin } : {}),
+        ...(method !== 'GET' ? { 'idempotency-key': `vc-${Date.now()}-${Math.random()}` } : {}),
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+    const text = await res.text();
+    const json = text ? JSON.parse(text) : null;
+    if (json?.session?.token) token = json.session.token;
+    return { status: res.status, json };
+  };
+  return {
+    get: path => request('GET', path),
+    post: (path, body = {}, options) => request('POST', path, body, options),
+    patch: (path, body = {}) => request('PATCH', path, body),
+    pin: value => (pin = value),
+  };
+}
+
+let shoppers = 0;
+async function shopper(name = 'Ada Okafor') {
+  const browser = shopperClient();
+  const email = `cards${(shoppers += 1)}-${Date.now()}@example.com`;
+  const signup = await browser.post('/v1/store/account/signup', { name, email, password: 'correct horse battery', country: 'NG' });
+  assert.equal(signup.status, 201, JSON.stringify(signup.json));
+  await browser.post('/v1/store/account/email/verify', { code: await lastEmailCode(server.app, email) });
+  assert.equal((await browser.post('/v1/store/account/transaction-pin/code')).status, 200);
+  assert.equal((await browser.post('/v1/store/account/transaction-pin', { code: await lastEmailCode(server.app, email), pin: '246802' })).status, 200);
+  browser.pin('246802');
+  return { browser, id: signup.json.customer.id, email };
+}
+
+const details = { consent: true, date_of_birth: '1990-04-12', id_type: 'bvn', id_number: '22233344455', address_line1: '12 Allen Avenue', city: 'Ikeja', state: 'Lagos' };
+
+describe('store customers’ cards', () => {
+  test('nothing is offered while the switch is off', async () => {
+    const { browser } = await shopper();
+    const summary = await browser.get('/v1/store/cards');
+    assert.equal(summary.status, 200);
+    assert.equal(summary.json.available, false);
+    assert.equal(summary.json.reason, 'cards_not_enabled');
+    const refused = await browser.post('/v1/store/cards/cardholder', details);
+    assert.equal(refused.status, 403);
+    assert.equal(refused.json.error.code, 'cards_not_enabled');
+  });
+
+  test('enrolling, then a card made, frozen, unfrozen, its details shown, closed once empty and archived', async () => {
+    await prisma.featureSwitch.create({ data: { key: 'virtual_cards', enabled: true } });
+    const { browser, id } = await shopper();
+    const offered = (await browser.get('/v1/store/cards')).json;
+    assert.equal(offered.available, true);
+    assert.equal(offered.program.fees.creation, 300);
+    assert.equal(offered.cardholder, null);
+
+    assert.equal((await browser.post('/v1/store/cards/cardholder', { ...details, consent: false })).json.error.code, 'consent_required');
+    const noBirthday = await browser.post('/v1/store/cards/cardholder', { ...details, date_of_birth: undefined });
+    assert.equal(noBirthday.json.error.param, 'date_of_birth');
+    assert.equal((await browser.post('/v1/store/cards', {})).json.error.code, 'cardholder_required');
+
+    const holder = await browser.post('/v1/store/cards/cardholder', details);
+    assert.equal(holder.status, 200, JSON.stringify(holder.json));
+    assert.equal(holder.json.status, 'approved');
+    // Identity details went to the issuer and were not kept.
+    const stored = await prisma.cardholder.findFirstOrThrow({ where: { customerId: id } });
+    assert.ok(!JSON.stringify(stored).includes('22233344455'));
+    assert.equal((await browser.post('/v1/store/cards/cardholder', details)).json.id, holder.json.id, 'asking again returns the same holder');
+
+    // Making a card takes the transaction PIN.
+    assert.equal((await browser.post('/v1/store/cards', { label: 'Shopping' }, { withPin: false })).status, 403);
+    const made = await browser.post('/v1/store/cards', { label: 'Shopping' });
+    assert.equal(made.status, 201, JSON.stringify(made.json));
+    const card = made.json;
+    assert.equal(card.status, 'active');
+    assert.match(card.last4, /^\d{4}$/);
+    assert.equal(card.label, 'Shopping');
+    assert.equal(card.balance, 0);
+    assert.ok(await prisma.notification.findFirst({ where: { customerId: id, type: 'customer.card.ready' } }));
+
+    const frozen = await browser.post(`/v1/store/cards/${card.id}/freeze`);
+    assert.equal(frozen.json.status, 'frozen');
+    assert.equal(frozen.json.frozen_by, 'you');
+    assert.equal((await browser.post(`/v1/store/cards/${card.id}/unfreeze`)).json.status, 'active');
+
+    // Details: made-up sandbox ones matching the card, each showing recorded and the holder told; ten a day.
+    const shown = await browser.post(`/v1/store/cards/${card.id}/reveal`);
+    assert.equal(shown.status, 200, JSON.stringify(shown.json));
+    assert.equal(shown.json.kind, 'sandbox');
+    assert.ok(shown.json.number.endsWith(card.last4));
+    assert.ok(await prisma.notification.findFirst({ where: { customerId: id, type: 'customer.security.card_revealed' } }));
+    assert.equal((await browser.post(`/v1/store/cards/${card.id}/reveal`, {}, { withPin: false })).status, 403);
+    for (let i = 1; i < 10; i += 1) assert.equal((await browser.post(`/v1/store/cards/${card.id}/reveal`)).status, 200);
+    const limited = await browser.post(`/v1/store/cards/${card.id}/reveal`);
+    assert.equal(limited.status, 429);
+    assert.equal(limited.json.error.code, 'reveal_limit_reached');
+    assert.equal(await prisma.cardReveal.count({ where: { cardId: card.id } }), 10);
+
+    assert.equal((await browser.patch(`/v1/store/cards/${card.id}`, { label: 'Subscriptions' })).json.label, 'Subscriptions');
+
+    // A card with money on it cannot be closed (until phase 3 moves it to the wallet first).
+    await ledger.post({
+      mode: 'test',
+      type: 'card_fund',
+      reference: `card_fund:test:${card.id}`,
+      description: 'Test load',
+      lines: [
+        { account: { kind: 'card_float', currency: 'USD', provider: 'sandbox' }, debit: 1_000n },
+        { account: { kind: 'card_balance', currency: 'USD', cardId: card.id }, credit: 1_000n },
+      ],
+    });
+    assert.equal((await browser.get(`/v1/store/cards/${card.id}`)).json.balance, 1_000);
+    assert.equal((await browser.post(`/v1/store/cards/${card.id}/terminate`)).json.error.code, 'card_has_balance');
+    await ledger.post({
+      mode: 'test',
+      type: 'card_unload',
+      reference: `card_unload:test:${card.id}`,
+      description: 'Test unload',
+      lines: [
+        { account: { kind: 'card_balance', currency: 'USD', cardId: card.id }, debit: 1_000n },
+        { account: { kind: 'card_float', currency: 'USD', provider: 'sandbox' }, credit: 1_000n },
+      ],
+    });
+
+    assert.equal((await browser.post(`/v1/store/cards/${card.id}/archive`, { archived: true })).json.error.code, 'card_not_closed');
+    const closed = await browser.post(`/v1/store/cards/${card.id}/terminate`);
+    assert.equal(closed.json.status, 'terminated');
+    assert.ok(closed.json.terminated_at);
+    assert.ok(await prisma.notification.findFirst({ where: { customerId: id, type: 'customer.card.terminated' } }));
+    assert.equal((await browser.post(`/v1/store/cards/${card.id}/archive`, { archived: true })).json.archived, true);
+    const list = (await browser.get('/v1/store/cards')).json;
+    assert.equal(list.cards.length, 0);
+    assert.equal(list.archived_count, 1);
+    assert.equal((await browser.get('/v1/store/cards?archived=true')).json.cards.length, 1);
+  });
+
+  test('a card frozen by BitoCard stays frozen for its holder; at most three cards at a time', async () => {
+    const { browser } = await shopper();
+    await browser.post('/v1/store/cards/cardholder', details);
+    const cards = [];
+    for (let i = 0; i < 3; i += 1) cards.push((await browser.post('/v1/store/cards', {})).json);
+    const fourth = await browser.post('/v1/store/cards', {});
+    assert.equal(fourth.status, 409);
+    assert.equal(fourth.json.error.code, 'card_limit_reached');
+    assert.equal((await browser.get('/v1/store/cards')).json.cards_left, 0);
+
+    await prisma.card.update({ where: { id: cards[0].id }, data: { status: 'frozen', frozenBy: 'admin' } });
+    const shown = (await browser.get(`/v1/store/cards/${cards[0].id}`)).json;
+    assert.equal(shown.frozen_by, 'bitocard');
+    assert.equal(shown.can_unfreeze, false);
+    assert.equal((await browser.post(`/v1/store/cards/${cards[0].id}/unfreeze`)).json.error.code, 'card_frozen_by_bitocard');
+    assert.equal((await browser.post(`/v1/store/cards/${cards[0].id}/terminate`)).json.error.code, 'card_frozen_by_bitocard');
+
+    // Another customer's card is no card at all.
+    const other = await shopper();
+    assert.equal((await other.browser.get(`/v1/store/cards/${cards[1].id}`)).status, 404);
+  });
+
+  test('a refused holder may try again and gets no card meanwhile', async () => {
+    const { browser } = await shopper('Ada Reject');
+    const refused = await browser.post('/v1/store/cards/cardholder', details);
+    assert.equal(refused.json.status, 'rejected');
+    assert.equal(refused.json.can_retry, true);
+    assert.equal((await browser.post('/v1/store/cards', {})).json.error.code, 'cardholder_required');
+  });
+
+  test('the cards job reads back a card the issuer had not confirmed, by our reference', async () => {
+    const { browser, id } = await shopper();
+    await browser.post('/v1/store/cards/cardholder', details);
+    const holder = await prisma.cardholder.findFirstOrThrow({ where: { customerId: id } });
+    const card = await prisma.card.create({
+      data: { cardholderId: holder.id, resellerId: holder.resellerId, mode: 'test', issuer: 'sandbox', reference: `bc_vc_unclear${Date.now()}`, status: 'creating', updatedAt: new Date(Date.now() - 60_000) },
+    });
+    await prisma.$executeRaw`UPDATE "cards" SET "updated_at" = now() - interval '2 minutes' WHERE "id" = ${card.id}::uuid`;
+    assert.equal((await browser.get('/v1/store/cards')).json.cards.find(item => item.id === card.id).status, 'creating');
+    const run = await runCards();
+    assert.ok(run.result.ready >= 1, JSON.stringify(run.result));
+    const after = await prisma.card.findUniqueOrThrow({ where: { id: card.id } });
+    assert.equal(after.status, 'active');
+    assert.ok(after.issuerCardId?.startsWith('sbx_card_'));
+    assert.match(after.last4, /^\d{4}$/);
+  });
+});
+
+describe('card programmes', () => {
+  test('finance sets a market’s programme after step-up; others read it; nonsense limits are refused', async () => {
+    const finance = await adminClient(server, ['finance']);
+    const saved = await finance.put('/v1/admin/cards/programs/sandbox/NG/test', { enabled: true, creation_fee_cents: 250, funding_fee_bps: 100, max_cards_per_holder: 2 });
+    assert.equal(saved.status, 200, JSON.stringify(saved.json));
+    assert.equal(saved.json.fees.creation, 250);
+    assert.equal(saved.json.max_cards_per_holder, 2);
+    const support = await adminClient(server, ['support']);
+    assert.ok((await support.get('/v1/admin/cards/programs')).json.data.some(item => item.country === 'NG' && item.issuer === 'sandbox'));
+    assert.equal((await support.put('/v1/admin/cards/programs/sandbox/NG/test', { enabled: false })).status, 403);
+    const nonsense = await finance.put('/v1/admin/cards/programs/sandbox/NG/test', { min_load_cents: 900_000, max_balance_cents: 1_000 });
+    assert.equal(nonsense.status, 400);
+    assert.equal((await finance.get('/v1/admin/cards/programs')).json.data.find(item => item.country === 'NG').fees.creation, 250, 'a refused change leaves the programme as it was');
+    assert.ok(await prisma.auditLog.findFirst({ where: { action: 'card_program.changed', targetId: saved.json.id } }));
+
+    // Customers see the saved programme.
+    const { browser } = await shopper();
+    assert.equal((await browser.get('/v1/store/cards')).json.program.fees.creation, 250);
+    await prisma.cardProgram.deleteMany({ where: { issuer: 'sandbox', country: 'NG', mode: 'test' } });
   });
 });
