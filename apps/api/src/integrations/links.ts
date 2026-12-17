@@ -42,6 +42,7 @@ export const integrationLinks: Record<string, IntegrationLink[]> = {
   paystack: [signUp('https://dashboard.paystack.com/#/signup'), keys('https://dashboard.paystack.com/#/settings/developers', 'API keys and webhooks'), docs('https://paystack.com/docs/api/transaction/')],
   paypal: [signUp('https://www.paypal.com/bizsignup/'), keys('https://developer.paypal.com/dashboard/applications/live', 'Apps & Credentials'), docs('https://developer.paypal.com/docs/api/orders/v2/')],
   bitnob: [signUp('https://bitnob.com'), docs('https://www.bitnob.dev/docs/card-issuing/card-issuance'), { label: 'Authentication', url: 'https://www.bitnob.dev/api-reference/authentication/authentication' }],
+  kora_cards: [signUp('https://merchants.korapay.com/auth/signup'), docs('https://developers.korapay.com/docs/issue-virtual-cards'), { label: 'Webhooks', url: 'https://developers.korapay.com/docs/webhooks' }],
   tremendous: [signUp('https://app.tremendous.com/signup'), keys('https://app.tremendous.com/team/developers', 'API keys'), docs('https://developers.tremendous.com/reference/create-order')],
   monnify: [signUp('https://app.monnify.com/create-account'), keys('https://app.monnify.com/developer'), docs('https://developers.monnify.com/')],
   exchange_rates: [signUp('https://openexchangerates.org/signup'), keys('https://openexchangerates.org/account/app-ids', 'Get an App ID'), docs('https://docs.openexchangerates.org/')],

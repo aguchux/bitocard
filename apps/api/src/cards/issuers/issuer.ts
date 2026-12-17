@@ -41,6 +41,23 @@ export interface CardholderInput {
     annualIncome: string | null;
     expectedMonthlyVolume: string | null;
   };
+  /**
+   * The photos some issuers check themselves (Kora: a selfie, the ID's front and back, already uploaded to the issuer
+   * and named by its references, and the ID image). Passed straight through, never stored.
+   */
+  documents?: {
+    gender: 'male' | 'female';
+    selfieReference: string;
+    /** The photo ID (not the BVN): its type, number, issuing country and images. */
+    identity: {
+      type: 'nin' | 'voters_card' | 'drivers_licence' | 'passport';
+      number: string;
+      country: string;
+      imageBase64: string;
+      frontReference: string;
+      backReference: string;
+    };
+  };
 }
 
 export interface BusinessCardholderInput {

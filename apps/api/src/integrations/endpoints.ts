@@ -38,6 +38,8 @@ const addresses: Record<string, Address[]> = {
   tremendous: [{ key: 'TREMENDOUS_API_URL', live: 'https://api.tremendous.com/api/v2', sandbox: 'https://testflight.tremendous.com/api/v2' }],
   // Bitnob's sandbox and production share one address; the credentials decide.
   bitnob: [{ key: 'BITNOB_API_URL', live: 'https://api.bitnob.com', sandbox: 'https://api.bitnob.com' }],
+  // Kora's test keys (sk_test_…) use the live address too.
+  kora_cards: [{ key: 'KORA_API_URL', live: 'https://api.korapay.com/merchant', sandbox: 'https://api.korapay.com/merchant' }],
 };
 
 /** Each integration's Sandbox switch. */
@@ -56,6 +58,7 @@ export const sandboxSwitches = {
   paypal: 'PAYPAL_SANDBOX',
   tremendous: 'TREMENDOUS_SANDBOX',
   bitnob: 'BITNOB_SANDBOX',
+  kora_cards: 'KORA_SANDBOX',
 } as const satisfies Record<string, keyof AppConfig>;
 
 type Config = Partial<Record<keyof AppConfig, unknown>>;

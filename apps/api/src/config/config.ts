@@ -213,6 +213,14 @@ export const configSchema = z.object({
   BITNOB_API_URL: z.string().url().default('https://api.bitnob.com'),
   /** on: sandbox credentials, for Test connection only; Bitnob is never used for live cards. */
   BITNOB_SANDBOX: flag.prefault('off'),
+  /** Kora (Korapay, virtual cards): the secret key (sk_test_… or sk_live_…); it also signs Kora's notifications. */
+  KORA_SECRET_KEY: z.string().optional(),
+  /** Kora's card brand for new cards: mastercard (Kora's default) or visa. */
+  KORA_CARD_BRAND: z.enum(['mastercard', 'visa']).default('mastercard'),
+  /** Kora's test and live keys share one address; the key decides. Leave at the default. */
+  KORA_API_URL: z.string().url().default('https://api.korapay.com/merchant'),
+  /** on: Kora's test key, for Test connection and BitoCard's test mode only; Kora is never used for live cards. */
+  KORA_SANDBOX: flag.prefault('off'),
   /** Below this float at the card issuer (US dollars), new cards and loads pause and finance is told. */
   CARD_FLOAT_MIN_USD: z.coerce.number().int().min(0).max(1_000_000).default(500),
   /** Where the payment page sends the payer back to when the caller gives no return_url. */

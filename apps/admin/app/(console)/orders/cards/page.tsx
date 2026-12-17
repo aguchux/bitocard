@@ -459,6 +459,8 @@ function Cards() {
             <option value="sandbox">BitoCard sandbox</option>
             <option value="bitnob">Bitnob</option>
             <option value="bitnob_sandbox">Bitnob sandbox</option>
+            <option value="kora">Kora</option>
+            <option value="kora_sandbox">Kora sandbox</option>
           </Select>
         </Field>
         <Field label="Amount sent (US$)" htmlFor={`${filterId}-amount`}>
@@ -553,6 +555,8 @@ function ProgramDialog({ program, defaults, mode, onClose }: { program: AdminCar
             <option value="sandbox">BitoCard sandbox</option>
             <option value="bitnob">Bitnob</option>
             <option value="bitnob_sandbox">Bitnob sandbox</option>
+            <option value="kora">Kora</option>
+            <option value="kora_sandbox">Kora sandbox</option>
           </Select>
         </Field>
         <Field label="Card network" htmlFor={`${id}-brand`}>

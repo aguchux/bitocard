@@ -106,6 +106,10 @@ const integrationKeyList = [
   'BITNOB_CARD_PROGRAM',
   'BITNOB_API_URL',
   'BITNOB_SANDBOX',
+  'KORA_SECRET_KEY',
+  'KORA_CARD_BRAND',
+  'KORA_API_URL',
+  'KORA_SANDBOX',
   'CARD_FLOAT_MIN_USD',
   'CHECKOUT_SANDBOX',
   'PAYMENT_TIMEOUT_MINUTES',
@@ -455,6 +459,21 @@ const platformGroups: Array<Omit<IntegrationGroup, 'section' | 'adapterReady'>> 
       field('CARD_FLOAT_MIN_USD', 'Float alert (US$)', { kind: 'number', help: 'Below this balance at Bitnob, new cards and loads pause and finance is told.' }),
       field('BITNOB_SANDBOX', 'Sandbox', { kind: 'flag', help: 'On: sandbox credentials. BitoCard’s test mode then makes people’s cards at Bitnob’s sandbox (no real money; business cards stay on BitoCard’s own sandbox), and Bitnob is not used for live cards. Off: live. Bitnob’s sandbox and production share one address; one webhook address serves whichever is in use.' }),
       field('BITNOB_API_URL', 'API address override', { kind: 'url', help: 'Leave as the default (api.bitnob.com, both environments).' }),
+    ],
+  },
+  {
+    id: 'kora_cards',
+    name: 'Virtual cards (Kora)',
+    description:
+      'A second card issuer for BitoCard’s prepaid US dollar virtual cards (Korapay’s card issuing): cardholders checked by Kora, cards made, loaded and unloaded from BitoCard’s Kora issuing balance. Not used for new cards yet. Customers never see Kora’s name.',
+    webhookPath: '/v1/webhooks/cards/kora',
+    fields: [
+      secret('KORA_SECRET_KEY', 'Secret key', {
+        help: 'Kora dashboard > Settings > API Configuration: the secret key (sk_test_… with the Sandbox switch on, sk_live_… off). It also signs Kora’s notifications, so set the webhook URL there to https://api.bitocard.com/v1/webhooks/cards/kora.',
+      }),
+      field('KORA_CARD_BRAND', 'Card brand', { help: 'mastercard (Kora’s default) or visa, as agreed with Kora.' }),
+      field('KORA_SANDBOX', 'Sandbox', { kind: 'flag', help: 'On: Kora’s test key, for Test connection and BitoCard’s test mode; Kora is not used for live cards. Off: the live key. Both share one address.' }),
+      field('KORA_API_URL', 'API address override', { kind: 'url', help: 'Leave as the default (api.korapay.com/merchant, both environments).' }),
     ],
   },
   {

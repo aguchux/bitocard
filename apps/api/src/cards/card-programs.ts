@@ -54,7 +54,7 @@ export class CardProgramsService {
     const saved = await this.prisma.cardProgram.findUnique({ where: { issuer_country_mode: { issuer, country, mode } } });
     if (saved) return saved;
     // Test mode needs no saved programme with a sandbox issuer: BitoCard's own, or Bitnob's sandbox.
-    if (mode === 'test' && (issuer === 'sandbox' || issuer === 'bitnob_sandbox')) return { id: null, issuer, country, mode, ...defaults };
+    if (mode === 'test' && (issuer === 'sandbox' || issuer === 'bitnob_sandbox' || issuer === 'kora_sandbox')) return { id: null, issuer, country, mode, ...defaults };
     return null;
   }
 

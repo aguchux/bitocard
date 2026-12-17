@@ -14,6 +14,7 @@ import { ProductOnly } from '../products/product.js';
 import { inSandbox } from '../integrations/endpoints.js';
 import { bitnobNotice, bitnobWebhookValid } from './issuers/bitnob.js';
 import type { IssuerNotice } from './issuers/issuer.js';
+import { koraNotice, koraWebhookValid } from './issuers/kora.js';
 
 /** After the first try (straight after receipt): 1 minute, 5 minutes, 30 minutes, 2 hours, 6 hours, 1 day. */
 export const cardWebhookRetryMs = [60_000, 5 * 60_000, 30 * 60_000, 2 * 3600_000, 6 * 3600_000, 24 * 3600_000];
@@ -68,6 +69,13 @@ export class CardWebhooksService {
     }
     // Bitnob's sandbox and live share one address: the credentials in use say which cards it is about.
     return this.store(inSandbox(this.integrations.config, 'bitnob') ? 'bitnob_sandbox' : 'bitnob', rawBody!, bitnobNotice(payload));
+  }
+
+  /** Kora signs with its secret key over the body's `data`; its test and live keys say which cards it is about. */
+  async receiveKora(rawBody: Buffer | undefined, signature: string | undefined) {
+    if (!koraWebhookValid(this.integrations.config.KORA_SECRET_KEY, rawBody, signature)) throw untrusted();
+    const payload = JSON.parse(rawBody!.toString('utf8')) as unknown;
+    return this.store(inSandbox(this.integrations.config, 'kora_cards') ? 'kora_sandbox' : 'kora', rawBody!, koraNotice(payload));
   }
 
   private async store(issuer: string, rawBody: Buffer, notice: IssuerNotice) {
@@ -179,5 +187,11 @@ export class CardWebhooksController {
   @HttpCode(HttpStatus.OK)
   bitnob(@Req() req: Request & { rawBody?: Buffer }) {
     return this.webhooks.receiveBitnob(req.rawBody, req.get('x-bitnob-signature'));
+  }
+
+  @Post('kora')
+  @HttpCode(HttpStatus.OK)
+  kora(@Req() req: Request & { rawBody?: Buffer }) {
+    return this.webhooks.receiveKora(req.rawBody, req.get('x-korapay-signature'));
   }
 }

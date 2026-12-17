@@ -6,6 +6,8 @@ import { IntegrationsService } from '../integrations/integrations.service.js';
 import { BitnobClient } from './issuers/bitnob.js';
 import { BitnobCardIssuer, type BitnobProgram } from './issuers/bitnob.issuer.js';
 import type { CardIssuer } from './issuers/issuer.js';
+import { KoraClient, koraTestKey } from './issuers/kora.js';
+import { KoraCardIssuer } from './issuers/kora.issuer.js';
 import { SandboxCardIssuer } from './issuers/sandbox.issuer.js';
 
 /** Why live cards cannot be made: no issuer set up, still in its sandbox, or BitoCard's adapter not built yet. */
@@ -19,6 +21,8 @@ export type IssuerUnavailable = 'issuer_not_configured' | 'issuer_in_sandbox' | 
  *   (sandbox first, docs/BITOCARD_VIRTUAL_CARDS_PLAN.md phase 6b), else BitoCard's own sandbox issuer. Never real money.
  * - Live: unavailable until Bitnob's sandbox has been tried end to end and its contract signed (phase 0).
  * - Business cards: BitoCard's sandbox in test mode only; Bitnob's business cards need its corporate KYB.
+ * - Kora (`kora_sandbox`, `kora`): its adapter is built but makes no new cards yet (its cardholder check needs a selfie
+ *   and ID images uploaded to Kora first); `byCode` finds cards made with it.
  */
 @Injectable()
 export class CardIssuers {
@@ -51,7 +55,29 @@ export class CardIssuers {
     const sandboxed = inSandbox(this.integrations.config, 'bitnob');
     if (code === 'bitnob_sandbox') return sandboxed ? this.bitnobIssuer('sandbox') : null;
     if (code === 'bitnob') return sandboxed ? null : this.bitnobIssuer('live');
+    if (code === 'kora_sandbox' || code === 'kora') {
+      const environment = code === 'kora_sandbox' ? 'sandbox' : 'live';
+      return inSandbox(this.integrations.config, 'kora_cards') === (environment === 'sandbox') ? this.koraIssuer(environment) : null;
+    }
     return null;
+  }
+
+  /** The code a Kora notification belongs to, by which key is in use. */
+  koraCode() {
+    return inSandbox(this.integrations.config, 'kora_cards') ? 'kora_sandbox' : 'kora';
+  }
+
+  private koraIssuer(environment: 'live' | 'sandbox') {
+    const client = this.kora(environment);
+    return client ? new KoraCardIssuer(client, environment, this.integrations.config.KORA_CARD_BRAND ?? 'mastercard') : null;
+  }
+
+  /** Kora's client with BitoCard's secret key; never a test key for live cards. */
+  kora(environment: 'live' | 'sandbox' = inSandbox(this.integrations.config, 'kora_cards') ? 'sandbox' : 'live') {
+    const config = this.integrations.config;
+    const key = config.KORA_SECRET_KEY?.trim();
+    if (!key || (environment === 'live' && koraTestKey(key))) return null;
+    return new KoraClient(key, urlsFor(config, environment).KORA_API_URL);
   }
 
   /** The code a Bitnob notification belongs to, by which environment its credentials are for. */

@@ -22,6 +22,7 @@ import { GithubIssues } from '../support/github.js';
 import { Prestmit } from '../gift-card-sales/prestmit.js';
 import { TremendousClient, tremendousProducts } from '../payouts/tremendous.js';
 import { BitnobClient } from '../cards/issuers/bitnob.js';
+import { KoraClient, koraTestKey } from '../cards/issuers/kora.js';
 import { IssuerError } from '../cards/issuers/issuer.js';
 import { africasTalkingBalance } from '../notifications/africas-talking-sms.js';
 
@@ -30,7 +31,7 @@ type Submitted = string | number | boolean | null;
 
 const maxValueLength = 4000;
 /** Platform integrations with their own Test connection check (not a connectable adapter). */
-const ownTests = new Set(['domains', 'store_hosts', 'sms_africas_talking', 'tremendous', 'bitnob']);
+const ownTests = new Set(['domains', 'store_hosts', 'sms_africas_talking', 'tremendous', 'bitnob', 'kora_cards']);
 const notFound = () => new ApiError(HttpStatus.NOT_FOUND, 'not_found_error', 'resource_missing', 'No such integration.');
 const invalidValue = (key: string, message: string) => new ApiError(HttpStatus.BAD_REQUEST, 'invalid_request_error', 'invalid_value', message, `values.${key}`);
 
@@ -75,6 +76,7 @@ export class IntegrationsAdminService {
     if (group.id === 'prestmit') return this.testPrestmit(adminId);
     if (group.id === 'tremendous') return this.testTremendous(adminId);
     if (group.id === 'bitnob') return this.testBitnob(adminId);
+    if (group.id === 'kora_cards') return this.testKora(adminId);
     const integration = connectable(groupId);
     if (!integration) {
       throw new ApiError(HttpStatus.BAD_REQUEST, 'invalid_request_error', 'integration_not_testable', `${group.name} cannot be tested yet: BitoCard’s adapter for it is still to be built.`);
@@ -141,6 +143,33 @@ export class IntegrationsAdminService {
     }
     await this.audit.record({ actorId: adminId || null, action: 'integration.tested', targetType: 'integration', targetId: 'bitnob', before: null, after: { environment, ok } });
     return { object: 'integration_test' as const, integration: 'bitnob', environment, ok, message, tested_at: new Date().toISOString() };
+  }
+
+  /**
+   * Kora: reads BitoCard's active cards (a harmless read) with the secret key, and reports a key of the wrong kind for
+   * the Sandbox switch (sk_test_… with it off, sk_live_… with it on), as both share one address.
+   */
+  private async testKora(adminId: string) {
+    await this.integrations.refresh(true);
+    const config = this.integrations.config;
+    const environment = inSandbox(config, 'kora_cards') ? ('sandbox' as const) : ('live' as const);
+    const key = config.KORA_SECRET_KEY?.trim();
+    let ok = false;
+    let message: string | null = null;
+    if (!key) message = 'Set the secret key first.';
+    else if (koraTestKey(key) !== (environment === 'sandbox')) message = `This is a ${koraTestKey(key) ? 'test' : 'live'} key but the Sandbox switch is ${environment === 'sandbox' ? 'on' : 'off'}: change one of them.`;
+    else {
+      try {
+        const active = await new KoraClient(key, urlsFor(config, environment).KORA_API_URL).activeCards();
+        ok = true;
+        message = `Signed in to Kora’s card issuing. Active cards: ${active ?? 'not reported'}. Kora reports no issuing balance through its API: follow it on Kora’s dashboard.`;
+      } catch (error) {
+        const detail = error instanceof Error ? error.message.replace(/^kora: /, '') : 'unknown error';
+        message = error instanceof IssuerError && error.definite ? `Kora refused this key (${detail}). Card issuing must be enabled on the account.` : `Could not reach Kora (${detail}). Try again in a moment.`;
+      }
+    }
+    await this.audit.record({ actorId: adminId || null, action: 'integration.tested', targetType: 'integration', targetId: 'kora_cards', before: null, after: { environment, ok } });
+    return { object: 'integration_test' as const, integration: 'kora_cards', environment, ok, message, tested_at: new Date().toISOString() };
   }
 
   /** Tremendous: the balance funding source (active, allowed for API orders) and what it holds; sends nothing. */
