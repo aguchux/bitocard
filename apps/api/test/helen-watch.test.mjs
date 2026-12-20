@@ -232,6 +232,60 @@ describe("Helen's watch", () => {
     await prisma.helenSettings.update({ where: { id: 1 }, data: { minScore: 5, aiMinScore: 70 } });
   });
 
+  test('an account an admin marks for deletion has its money moved to the fraud reserve, then is deleted at the next run; unblocking gives it back', async () => {
+    const ledger = server.app.get((await import('../dist/ledger/ledger.service.js')).LedgerService);
+    const closures = server.app.get((await import('../dist/email-domains/accounts.js')).EmailDomainAccountsService);
+    const reserveBalance = async () => (await prisma.ledgerAccount.findFirst({ where: { kind: 'fraud_reserve', mode: 'live', currency: 'NGN' } }))?.balanceMinor ?? 0n;
+    const wallet = async shopper => (await prisma.ledgerAccount.findFirst({ where: { customerId: shopper.id, kind: 'customer_wallet', currency: 'NGN', mode: 'live' } }))?.balanceMinor ?? 0n;
+    const fund = (shopper, amount, n) =>
+      ledger.post({
+        mode: 'live',
+        type: 'adjustment',
+        reference: `test-fund:${shopper.id}:${n}`,
+        description: 'Test funds',
+        lines: [
+          { account: { kind: 'adjustments', currency: 'NGN' }, debit: amount },
+          { account: { kind: 'customer_wallet', currency: 'NGN', customerId: shopper.id }, credit: amount },
+        ],
+      });
+    const suspect = await customer('Vvvv Pppp');
+    ai.state.respond = body => (JSON.stringify(body).includes('Vvvv Pppp') ? { text: '{"score": 88, "verdict": "suspicious", "reasons": ["A keyboard-mash name"]}' } : { text: '{"score": 5, "verdict": "clear", "reasons": ["Fine"]}' });
+    await watch.run();
+    const row = await prisma.helenSuspect.findFirstOrThrow({ where: { subjectId: suspect.id } });
+    assert.equal(row.action, 'blocked');
+    await fund(suspect, 300000n, 1);
+    const before = await reserveBalance();
+
+    // Marked for deletion: once due, Helen moves the money and keeps it one run.
+    assert.equal((await operations.post(`/v1/admin/helen/suspects/${row.id}/delete`, { reason: 'Confirmed farming' })).status, 200);
+    await closures.run(new Date(Date.now() + 25 * 60 * 60 * 1000));
+    assert.equal(await wallet(suspect), 0n);
+    assert.equal((await reserveBalance()) - before, 300000n);
+    const closure = await prisma.emailDomainClosure.findFirstOrThrow({ where: { subjectId: suspect.id } });
+    assert.deepEqual([closure.source, closure.keptReason, closure.closedAt], ['admin', 'moved_to_reserve', null]);
+    const credit = await prisma.fraudReserveCredit.findFirstOrThrow({ where: { closureId: closure.id } });
+    assert.match(credit.reason, /marked for deletion by an admin: Confirmed farming/);
+
+    // Unblocked before the next run: the deletion cancelled and the money back.
+    const unblocked = await operations.post(`/v1/admin/helen/suspects/${row.id}/unblock`, { reason: 'Wrong person' });
+    assert.equal(unblocked.status, 200, JSON.stringify(unblocked.json));
+    assert.equal(await wallet(suspect), 300000n);
+    assert.equal(await reserveBalance(), before);
+
+    // Blocked and marked again: moved, then deleted at the next run.
+    await prisma.helenSuspect.update({ where: { id: row.id }, data: { dismissedScore: 0, dismissedAiScore: 0 } });
+    await watch.run();
+    assert.equal((await prisma.helenSuspect.findUniqueOrThrow({ where: { id: row.id } })).action, 'blocked');
+    assert.equal((await operations.post(`/v1/admin/helen/suspects/${row.id}/delete`, { reason: 'Confirmed farming' })).status, 200);
+    await closures.run(new Date(Date.now() + 25 * 60 * 60 * 1000));
+    assert.equal((await prisma.customer.findUniqueOrThrow({ where: { id: suspect.id } })).deletedAt, null);
+    assert.equal(await wallet(suspect), 0n);
+    await closures.run(new Date(Date.now() + 26 * 60 * 60 * 1000));
+    assert.ok((await prisma.customer.findUniqueOrThrow({ where: { id: suspect.id } })).deletedAt);
+    assert.equal((await reserveBalance()) - before, 300000n);
+    assert.equal((await ledger.check()).ok, true);
+  });
+
   test('the settings are operations’, and the watch off finds and blocks nothing', async () => {
     const settings = await support.get('/v1/admin/helen/watch/settings');
     assert.deepEqual([settings.json.watch_enabled, settings.json.min_score, settings.json.ai_review, settings.json.ai_min_score, settings.json.ai_available], [true, 5, true, 70, true]);

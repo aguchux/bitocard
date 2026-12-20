@@ -701,7 +701,7 @@ export class HelenWatchService {
 
   /**
    * An admin, having reviewed Helen's reasons, marks a blocked account for deletion: it stays blocked and is deleted
-   * 24 hours later by the closures job (kept while money or open orders remain). The person is emailed with the time.
+   * 24 hours later by the closures job (money it holds moved to the fraud reserve first, then deleted at the next run; kept while open orders remain). The person is emailed with the time.
    */
   async markForDeletion(actorId: string | null, id: string, input: { reason: string }) {
     const row = await this.row(id);
@@ -784,7 +784,8 @@ export class HelenWatchService {
       data: { status: 'dismissed', action: null, actionDetail: Prisma.DbNull, dismissedScore: row.score, dismissedAiScore: row.aiScore, note: input.reason.trim(), decidedAt: new Date(), decidedById: actorId },
     });
     if (!claimed.count) throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'suspect_changed', 'Another admin has just changed this account. Reload and try again.');
-    const returned = await this.reserve.giveBack(id, actorId, input.reason.trim());
+    const returned =
+      (await this.reserve.giveBack(id, actorId, input.reason.trim())) + (detail.closure_id ? await this.reserve.giveBackClosure(detail.closure_id, actorId, input.reason.trim()) : 0);
     if (detail.emails?.length) await this.prisma.blockedEmail.deleteMany({ where: { emailHash: { in: detail.emails } } });
     if (detail.phones?.length) await this.prisma.blockedRecipient.deleteMany({ where: { phone: { in: detail.phones } } });
     if (row.kind === 'customer') {

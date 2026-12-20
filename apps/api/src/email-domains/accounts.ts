@@ -177,7 +177,7 @@ export class EmailDomainAccountsService {
       if (row.closeAfter > now) continue;
       const blockers = row.kind === 'customer' ? await this.customerBlockers(row.subjectId) : await this.userBlockers(row.subjectId);
       // Money at rest moves to the fraud reserve; the account is deleted at the next run (money arriving meanwhile follows).
-      const onlyMoney = row.source === 'email_domain' && blockers.length > 0 && blockers.every(code => moneyBlockers.has(code));
+      const onlyMoney = blockers.length > 0 && blockers.every(code => moneyBlockers.has(code));
       const moved = onlyMoney ? await this.toReserve(row) : 0;
       if (blockers.length) {
         const keptReason = moved ? 'moved_to_reserve' : blockers.join(',');
@@ -208,7 +208,7 @@ export class EmailDomainAccountsService {
             kind: 'reseller' as const,
             subjectId: item.resellerId,
           }));
-    const reason = `Account on a blocked email domain (${row.domain})`;
+    const reason = row.source === 'admin' ? `Account marked for deletion by an admin${row.reason ? `: ${row.reason}` : ''}` : `Account on a blocked email domain (${row.domain})`;
     let made = 0;
     for (const target of targets) {
       try {
