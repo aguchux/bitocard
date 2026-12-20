@@ -186,4 +186,70 @@ describe('accounts already on a blocked domain', () => {
     // A signed-in session of a closed account no longer works.
     assert.equal((await accounts.run(new Date(now.getTime() + 26 * 60 * 60 * 1000))).closed, 0, 'closed once');
   });
+
+  test('money they hold is moved to the fraud reserve by Helen and they are deleted at the next run; a spared one gets it back', async () => {
+    const { EmailDomainAccountsService } = await import('../dist/email-domains/accounts.js');
+    const { LedgerService } = await import('../dist/ledger/ledger.service.js');
+    const accounts = server.app.get(EmailDomainAccountsService);
+    const ledger = server.app.get(LedgerService);
+    const fund = (owner, kind, currency, amount) =>
+      ledger.post({
+        mode: 'live',
+        type: 'adjustment',
+        reference: `test-fund:${JSON.stringify(owner)}:${kind}:${currency}`,
+        description: 'Test funds',
+        lines: [
+          { account: { kind: 'adjustments', currency }, debit: amount },
+          { account: { kind, currency, ...owner }, credit: amount },
+        ],
+      });
+    const balance = async (owner, kind, currency) => (await prisma.ledgerAccount.findFirst({ where: { ...owner, kind, currency, mode: 'live' } }))?.balanceMinor ?? 0n;
+    const reserve = async currency => (await prisma.ledgerAccount.findFirst({ where: { kind: 'fraud_reserve', mode: 'live', currency } }))?.balanceMinor ?? 0n;
+
+    const domain = `funded-${Date.now()}.example`;
+    assert.equal((await operations.post('/v1/admin/email-domains', { domain, blocked: false })).status, 201);
+    const stamp = Date.now();
+    const shopper = (await customerSignup(`rich-${stamp}@${domain}`)).json.customer;
+    const kept = (await customerSignup(`kept-${stamp}@${domain}`)).json.customer;
+    const owner = await resellerSignup(`seller-${stamp}@${domain}`);
+    const resellerId = owner.json.memberships[0].reseller.id;
+    await fund({ customerId: shopper.id }, 'customer_wallet', 'NGN', 250000n);
+    await fund({ customerId: shopper.id }, 'spin_rewards', 'NGN', 5000n);
+    await fund({ customerId: kept.id }, 'customer_wallet', 'NGN', 40000n);
+    await fund({ resellerId }, 'reseller_funding', 'NGN', 100000n);
+    const before = await reserve('NGN');
+
+    const now = new Date();
+    await accounts.run(now);
+    await prisma.emailDomainClosure.updateMany({ where: { closedAt: null }, data: { sparedAt: now } });
+    assert.equal((await operations.patch(`/v1/admin/email-domains/${domain}`, { blocked: true })).json.blocked, true);
+    assert.equal((await accounts.run(now)).found, 3);
+
+    // Due: the money moves to the reserve, and nothing is deleted in the same run.
+    const due = await accounts.run(new Date(now.getTime() + 25 * 60 * 60 * 1000));
+    assert.deepEqual([due.closed, due.kept], [0, 3]);
+    assert.equal(await balance({ customerId: shopper.id }, 'customer_wallet', 'NGN'), 0n);
+    assert.equal(await balance({ customerId: shopper.id }, 'spin_rewards', 'NGN'), 0n);
+    assert.equal(await balance({ resellerId }, 'reseller_funding', 'NGN'), 0n);
+    assert.equal((await reserve('NGN')) - before, 395000n);
+    const credit = await prisma.fraudReserveCredit.findFirstOrThrow({ where: { subjectId: shopper.id } });
+    assert.deepEqual([credit.suspectId, credit.amountMinor, credit.email, /blocked email domain/.test(credit.reason)], [null, 255000n, `rich-${stamp}@${domain}`, true]);
+    assert.ok(credit.closureId);
+    assert.ok(await prisma.auditLog.findFirst({ where: { action: 'helen.closure_funds_reserved', targetId: resellerId } }));
+    const kepts = (await support.get('/v1/admin/email-domains/accounts?status=kept')).json.data.filter(row => row.domain === domain);
+    assert.ok(kepts.every(row => row.kept_reasons.map(reason => reason.code).join() === 'moved_to_reserve'));
+
+    // An admin spares one before the next run: its money comes back.
+    const keptRow = kepts.find(row => row.email === `kept-${stamp}@${domain}`);
+    assert.equal((await operations.post(`/v1/admin/email-domains/accounts/${keptRow.id}/spare`)).json.status, 'spared');
+    assert.equal(await balance({ customerId: kept.id }, 'customer_wallet', 'NGN'), 40000n);
+
+    // The next run deletes the rest.
+    const next = await accounts.run(new Date(now.getTime() + 26 * 60 * 60 * 1000));
+    assert.equal(next.closed, 2);
+    assert.ok((await prisma.customer.findUniqueOrThrow({ where: { id: shopper.id } })).deletedAt);
+    assert.equal((await prisma.customer.findUniqueOrThrow({ where: { id: kept.id } })).deletedAt, null);
+    assert.equal((await prisma.reseller.findUniqueOrThrow({ where: { id: resellerId } })).status, 'suspended');
+    assert.equal((await reserve('NGN')) - before, 355000n);
+  });
 });

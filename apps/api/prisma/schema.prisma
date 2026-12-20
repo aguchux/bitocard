@@ -5936,6 +5936,8 @@ model HelenSuspect {
 model FraudReserveCredit {
   id           String     @id @default(uuid()) @db.Uuid
   suspectId    String?    @map("suspect_id") @db.Uuid
+  /// The deletion it was taken for, when the account was on a blocked email domain (given back if spared or cleared).
+  closureId    String?    @map("closure_id") @db.Uuid
   /// `customer` or `reseller`.
   kind         String
   subjectId    String     @map("subject_id") @db.Uuid
@@ -5960,6 +5962,7 @@ model FraudReserveCredit {
 
   @@index([subjectId])
   @@index([suspectId])
+  @@index([closureId])
   @@index([createdAt])
   @@map("fraud_reserve_credits")
 }

@@ -12,6 +12,7 @@ import { PrismaService } from '../database/prisma.service.js';
 import type { EmailDomainClosure, Prisma } from '../generated/prisma/client.js';
 import { EmailService, type EmailMessage } from '../notifications/email.service.js';
 import { ProductOnly } from '../products/product.js';
+import { FraudReserveService } from '../helen/fraud-reserve.js';
 import { EmailDomainsService } from './email-domains.service.js';
 
 /** How long an account found on a blocked domain has before it is closed. */
@@ -37,7 +38,7 @@ function message(to: string, subject: string, paragraphs: string[]): EmailMessag
 export function customerWarningEmail(to: string, input: { store: string; domain: string; closeAt: Date }) {
   return message(to, `Your ${input.store} account will be closed in 24 hours`, [
     `Addresses from ${input.domain} are temporary inboxes, which ${input.store} no longer accepts. Your account (${to}) will be closed on ${when(input.closeAt)}, and its personal details removed.`,
-    'Orders you have already made stay on record. If your wallet still holds money, or an order or trade is still open, the account stays open until that is settled.',
+    'Orders you have already made stay on record. Any money left in your wallets is withheld under our terms and the account is then deleted; an order or trade still open is settled first.',
     `You have been signed out and cannot sign in with this address. To keep shopping, sign up again with a permanent address, such as your personal or work email. Questions? Contact ${input.store}'s support.`,
   ]);
 }
@@ -46,14 +47,18 @@ export function resellerWarningEmail(to: string, input: { domain: string; closeA
   return message(to, 'Your Seller HQ account will be closed in 24 hours', [
     `Addresses from ${input.domain} are temporary inboxes, which BitoCard no longer accepts. Your Seller HQ sign-in (${to}) will be closed on ${when(input.closeAt)}.`,
     `You have been signed out and cannot sign in with this address. To keep the account, contact BitoCard support from a permanent address before then, so we can move it to that address for you.`,
-    'If your account still holds money or has open orders or payouts, it is not closed until they are settled.',
+    'Any money left in your account is withheld under our terms and the account is then closed; open orders and payouts are settled first.',
   ]);
 }
 
 const statusOf = (row: EmailDomainClosure): ClosureStatus =>
   row.closedAt ? 'closed' : row.sparedAt ? 'spared' : row.clearedAt ? 'cleared' : row.keptReason ? 'kept' : 'waiting';
 
+/** Blockers that are money at rest: moved to the fraud reserve, then the account is deleted at the next run. */
+const moneyBlockers = new Set(['account_has_money', 'reseller_has_money']);
+
 const keptLabels: Record<string, string> = {
+  moved_to_reserve: 'Money moved to the fraud reserve; deleted at the next run',
   account_has_money: 'Wallet holds money',
   account_has_open_orders: 'Orders still open',
   account_has_gift_card_sales: 'Gift card sale being checked',
@@ -70,9 +75,10 @@ const keptLabels: Record<string, string> = {
  * Accounts already open on an email domain an admin has since blocked: store customers and Seller HQ people. Each one
  * found is signed out everywhere and emailed at once (sign-in on a blocked domain is refused), and closed 24 hours later,
  * unless by then its address is no longer on a blocked domain (support moved it to a permanent address, or the domain
- * was allowed again) or an admin spared it. An account still
- * holding money, or with open orders, trades or payouts, is kept until they are settled (checked again every run), so
- * nothing owed is lost. Closing removes the personal details and signs it out everywhere, keeping orders, payments and
+ * was allowed again) or an admin spared it. Money an account holds (its wallets, a reseller owner's business's
+ * topped-up funds and earnings) is moved into BitoCard's fraud reserve by Helen when it falls due, and the account is
+ * deleted at the next run; open orders, trades, payouts and cards are settled first (checked again every run). Money
+ * taken is given back if the account is spared or cleared before it is deleted. Closing removes the personal details and signs it out everywhere, keeping orders, payments and
  * the ledger (as a customer deleting their own account does); a reseller owner's business is suspended.
  */
 @Injectable()
@@ -85,6 +91,7 @@ export class EmailDomainAccountsService {
     private readonly deletion: AccountDeletionService,
     private readonly email: EmailService,
     private readonly audit: AuditService,
+    private readonly reserve: FraudReserveService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
@@ -162,14 +169,18 @@ export class EmailDomainAccountsService {
       // An admin's deletion (Helen > Suspicious accounts) stands whatever the address; only an admin cancels it.
       const reason = !subject ? 'gone' : row.source !== 'admin' && !(await this.domains.blockedDomain(subject.email)) ? 'address_allowed' : null;
       if (reason) {
-        await this.prisma.emailDomainClosure.updateMany({ where: { id: row.id, closedAt: null }, data: { clearedAt: now, clearedReason: reason, keptReason: null } });
+        const claimed = await this.prisma.emailDomainClosure.updateMany({ where: { id: row.id, closedAt: null }, data: { clearedAt: now, clearedReason: reason, keptReason: null } });
+        if (claimed.count && reason === 'address_allowed') await this.reserve.giveBackClosure(row.id, null, 'The address is no longer on a blocked domain');
         cleared += 1;
         continue;
       }
       if (row.closeAfter > now) continue;
       const blockers = row.kind === 'customer' ? await this.customerBlockers(row.subjectId) : await this.userBlockers(row.subjectId);
+      // Money at rest moves to the fraud reserve; the account is deleted at the next run (money arriving meanwhile follows).
+      const onlyMoney = row.source === 'email_domain' && blockers.length > 0 && blockers.every(code => moneyBlockers.has(code));
+      const moved = onlyMoney ? await this.toReserve(row) : 0;
       if (blockers.length) {
-        const keptReason = blockers.join(',');
+        const keptReason = moved ? 'moved_to_reserve' : blockers.join(',');
         if (keptReason !== row.keptReason) await this.prisma.emailDomainClosure.update({ where: { id: row.id }, data: { keptReason } });
         kept += 1;
         continue;
@@ -183,6 +194,39 @@ export class EmailDomainAccountsService {
       }
     }
     return { closed, kept, cleared };
+  }
+
+  /**
+   * Helen moves the money the account holds into the fraud reserve: a customer's wallets, or each business a Seller HQ
+   * person owns (never a house account). Returns how many credits were made.
+   */
+  private async toReserve(row: EmailDomainClosure) {
+    const targets =
+      row.kind === 'customer'
+        ? [{ kind: 'customer' as const, subjectId: row.subjectId }]
+        : (await this.prisma.resellerMember.findMany({ where: { userId: row.subjectId, role: 'owner', reseller: { house: false } }, select: { resellerId: true } })).map(item => ({
+            kind: 'reseller' as const,
+            subjectId: item.resellerId,
+          }));
+    const reason = `Account on a blocked email domain (${row.domain})`;
+    let made = 0;
+    for (const target of targets) {
+      try {
+        const credits = await this.reserve.sweep({ id: null, ...target }, reason, { closureId: row.id, description: 'Moved to the fraud reserve: account being deleted' });
+        if (!credits.length) continue;
+        made += credits.length;
+        await this.audit.record({
+          actorId: null,
+          action: 'helen.closure_funds_reserved',
+          targetType: target.kind,
+          targetId: target.subjectId,
+          after: { closure_id: row.id, reason, credits: credits.map(item => ({ id: item.id, mode: item.mode, currency: item.currency, amount: Number(item.amountMinor) })) },
+        });
+      } catch (error) {
+        this.logger.warn({ err: error, closureId: row.id }, 'Helen could not move the account’s money to the fraud reserve');
+      }
+    }
+    return made;
   }
 
   /** The account as it is now, or null when it was deleted or disabled meanwhile. */
@@ -208,7 +252,8 @@ export class EmailDomainAccountsService {
     const blockers = new Set<string>();
     for (const { resellerId } of owned) {
       const [money, orders, payouts, team] = await Promise.all([
-        this.prisma.ledgerAccount.count({ where: { resellerId, customerId: null, mode: 'live', balanceMinor: { not: 0n } } }),
+        // Money held (never a debt owed to BitoCard, which stays on the suspended business's records).
+        this.prisma.ledgerAccount.count({ where: { resellerId, customerId: null, mode: 'live', balanceMinor: { gt: 0n }, kind: { not: 'reseller_owed' } } }),
         this.prisma.order.count({ where: { resellerId, status: 'processing' } }),
         this.prisma.payout.count({ where: { resellerId, status: { in: ['pending', 'processing'] } } }),
         this.prisma.resellerMember.count({ where: { resellerId, userId: { not: userId }, user: { status: 'active' } } }),
@@ -329,6 +374,7 @@ export class EmailDomainAccountsService {
     if (row.closedAt) throw new ApiError(HttpStatus.CONFLICT, 'conflict_error', 'account_closed', 'This account was already closed.');
     if (!row.sparedAt) {
       await this.prisma.emailDomainClosure.update({ where: { id }, data: { sparedAt: new Date(), sparedById: actorId } });
+      await this.reserve.giveBackClosure(id, actorId, 'Spared by an admin');
       await this.audit.record({ actorId, action: 'email_domain.account_spared', targetType: row.kind, targetId: row.subjectId, after: { domain: row.domain } });
     }
     return { object: 'email_domain_account' as const, id, status: 'spared' as const };
@@ -362,5 +408,5 @@ export class AdminEmailDomainAccountsController {
   }
 }
 
-@Module({ imports: [CheckoutModule], controllers: [AdminEmailDomainAccountsController], providers: [EmailDomainAccountsService], exports: [EmailDomainAccountsService] })
+@Module({ imports: [CheckoutModule], controllers: [AdminEmailDomainAccountsController], providers: [EmailDomainAccountsService, FraudReserveService], exports: [EmailDomainAccountsService] })
 export class EmailDomainAccountsModule {}

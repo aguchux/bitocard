@@ -115,7 +115,7 @@ export class FraudReserveService {
    * Balances are read with their accounts locked, so exactly what is there moves. Returns the credits made (none when
    * the account holds nothing).
    */
-  async sweep(row: Pick<HelenSuspect, 'id' | 'kind' | 'subjectId'>, reason: string) {
+  async sweep(row: { id: string | null; kind: string; subjectId: string }, reason: string, opts: { closureId?: string; description?: string } = {}) {
     const kind = row.kind as 'customer' | 'reseller';
     const accounts = await this.holdings(kind, row.subjectId);
     if (!accounts.length) return [];
@@ -143,8 +143,8 @@ export class FraudReserveService {
           type: 'fraud_reserve',
           reference,
           resellerId: kind === 'reseller' ? row.subjectId : null,
-          description: 'Moved to the fraud reserve: account flagged for fraud',
-          metadata: { suspect_id: row.id, kind, subject_id: row.subjectId, reason },
+          description: opts.description ?? 'Moved to the fraud reserve: account flagged for fraud',
+          metadata: { suspect_id: row.id, closure_id: opts.closureId ?? null, kind, subject_id: row.subjectId, reason },
           postings: [...sources.map(item => ({ accountId: item.account.id, kind: item.account.kind, amount: item.amount })), { accountId: reserveId, kind: 'fraud_reserve' as AccountKind, amount: -total }],
         };
         await this.ledger.write(tx, entry);
@@ -152,6 +152,7 @@ export class FraudReserveService {
           data: {
             id,
             suspectId: row.id,
+            closureId: opts.closureId ?? null,
             kind,
             subjectId: row.subjectId,
             mode,
@@ -191,7 +192,16 @@ export class FraudReserveService {
    * accounts it came from (a hold's money to the released account). Claimed on the row, so it is given back once.
    */
   async giveBack(suspectId: string, actorId: string | null, reason: string) {
-    const credits = await this.prisma.fraudReserveCredit.findMany({ where: { suspectId, returnedAt: null } });
+    return this.giveBackWhere({ suspectId }, actorId, reason, 'Given back from the fraud reserve: account unblocked');
+  }
+
+  /** Gives back what was taken for a blocked-domain deletion that was spared or cleared before the account was deleted. */
+  async giveBackClosure(closureId: string, actorId: string | null, reason: string) {
+    return this.giveBackWhere({ closureId }, actorId, reason, 'Given back from the fraud reserve: account kept');
+  }
+
+  private async giveBackWhere(where: { suspectId: string } | { closureId: string }, actorId: string | null, reason: string, description: string) {
+    const credits = await this.prisma.fraudReserveCredit.findMany({ where: { ...where, returnedAt: null } });
     let returned = 0;
     for (const credit of credits) {
       const kind = credit.kind as 'customer' | 'reseller';
@@ -208,8 +218,8 @@ export class FraudReserveService {
         type: 'fraud_reserve_return',
         reference: `${credit.reference}:returned`,
         resellerId: kind === 'reseller' ? credit.subjectId : null,
-        description: 'Given back from the fraud reserve: account unblocked',
-        metadata: { credit_id: credit.id, suspect_id: suspectId },
+        description,
+        metadata: { credit_id: credit.id, suspect_id: credit.suspectId, closure_id: credit.closureId },
         lines,
       });
       await this.prisma.$transaction(async tx => {
