@@ -1,6 +1,6 @@
 import { type StoreCard, cardExpiry, cardName, cardStatusLabel, usd } from "@/lib/cards";
 
-const faces = ["from-navy-900 to-[#2a1b5c]", "from-[#1a0b3d] to-[#5b1648]", "from-[#05203f] to-[#0b3a5c]", "from-[#2b0b2a] to-navy-900"];
+const faces = ["from-navy-900 to-plum-900", "from-plum-900 to-brand-700", "from-navy-950 to-navy-700", "from-plum-800 to-navy-900"];
 const faceOf = (id: string) => faces[[...id].reduce((sum, char) => sum + char.charCodeAt(0), 0) % faces.length];
 
 /** A virtual card drawn as a card: its name, state, the last four digits, balance, expiry and brand; never the full number. */
@@ -16,7 +16,7 @@ export function CardFace({ card, className = "" }: { card: StoreCard; className?
         <span className="truncate text-xs font-bold uppercase tracking-[0.15em] text-white/70">{cardName(card)}</span>
         <span className="shrink-0 rounded-full border border-white/40 px-2.5 py-0.5 text-xs">{cardStatusLabel(card)}</span>
       </div>
-      <span aria-hidden="true" className="relative h-7 w-10 rounded-md bg-[#e8c36a]/85" />
+      <span aria-hidden="true" className="relative h-7 w-10 rounded-md bg-gold-400/85" />
       <p className="relative font-mono text-lg tracking-[0.2em]">•••• •••• •••• {card.last4 ?? "••••"}</p>
       <div className="relative flex items-end justify-between">
         <div>
