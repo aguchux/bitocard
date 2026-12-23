@@ -32,7 +32,8 @@ describe('creating keys', () => {
     assert.equal(created.status, 201);
     assert.match(created.json.secret, /^bc_test_[A-Za-z0-9_-]{40,}$/);
     assert.equal(created.json.prefix, created.json.secret.slice(0, 14));
-    assert.deepEqual(created.json.scopes.length, 16, "defaults to every scope BitoCard's keys can hold (resale is Udozo's)");
+    assert.deepEqual(created.json.scopes.length, 18, "defaults to every scope BitoCard's keys can hold (resale is Udozo's)");
+    assert.ok(created.json.scopes.includes('cards:read') && created.json.scopes.includes('cards:write'), 'business cards included');
 
     const stored = await prisma.apiKey.findUnique({ where: { id: created.json.id } });
     assert.notEqual(stored.keyHash, created.json.secret);

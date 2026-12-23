@@ -69,7 +69,8 @@ describe('payment methods per market', () => {
     assert.deepEqual(listed.json.checkout.filter(row => row.enabled).map(row => row.gateway), ['paystack'], 'only Paystack starts switched on for checkout (NG, GH and KE)');
     assert.deepEqual(
       (await admin.get('/v1/admin/countries/GH/payment-methods')).json.wallet_top_up.filter(row => row.enabled).map(row => row.gateway),
-      ['flutterwave', 'paystack'],
+      ['flutterwave', 'paystack', 'pawapay'],
+      'Ghana also takes pawaPay beside the account number',
     );
 
     const reseller = await verifiedReseller();

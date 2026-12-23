@@ -997,7 +997,7 @@ export const eventDocs: Record<EventType, EventDoc> = {
     summary: 'A load settled',
     description: [
       'Fires once a load (`POST /v1/cards/{id}/fund`) settles: `succeeded` (on the card) or `failed` (the money is back in your earnings).',
-      'It fires whether the load settled at once (in the request’s own answer) or later, so you can rely on it alone. Never fires for a `preview`.',
+      'Does not fire for a `preview`, nor while a load is still on its way. It fires whether the load settled at once (in the request’s own answer) or later, so you can rely on it alone.',
       'Comes after `card.created`.',
     ].join('\n\n'),
     example: exampleCardMovement(),
@@ -1007,7 +1007,7 @@ export const eventDocs: Record<EventType, EventDoc> = {
     summary: 'Money came off a card',
     description: [
       'Fires once money moved off a card settles into your earnings: an unload you asked for (`kind: unload`) or the balance returned when a card closed (`kind: termination_refund`).',
-      'Never fires for a `preview`.',
+      'Does not fire for a `preview`, nor while an unload is still on its way.',
       'Comes after `card.funded`, and for a closed card around `card.terminated`.',
     ].join('\n\n'),
     example: exampleCardMovement({ kind: 'unload', amount: 2000, fee: 0, wallet: { amount: 3240000, currency: 'NGN' } }),
