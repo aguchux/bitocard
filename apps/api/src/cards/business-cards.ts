@@ -525,6 +525,7 @@ export class BusinessCardsController {
   @Scopes('cards:write')
   @Post('cardholder')
   @HttpCode(HttpStatus.OK)
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the body is read only to validate `consent`
   enrol(@CurrentCaller() caller: Caller, @Mode() mode: LedgerMode, @Body() _body: EnrolDto) {
     return this.cards.enrol(resellerOf(caller), mode);
   }

@@ -143,6 +143,7 @@ export function presentProgram(program: ResolvedProgram) {
 
 /** A programme as cardholders see it: its fees and limits, never the issuer or BitoCard's programme with it. */
 export function presentPublicProgram(program: ResolvedProgram) {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- left out of what cardholders see
   const { issuer: _issuer, issuer_program: _issuerProgram, id: _id, ...shown } = presentProgram(program);
   return shown;
 }
